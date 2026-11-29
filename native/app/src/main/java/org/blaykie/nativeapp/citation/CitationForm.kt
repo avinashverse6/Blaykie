@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +24,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -54,7 +64,8 @@ internal fun citationTitleMaxLines(title: String): Int =
 @Composable
 internal fun CitationForm(state: SearchState, controller: CitationSearchController, paragraph: String,
                           onCancel: () -> Unit, onSubmit: () -> Unit, onAddKey: () -> Unit,
-                          cslNote: String? = null, cslPreview: String? = null, restriction: String? = null, inserting: Boolean = false) {
+                          cslNote: String? = null, cslPreview: String? = null, restriction: String? = null, inserting: Boolean = false,
+                          cslTileExamples: Map<String, String> = emptyMap()) {
     val editing = state.editNumber != null
     val canSelect = state.hasKey || editing
     val selected = remember(state.results, state.selected, state.existingItems, editing) { state.selectedItems() }
@@ -143,14 +154,10 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                             }
                         }
                     }
-                    item { CitationStyleControl(state, controller) }
+                    item { CitationStyleControl(state, controller, cslNote, cslTileExamples) }
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(onClick = { details = !details }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) {
-                                Text("Page, prefix, suffix", Modifier.weight(1f), style = typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text(if (details) "▴" else "▾")
-                            }
+                            CitationOptionsToggle(state, details) { details = !details }
                             if (details) CitationOptionFields(state, controller)
                         }
                     }
@@ -197,7 +204,7 @@ private fun CitationContext(paragraph: String, cursor: Int) {
 private fun CitationPreview(state: SearchState, cslNote: String?, cslPreview: String?, restriction: String?) {
     val colors = MaterialTheme.colorScheme
     val fallback = cslNote != null && state.savedOptions().needsApa
-    Surface(shape = RoundedCornerShape(18.dp), color = colors.surface, border = BorderStroke(1.dp, colors.outline)) {
+    Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Preview", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             val preview = state.preview()
@@ -217,13 +224,13 @@ private fun LibrarySelector(state: SearchState, controller: CitationSearchContro
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = state.library is ZoteroLibrary.Personal,
                 onClick = { controller.selectLibrary(ZoteroLibrary.Personal) }, label = { Text("My Library") },
-                modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape,
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
+                modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape, border = null,
+                colors = FilterChipDefaults.filterChipColors(containerColor = colors.surfaceVariant, selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
             state.groups.forEach { group ->
                 FilterChip(selected = (state.library as? ZoteroLibrary.Group)?.group?.id == group.id,
                     onClick = { controller.selectLibrary(ZoteroLibrary.Group(group)) }, label = { Text(group.name) },
-                    modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape,
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
+                    modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape, border = null,
+                    colors = FilterChipDefaults.filterChipColors(containerColor = colors.surfaceVariant, selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
             }
         }
         if (state.groupsError != null) groupsMessage(state.groupsLoaded, state.groups, state.groupsError)?.let { message ->
@@ -235,16 +242,58 @@ private fun LibrarySelector(state: SearchState, controller: CitationSearchContro
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val citationSlidersIcon = ImageVector.Builder("Citation options", 24.dp, 24.dp, 24f, 24f).apply {
+    path(stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+        moveTo(3f, 7f); lineTo(14f, 7f); moveTo(18f, 7f); lineTo(21f, 7f)
+        moveTo(14f, 7f); curveTo(14f, 4.3f, 18f, 4.3f, 18f, 7f); curveTo(18f, 9.7f, 14f, 9.7f, 14f, 7f)
+        moveTo(3f, 17f); lineTo(6f, 17f); moveTo(10f, 17f); lineTo(21f, 17f)
+        moveTo(6f, 17f); curveTo(6f, 14.3f, 10f, 14.3f, 10f, 17f); curveTo(10f, 19.7f, 6f, 19.7f, 6f, 17f)
+    }
+}.build()
+
 @Composable
-private fun CitationStyleControl(state: SearchState, controller: CitationSearchController) {
+private fun CitationOptionsToggle(state: SearchState, expanded: Boolean, onToggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        val segmentColors = SegmentedButtonDefaults.colors(activeContainerColor = colors.primaryContainer, activeContentColor = colors.onPrimaryContainer)
-        SegmentedButton(selected = state.style == "parenthetical", onClick = { controller.style("parenthetical") },
-            shape = SegmentedButtonDefaults.itemShape(0, 2, RoundedCornerShape(12.dp)), colors = segmentColors) { Text("(Author, 2020)") }
-        SegmentedButton(selected = state.style == "narrative", onClick = { controller.style("narrative") },
-            shape = SegmentedButtonDefaults.itemShape(1, 2, RoundedCornerShape(12.dp)), colors = segmentColors) { Text("Author (2020)") }
+    Surface(onClick = onToggle, shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(citationSlidersIcon, null, Modifier.size(22.dp), tint = colors.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Page, prefix, suffix", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(citationOptionsSummary(state), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp).rotate(if (expanded) -90f else 90f), tint = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun CitationStyleControl(state: SearchState, controller: CitationSearchController, cslNote: String?, cslExamples: Map<String, String>) {
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("parenthetical" to "In brackets", "narrative" to "In your sentence").forEach { (mode, label) ->
+            val selected = state.style == mode
+            val colors = MaterialTheme.colorScheme
+            Surface(Modifier.weight(1f), shape = RoundedCornerShape(18.dp),
+                color = if (selected) colors.primaryContainer else colors.surfaceVariant,
+                border = BorderStroke(2.dp, if (selected) colors.primary else Color.Transparent)) {
+                Column(Modifier.fillMaxWidth().heightIn(min = 88.dp)
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = { controller.style(mode) })
+                    .padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        if (selected) Surface(Modifier.size(22.dp), shape = CircleShape, color = colors.primary, contentColor = colors.onPrimary) {
+                            Box(contentAlignment = Alignment.Center) { Text("✓", style = MaterialTheme.typography.labelMedium) }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(citationTileExample(state, mode, cslNote, cslExamples[mode]),
+                        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 }
 
@@ -265,8 +314,8 @@ private fun ReferenceCard(item: CitationItem, checked: Boolean, onClick: (() -> 
                 }
             }
         }
-        val cardColors = CardDefaults.outlinedCardColors(containerColor = if (selected) colors.primaryContainer else colors.surface)
-        val stroke = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) colors.primary else colors.outline)
+        val cardColors = CardDefaults.outlinedCardColors(containerColor = if (selected) colors.primaryContainer else colors.surfaceVariant)
+        val stroke = BorderStroke(2.dp, if (selected) colors.primary else Color.Transparent)
         if (onClick != null) OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().semantics { this.selected = checked },
             shape = shape, colors = cardColors, border = stroke, content = content)
         else OutlinedCard(modifier = Modifier.fillMaxWidth(), shape = shape, colors = cardColors, border = stroke, content = content)
