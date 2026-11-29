@@ -65,7 +65,7 @@ private val settingsIcons = (0..5).map { kind ->
     }.build()
 }
 private fun settingsIconFor(title: String) = when {
-    title.contains("key", true) || title.contains("Signed in", true) || title.contains("User ID", true) || title.contains("Permissions", true) || title.contains("Groups", true) -> 0
+    title == "Account" || title.contains("key", true) || title.contains("Signed in", true) || title.contains("User ID", true) || title.contains("Permissions", true) || title.contains("Groups", true) -> 0
     title == "Theme" -> 1
     title == "Text size" -> 2
     title.contains("citation", true) || title.contains("language", true) || title.contains("style", true) -> 3
@@ -85,7 +85,7 @@ private fun SettingsTile(title: String, destructive: Boolean = false) {
 
 @Composable
 internal fun SettingsListRow(title: String, value: String = "", enabled: Boolean = true,
-                             destructive: Boolean = false, onClick: () -> Unit) {
+                             destructive: Boolean = false, supporting: @Composable ColumnScope.() -> Unit = {}, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val titleColor = if (destructive) colors.error else colors.onSurface
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -96,6 +96,7 @@ internal fun SettingsListRow(title: String, value: String = "", enabled: Boolean
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
                 color = if (enabled) titleColor else titleColor.copy(alpha = .38f))
             if (value.isNotEmpty()) Text(value, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            supporting()
         }
         Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
     }

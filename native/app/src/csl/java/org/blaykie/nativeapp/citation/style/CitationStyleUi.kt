@@ -412,9 +412,8 @@ internal fun CitationStyleBanner(context: Context, session: Session?, enabled: B
 @Composable
 private fun SettingsFallbackMessage(message: String?, dismiss: () -> Unit) {
     if (message == null) return
-    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth()) {
+        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick = dismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Dismiss") }
     }
 }
@@ -461,7 +460,14 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
     val selected = state.choices.firstOrNull { it.id == styleId }?.title
         ?: if (settingsMode && styleId != null) "Unavailable style" else "APA 7 (built-in)"
     Column(Modifier.fillMaxWidth()) {
-        SettingsListRow("Citation style", if (settingsMode) selected else "$selected · ${styleLanguageSummary(styleId, language)}") { expanded = true }
+        val currentChoice = state.choices.firstOrNull { it.id == styleId }
+        SettingsListRow("Citation style", if (settingsMode) selected else "$selected · ${styleLanguageSummary(styleId, language)}", supporting = {
+            SettingsFallbackMessage(styleMessage, dismissStyle)
+            if (settingsMode) Text("Applies to citations you insert from now on and to export. Earlier citations in a session are re-rendered at export; citations from older files stay as they are.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            resolveStyleLanguage(currentChoice, language, explicit, state.locales).note?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }) { expanded = true }
         if (expanded) SettingsPickerSheet("Citation style", { expanded = false }) {
             state.choices.forEach { choice ->
                 val resolution = resolveStyleLanguage(choice, language, explicit, state.locales)
@@ -484,14 +490,11 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
                 try { picker.launch(arrayOf("*/*")) } catch (_: Exception) { vm.pickerError() }
             }
         }
-        SettingsFallbackMessage(styleMessage, dismissStyle)
-        if (settingsMode) Text("Applies to citations you insert from now on and to export. Earlier citations in a session are re-rendered at export; citations from older files stay as they are.", style = MaterialTheme.typography.bodySmall)
-        val currentChoice = state.choices.firstOrNull { it.id == styleId }
-        resolveStyleLanguage(currentChoice, language, explicit, state.locales).note?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall)
-        }
         SettingsDivider()
-        SettingsListRow("Citation language", if (settingsMode && !explicit) "Automatic" else if (language.equals("en-US", true)) "English (US), bundled" else language) { languageExpanded = true }
+        SettingsListRow("Citation language", if (settingsMode && !explicit) "Automatic" else if (language.equals("en-US", true)) "English (US), bundled" else language, supporting = {
+            SettingsFallbackMessage(languageMessage, dismissLanguage)
+            if (styleId == null) Text("Language applies to CSL styles; built-in APA uses English.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }) { languageExpanded = true }
         if (languageExpanded) SettingsPickerSheet("Citation language", { languageExpanded = false }) {
             SettingsChoiceRow("Use style language (automatic)", !explicit, enabled = !state.importing, onClick = { languageExpanded = false; onUseStyleLanguage() })
             SettingsChoiceRow("English (US), bundled", explicit && language.equals("en-US", true), enabled = !state.importing, onClick = { languageExpanded = false; onLanguageChange("en-US") })
@@ -505,17 +508,15 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
                 try { localePicker.launch(arrayOf("*/*")) } catch (_: Exception) { vm.pickerError() }
             }
         }
-        SettingsFallbackMessage(languageMessage, dismissLanguage)
-        if (styleId == null) Text("Language applies to CSL styles; built-in APA uses English.", style = MaterialTheme.typography.bodySmall)
-        if (state.previewing) Row {
-            Text("Preparing style preview", modifier = Modifier.weight(1f))
+        if (state.previewing) Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 12.dp)) {
+            Text("Preparing style preview", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = vm::cancelPreview) { Text("Cancel preview") }
         }
-        if (state.preparing) Row {
-            Text("Preparing citation style", modifier = Modifier.weight(1f))
+        if (state.preparing) Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 12.dp)) {
+            Text("Preparing citation style", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { if (onStyleChange(null)) vm.cancel() }) { Text("Cancel") }
         }
-        if (state.message.isNotEmpty()) Text(state.message, style = MaterialTheme.typography.bodySmall)
+        if (state.message.isNotEmpty()) Text(state.message, Modifier.padding(start = 64.dp, end = 12.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     state.preview?.let { preview ->
         AlertDialog(onDismissRequest = vm::closePreview, title = { Text("Preview: ${preview.title}") },

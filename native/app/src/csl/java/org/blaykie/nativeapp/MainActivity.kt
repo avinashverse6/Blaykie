@@ -57,7 +57,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.blaykie.nativeapp.account.AccountController
 import org.blaykie.nativeapp.account.AccountGate
-import org.blaykie.nativeapp.account.AccountSection
+import org.blaykie.nativeapp.account.AccountScreen
+import org.blaykie.nativeapp.account.accountSupportingLine
 import org.blaykie.nativeapp.account.AccountState
 import org.blaykie.nativeapp.account.AccountStore
 import org.blaykie.nativeapp.account.AndroidKeyCipher
@@ -546,7 +547,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 selectedTab = next
             },
             settingsContent = {
-                SettingsScreen(settings, settingsStore, accountState, onBack = { selectedTab = RootTab.DOCUMENTS }, onChangeKey = { account.openKey(false) }, onRemoveKey = { account.remove() }, onAbout = { navigate(Screen.ABOUT) }, onCrash = {
+                SettingsScreen(settings, settingsStore, accountState, oauthAvailable = account.oauthAvailable, onSignIn = { account.startOAuth() }, onBack = { selectedTab = RootTab.DOCUMENTS }, onChangeKey = { account.openKey(false) }, onRemoveKey = { account.remove() }, onAbout = { navigate(Screen.ABOUT) }, onCrash = {
                     crashText = try { File(context.filesDir, "crash.log").readText() } catch (_: Exception) { "No crash recorded." }
                     navigate(Screen.LAST_CRASH)
                 }, root = true)
@@ -694,7 +695,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         Screen.EXPORT -> project?.let { p ->
             ExportScreen(p, exportState, exportController, onExport = { session?.let { beginExport(context, exportController, it, settings.customCitationStyles, checkNotNull(activeStore)) } }, onClose = { back() }, onAddKey = { account.openKey(false) }, onShare = { sendExport(false) }, onOpen = { sendExport(true) })
         }
-        Screen.SETTINGS -> SettingsScreen(settings, settingsStore, accountState, onBack = { navigate(Screen.HOME) }, onChangeKey = { account.openKey(false) }, onRemoveKey = { account.remove() }, onAbout = { navigate(Screen.ABOUT) }, onCrash = {
+        Screen.SETTINGS -> SettingsScreen(settings, settingsStore, accountState, oauthAvailable = account.oauthAvailable, onSignIn = { account.startOAuth() }, onBack = { navigate(Screen.HOME) }, onChangeKey = { account.openKey(false) }, onRemoveKey = { account.remove() }, onAbout = { navigate(Screen.ABOUT) }, onCrash = {
             crashText = try { File(context.filesDir, "crash.log").readText() } catch (_: Exception) { "No crash recorded." }
             navigate(Screen.LAST_CRASH)
         })
@@ -703,7 +704,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             Text("Last crash", style = MaterialTheme.typography.headlineMedium)
             TextButton(onClick = { navigate(Screen.HOME) }) { Text("Back") }
             TextButton(onClick = { (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Last crash", crashText)) }) { Text("Copy") }
-            Text(crashText, modifier = Modifier.verticalScroll(rememberScrollState()))
+            Text(crashText, modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 92.dp))
         }
     }
 }
@@ -746,15 +747,21 @@ private fun ParagraphTextField(value: TextFieldValue, onValueChange: (TextFieldV
 }
 
 @Composable
-private fun SettingsScreen(settings: Settings, store: SettingsStore, account: AccountState, onBack: () -> Unit, onChangeKey: () -> Unit, onRemoveKey: () -> Unit, onAbout: () -> Unit, onCrash: () -> Unit, root: Boolean = false) {
+private fun SettingsScreen(settings: Settings, store: SettingsStore, account: AccountState, oauthAvailable: Boolean, onSignIn: () -> Unit, onBack: () -> Unit, onChangeKey: () -> Unit, onRemoveKey: () -> Unit, onAbout: () -> Unit, onCrash: () -> Unit, root: Boolean = false) {
     val scope = rememberCoroutineScope()
     var dialog by rememberSaveable { mutableStateOf("") }
+    var accountOpen by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = accountOpen) { accountOpen = false }
+    if (accountOpen) {
+        AccountScreen(account, oauthAvailable, onBack = { accountOpen = false }, onSignIn = onSignIn, onChange = onChangeKey, onRemove = onRemoveKey)
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         if (root) Text("Settings", Modifier.padding(horizontal = 20.dp, vertical = 16.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
         else SettingsTopBar("Settings", onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 92.dp)) {
             SettingsSectionTitle("Account")
-            SettingsCard { AccountSection(account, onChange = onChangeKey, onRemove = onRemoveKey) }
+            SettingsCard { SettingsListRow("Account", accountSupportingLine(account.account)) { accountOpen = true } }
             SettingsSectionTitle("Appearance")
             SettingsCard {
                 SettingsListRow("Theme", settings.theme.name) { dialog = "theme" }

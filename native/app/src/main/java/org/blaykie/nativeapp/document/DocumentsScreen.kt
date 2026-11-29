@@ -84,7 +84,6 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
         if (documents.isEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.medium)) {
-                    BrandLogo(72)
                     Text("How Blaykie works", style = MaterialTheme.typography.titleLarge)
                     VerticalSteps(homeSteps(null, includePreview = true))
                 }

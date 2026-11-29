@@ -31,6 +31,8 @@ import org.blaykie.nativeapp.Space
 import org.blaykie.nativeapp.SettingsListRow
 import org.blaykie.nativeapp.SettingsInfoRow
 import org.blaykie.nativeapp.SettingsDivider
+import org.blaykie.nativeapp.SettingsCard
+import org.blaykie.nativeapp.SettingsTopBar
 
 internal fun canConnectKey(key: String, checking: Boolean, warning: Boolean): Boolean =
     key.isNotBlank() && !checking && !warning
@@ -141,7 +143,7 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
     var visible by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { key = "" } }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
-        .padding(horizontal = Space.large, vertical = Space.large), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
+        .padding(horizontal = Space.large, vertical = Space.large).padding(bottom = if (firstRun) 0.dp else 92.dp), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (!firstRun) {
                 IconButton(onClick = { key = ""; onCancel() }, enabled = !state.checking, modifier = Modifier.size(48.dp)) {
@@ -204,16 +206,47 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
     )
 }
 
+internal fun accountSupportingLine(account: AccountSummary?): String = when {
+    account == null -> "Not signed in"
+    account.username.isNullOrBlank() -> "Using an API key"
+    else -> "Signed in as ${account.username}"
+}
+
+internal fun accountSignInEntries(account: AccountSummary?, oauthAvailable: Boolean): List<String> = when {
+    account != null -> emptyList()
+    oauthAvailable -> listOf("Sign in with Zotero", "Use an API key instead (Advanced)", "Add key")
+    else -> listOf("Add key")
+}
+
 @Composable
-internal fun AccountSection(state: AccountState, onChange: () -> Unit, onRemove: () -> Unit) {
+internal fun AccountScreen(state: AccountState, oauthAvailable: Boolean, onBack: () -> Unit,
+                           onSignIn: () -> Unit, onChange: () -> Unit, onRemove: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        SettingsTopBar("Account", onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 92.dp)) {
+            SettingsCard { AccountSection(state, oauthAvailable, onSignIn, onChange, onRemove) }
+            if (state.account == null) Text("To revoke the key itself, use zotero.org.",
+                Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+internal fun AccountSection(state: AccountState, oauthAvailable: Boolean, onSignIn: () -> Unit,
+                            onChange: () -> Unit, onRemove: () -> Unit) {
     Column {
         val account = state.account
         if (account == null) {
             SettingsInfoRow("No key saved")
+            accountSignInEntries(account, oauthAvailable).forEach { entry ->
+                SettingsDivider()
+                SettingsListRow(entry, enabled = !state.checking, onClick = if (entry == "Sign in with Zotero") onSignIn else onChange)
+            }
         } else {
             val p = account.permissions
             val level = if (p.personalWrite) "Library read and write" else "Read only"
-            SettingsInfoRow(if (account.username.isNullOrBlank()) "Using an API key" else "Signed in as ${account.username}")
+            SettingsInfoRow(accountSupportingLine(account))
             SettingsDivider(); SettingsInfoRow("User ID: ${account.userId}")
             SettingsDivider(); SettingsInfoRow("Permissions: $level")
             state.groupsCount?.let { count ->
@@ -222,13 +255,15 @@ internal fun AccountSection(state: AccountState, onChange: () -> Unit, onRemove:
                     if (count == 0) "Groups need read access on your Zotero key." else "")
             }
             SettingsDivider(); SettingsInfoRow(if (account.lastFour.isEmpty()) "Key: ••••" else "Key: ••••${account.lastFour}")
+            SettingsDivider()
+            SettingsListRow("Change key", enabled = !state.checking, onClick = onChange)
+            SettingsDivider()
+            SettingsListRow("Remove key from this phone", enabled = !state.checking, destructive = true,
+                supporting = { Text("To revoke the key itself, use zotero.org.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                onClick = onRemove)
         }
-        SettingsDivider()
-        SettingsListRow(if (account == null) "Add key" else "Change key", enabled = !state.checking, onClick = onChange)
-        if (account != null) { SettingsDivider(); SettingsListRow("Remove key from this phone", enabled = !state.checking, destructive = true, onClick = onRemove) }
-        Text("To revoke the key itself, use zotero.org.", modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.checking) CircularProgressIndicator(Modifier.padding(12.dp))
-        if (state.message.isNotEmpty()) Text(state.message, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurface)
-        SignInDetails(state.details)
+        if (state.message.isNotEmpty()) Text(state.message, Modifier.padding(start = 64.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.onSurface)
+        Box(Modifier.padding(start = 64.dp, end = 12.dp)) { SignInDetails(state.details) }
     }
 }
