@@ -421,7 +421,7 @@ private fun SettingsFallbackMessage(message: String?, dismiss: () -> Unit) {
 internal fun settingsSectionVisible(enabled: Boolean): Boolean = enabled
 
 @Composable
-internal fun SettingsExtraSection(settings: Settings, store: SettingsStore) {
+internal fun SettingsExtraSection(settings: Settings, store: SettingsStore, onStatusChange: (String) -> Unit) {
     if (!settingsSectionVisible(settings.customCitationStyles)) return
     val activity = LocalContext.current as ComponentActivity
     val vm = remember(activity) {
@@ -443,14 +443,16 @@ internal fun SettingsExtraSection(settings: Settings, store: SettingsStore) {
         { value -> bindings.chooseLanguage(value); true },
         { bindings.chooseLanguage(null); true }, settings.styleMessage, settings.languageMessage,
         { scope.launch { store.updateOptionalSelection(::dismissStyleMessage) } },
-        { scope.launch { store.updateOptionalSelection(::dismissLanguageMessage) } })
+        { scope.launch { store.updateOptionalSelection(::dismissLanguageMessage) } }, onStatusChange)
 }
 
 @Composable
 private fun CitationStylePicker(vm: StyleController, styleId: String?, language: String, explicit: Boolean, settingsMode: Boolean,
                                 onStyleChange: (String?) -> Boolean, onLanguageChange: (String) -> Boolean, onUseStyleLanguage: () -> Boolean,
-                                styleMessage: String?, languageMessage: String?, dismissStyle: () -> Unit, dismissLanguage: () -> Unit) {
+                                styleMessage: String?, languageMessage: String?, dismissStyle: () -> Unit, dismissLanguage: () -> Unit,
+                                onStatusChange: (String) -> Unit) {
     val state by vm.state.collectAsState()
+    LaunchedEffect(state.message) { onStatusChange(state.message) }
     var expanded by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<StyleChoice?>(null) }
     var languageExpanded by remember { mutableStateOf(false) }
@@ -466,6 +468,14 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
             if (settingsMode) Text("Applies to citations you insert from now on and to export. Earlier citations in a session are re-rendered at export; citations from older files stay as they are.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             resolveStyleLanguage(currentChoice, language, explicit, state.locales).note?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (state.previewing) {
+                Text("Preparing style preview", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = vm::cancelPreview, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel preview") }
+            }
+            if (state.preparing) {
+                Text("Preparing citation style", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { if (onStyleChange(null)) vm.cancel() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
             }
         }) { expanded = true }
         if (expanded) SettingsPickerSheet("Citation style", { expanded = false }) {
@@ -508,15 +518,6 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
                 try { localePicker.launch(arrayOf("*/*")) } catch (_: Exception) { vm.pickerError() }
             }
         }
-        if (state.previewing) Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 12.dp)) {
-            Text("Preparing style preview", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = vm::cancelPreview) { Text("Cancel preview") }
-        }
-        if (state.preparing) Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 12.dp)) {
-            Text("Preparing citation style", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { if (onStyleChange(null)) vm.cancel() }) { Text("Cancel") }
-        }
-        if (state.message.isNotEmpty()) Text(state.message, Modifier.padding(start = 64.dp, end = 12.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     state.preview?.let { preview ->
         AlertDialog(onDismissRequest = vm::closePreview, title = { Text("Preview: ${preview.title}") },

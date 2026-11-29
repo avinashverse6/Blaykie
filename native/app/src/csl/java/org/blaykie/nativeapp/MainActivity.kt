@@ -751,6 +751,7 @@ private fun SettingsScreen(settings: Settings, store: SettingsStore, account: Ac
     val scope = rememberCoroutineScope()
     var dialog by rememberSaveable { mutableStateOf("") }
     var accountOpen by rememberSaveable { mutableStateOf(false) }
+    var citationMessage by remember { mutableStateOf("") }
     BackHandler(enabled = accountOpen) { accountOpen = false }
     if (accountOpen) {
         AccountScreen(account, oauthAvailable, onBack = { accountOpen = false }, onSignIn = onSignIn, onChange = onChangeKey, onRemove = onRemoveKey)
@@ -771,9 +772,15 @@ private fun SettingsScreen(settings: Settings, store: SettingsStore, account: Ac
             SettingsSectionTitle("Citations")
             SettingsCard {
                 SettingsSwitchRow("Custom citation styles (experimental)", "Import styles and languages for citations and references.",
-                    settings.customCitationStyles) { enabled -> scope.launch { store.setCustomCitationStyles(enabled) } }
-                SettingsExtraSection(settings, store)
+                    settings.customCitationStyles) { enabled ->
+                    if (!enabled) citationMessage = ""
+                    scope.launch { store.setCustomCitationStyles(enabled) }
+                }
+                SettingsExtraSection(settings, store) { citationMessage = it }
             }
+            if (settings.customCitationStyles && citationMessage.isNotEmpty()) Text(citationMessage,
+                Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             SettingsSectionTitle("About")
             SettingsCard {
                 SettingsListRow("About Blaykie") { onAbout() }
