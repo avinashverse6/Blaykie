@@ -11,7 +11,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import org.blaykie.nativeapp.appearMotion
+import org.blaykie.nativeapp.expandMotion
+import org.blaykie.nativeapp.pressFeedback
+import org.blaykie.nativeapp.LocalVibrationEnabled
+import org.blaykie.nativeapp.HapticEvent
+import org.blaykie.nativeapp.successHaptic
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -63,7 +68,7 @@ internal fun AddItemFooter(secondary: String, onSecondary: () -> Unit, primary: 
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onSecondary, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(secondary) }
                 Button(onClick = onPrimary, enabled = enabled && !busy, shape = CircleShape,
-                    modifier = Modifier.weight(1f).heightIn(min = 54.dp), elevation = null,
+                    modifier = Modifier.weight(1f).pressFeedback().heightIn(min = 54.dp), elevation = null,
                     colors = ButtonDefaults.buttonColors(disabledContainerColor = colors.onSurface.copy(alpha = .12f))) {
                     if (busy) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onSurface.copy(alpha = .38f)); Spacer(Modifier.width(8.dp)) }
                     Text(if (busy) "${if (primary == "Fetch details") "Looking up" else "Saving"}…" else primary, fontWeight = FontWeight.Bold)
@@ -88,7 +93,7 @@ internal fun AddItemSection(title: String, content: @Composable ColumnScope.() -
 internal fun CollapsibleItemSection(title: String, count: Int, expanded: Boolean, onToggle: () -> Unit,
                                     content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(20.dp), color = colors.surface, border = BorderStroke(1.dp, colors.outline), modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(20.dp), color = colors.surface, border = BorderStroke(1.dp, colors.outline), modifier = Modifier.fillMaxWidth().expandMotion()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(onClick = onToggle, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -111,7 +116,7 @@ internal fun AddFormField(value: String, label: String, onChange: (String) -> Un
 @Composable
 internal fun AddItemError(message: String, onRetry: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(16.dp), color = colors.errorContainer, contentColor = colors.onErrorContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(16.dp), color = colors.errorContainer, contentColor = colors.onErrorContainer, modifier = Modifier.fillMaxWidth().appearMotion()) {
         Column(Modifier.padding(14.dp)) {
             Text(message, style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retry") }
@@ -131,15 +136,16 @@ internal fun AddDuplicateDialog(title: String, viaIsbn: Boolean, onConfirm: () -
 @Composable
 internal fun AddItemSuccess(savedKey: String, item: ZoteroItem?, onView: () -> Unit, onAnother: () -> Unit, onDone: () -> Unit) {
     val haptic = LocalHapticFeedback.current
+    val vibrationEnabled = LocalVibrationEnabled.current
     var lastCelebrated by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(savedKey) {
-        if (lastCelebrated != savedKey) { lastCelebrated = savedKey; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+        if (lastCelebrated != savedKey) { lastCelebrated = savedKey; successHaptic(haptic, vibrationEnabled, HapticEvent.ITEM_SAVED) }
     }
     val type = (item?.data?.get("itemType") as? JsonPrimitive)?.contentOrNull.orEmpty()
     val title = ((item?.data?.get(titleFieldByType[type] ?: "title")) as? JsonPrimitive)?.contentOrNull.orEmpty()
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+    Column(Modifier.fillMaxWidth().appearMotion().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        BlaykieCatLogo(72.dp)
+        BlaykieCatLogo(72.dp, Modifier.appearMotion(scaleIn = true))
         Text("Added to My Library", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
         if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.bodyLarge,
             maxLines = citationTitleMaxLines(title), overflow = TextOverflow.Ellipsis)

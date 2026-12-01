@@ -1,5 +1,7 @@
 package org.blaykie.nativeapp.library
 
+import org.blaykie.nativeapp.LocalAnimationsEnabled
+import org.blaykie.nativeapp.pressFeedback
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -207,6 +209,7 @@ private fun TypeChooserContent(state: LibraryState, form: ManualFormState, onPic
     fun matches(info: ItemTypeInfo): Boolean = query.isEmpty() || info.label.lowercase().contains(query)
     val commonShown = common.filter { matches(it) }
     val moreShown = more.filter { matches(it) }
+    val animateItems = LocalAnimationsEnabled.current
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (manual.usingBasicTypes) item { Text("Showing basic types", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item {
@@ -219,11 +222,11 @@ private fun TypeChooserContent(state: LibraryState, form: ManualFormState, onPic
         }
         if (commonShown.isNotEmpty()) {
             item { Text("Common", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            items(commonShown, key = { it.type }) { info -> TypeRow(info, commonTypeHints[info.type], onPick) }
+            items(commonShown, key = { it.type }) { info -> TypeRow(info, commonTypeHints[info.type], onPick, if (animateItems) Modifier.animateItem() else Modifier) }
         }
         if (moreShown.isNotEmpty()) {
             item { Text("More types", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            items(moreShown, key = { it.type }) { info -> TypeRow(info, null, onPick) }
+            items(moreShown, key = { it.type }) { info -> TypeRow(info, null, onPick, if (animateItems) Modifier.animateItem() else Modifier) }
         }
         if (commonShown.isEmpty() && moreShown.isEmpty() && manual.types.isNotEmpty()) item {
             Text("No types match.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -232,9 +235,9 @@ private fun TypeChooserContent(state: LibraryState, form: ManualFormState, onPic
 }
 
 @Composable
-private fun TypeRow(info: ItemTypeInfo, hint: String?, onPick: (ItemTypeInfo) -> Unit) {
+private fun TypeRow(info: ItemTypeInfo, hint: String?, onPick: (ItemTypeInfo) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    OutlinedCard(onClick = { onPick(info) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+    OutlinedCard(onClick = { onPick(info) }, modifier = modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp),
         shape = RoundedCornerShape(20.dp), colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
         border = BorderStroke(1.dp, colors.outline)) {
         Row(Modifier.padding(if (hint != null) 14.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {

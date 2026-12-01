@@ -23,7 +23,7 @@ internal val darkPalette = Palette(
     0xFF8FA9FF, 0xFF0E1B4D, 0xFF243468, 0xFFDCE4FF,
     0xFFF2B8B5, 0xFF601410, 0xFF8C1D18, 0xFFF9DEDC,
     0xFF121418, 0xFFECEAE4, 0xFF1A1D24, 0xFFECEAE4,
-    0xFF20242C, 0xFFA7ABB6, 0xFF2B303A, 0xFF3A404C,
+    0xFF20242C, 0xFFA7ABB6, 0xFF8D939F, 0xFF69717F,
 )
 
 // The document renderer consumes MaterialTheme values for page ink, default text

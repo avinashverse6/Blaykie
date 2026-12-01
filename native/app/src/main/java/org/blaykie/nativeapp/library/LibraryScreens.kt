@@ -1,6 +1,8 @@
 package org.blaykie.nativeapp.library
 
 import androidx.activity.compose.BackHandler
+import org.blaykie.nativeapp.LocalAnimationsEnabled
+import org.blaykie.nativeapp.pressFeedback
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -105,7 +107,7 @@ private fun LibraryIconTile(index: Int, size: Int) {
 @Composable
 private fun LibraryRow(name: String, detail: String?, index: Int = 0, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+    OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().pressFeedback(), shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outline)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             LibraryIconTile(index, 48)
@@ -183,7 +185,7 @@ private fun LibraryGridTile(tile: LibraryTile, index: Int, controller: LibraryCo
         LibraryTile.Trash -> { { controller.openNode(BrowseNode.Trash, "Trash") } }
         is LibraryTile.Collection -> { { controller.openCollection(tile.node.collection) } }
     }
-    OutlinedCard(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(20.dp),
+    OutlinedCard(onClick = onClick, modifier = modifier.pressFeedback(), shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outline)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -254,12 +256,13 @@ private fun LibrarySearch(query: String, onQuery: (String) -> Unit, onSearch: ()
 @Composable
 private fun LibraryFilterChip(label: String, selected: Boolean, onClick: () -> Unit, onClear: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
-    Crossfade(targetState = selected, animationSpec = tween(150), label = "Filter selection") { active ->
+    Crossfade(targetState = selected, animationSpec = tween(if (LocalAnimationsEnabled.current) 150 else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "Filter selection") { active ->
         FilterChip(selected = active, onClick = onClick, modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape,
             label = { Text(label) },
             trailingIcon = if (active && onClear != null) {
                 { IconButton(onClick = onClear, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_close), "Clear $label", Modifier.size(16.dp)) } }
             } else { { Text("▾", style = MaterialTheme.typography.labelMedium) } },
+            border = if (active) BorderStroke(1.dp, colors.primary) else BorderStroke(1.dp, colors.outline),
             colors = FilterChipDefaults.filterChipColors(containerColor = colors.surface, selectedContainerColor = colors.primaryContainer,
                 selectedLabelColor = colors.onPrimaryContainer))
     }
@@ -295,6 +298,7 @@ private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController
             state.collections.filter { it.parentKey == node.key }.sortedBy { it.name.lowercase() }
         } ?: emptyList()
     }
+    val animateItems = LocalAnimationsEnabled.current
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.medium),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { LibraryHeader(route.title, onBack = { controller.back() }, onAdd = if (libraryAddVisible(route)) controller::addTapped else null) }
@@ -322,14 +326,14 @@ private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController
                 if (subcollections.isNotEmpty()) {
                     item { Text("Subcollections", Modifier.padding(horizontal = Space.large), style = typography.titleSmall, fontWeight = FontWeight.Bold) }
                     items(subcollections, key = { "sub-" + it.key }) { collection ->
-                        Box(Modifier.padding(horizontal = Space.large)) {
+                        Box((if (animateItems) Modifier.animateItem() else Modifier).padding(horizontal = Space.large)) {
                             LibraryRow(collection.name, collection.numItems?.let { "$it items" }) { controller.openCollection(collection) }
                         }
                     }
                     if (state.items.isNotEmpty()) item { Text("Items", Modifier.padding(horizontal = Space.large), style = typography.titleSmall, fontWeight = FontWeight.Bold) }
                 }
                 items(state.items, key = { it.key }) { item ->
-                    OutlinedCard(onClick = { controller.selectItem(item) }, modifier = Modifier.fillMaxWidth().padding(horizontal = Space.large), shape = RoundedCornerShape(20.dp),
+                    OutlinedCard(onClick = { controller.selectItem(item) }, modifier = (if (animateItems) Modifier.animateItem() else Modifier).fillMaxWidth().padding(horizontal = Space.large).pressFeedback(), shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.outlinedCardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outline)) {
                         Column(Modifier.padding(14.dp)) {
                             ItemCardText(item)

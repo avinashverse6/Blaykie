@@ -50,7 +50,7 @@ internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun SettingsDivider() = HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
-private val settingsIcons = (0..5).map { kind ->
+private val settingsIcons = (0..7).map { kind ->
     ImageVector.Builder("Settings $kind", 24.dp, 24.dp, 24f, 24f).apply {
         path(stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
             when (kind) {
@@ -59,6 +59,8 @@ private val settingsIcons = (0..5).map { kind ->
                 2 -> { moveTo(4f, 19f); lineTo(10f, 5f); lineTo(16f, 19f); moveTo(6f, 15f); lineTo(14f, 15f); moveTo(17f, 10f); lineTo(21f, 10f); moveTo(19f, 8f); lineTo(19f, 19f) }
                 3 -> { moveTo(5f, 4f); lineTo(19f, 4f); lineTo(19f, 20f); lineTo(5f, 20f); close(); moveTo(8f, 9f); lineTo(16f, 9f); moveTo(8f, 13f); lineTo(16f, 13f); moveTo(8f, 17f); lineTo(13f, 17f) }
                 4 -> { moveTo(12f, 3f); curveTo(7f, 3f, 3f, 7f, 3f, 12f); curveTo(3f, 17f, 7f, 21f, 12f, 21f); curveTo(17f, 21f, 21f, 17f, 21f, 12f); curveTo(21f, 7f, 17f, 3f, 12f, 3f); moveTo(12f, 10f); lineTo(12f, 17f); moveTo(12f, 7f); lineTo(12f, 7.5f) }
+                6 -> { moveTo(5f, 6f); lineTo(10f, 6f); lineTo(12f, 3f); lineTo(14f, 6f); lineTo(19f, 6f); lineTo(19f, 18f); lineTo(14f, 18f); lineTo(12f, 21f); lineTo(10f, 18f); lineTo(5f, 18f); close() }
+                7 -> { moveTo(8f, 4f); lineTo(16f, 4f); lineTo(16f, 20f); lineTo(8f, 20f); close(); moveTo(5f, 8f); lineTo(3f, 16f); moveTo(19f, 8f); lineTo(21f, 16f) }
                 else -> { moveTo(5f, 4f); lineTo(19f, 4f); lineTo(19f, 20f); lineTo(5f, 20f); close(); moveTo(8f, 9f); lineTo(16f, 9f); moveTo(8f, 14f); lineTo(16f, 14f) }
             }
         }
@@ -68,6 +70,8 @@ private fun settingsIconFor(title: String) = when {
     title == "Account" || title.contains("key", true) || title.contains("Signed in", true) || title.contains("User ID", true) || title.contains("Permissions", true) || title.contains("Groups", true) -> 0
     title == "Theme" -> 1
     title == "Text size" -> 2
+    title == "Animations" -> 6
+    title == "Vibration" -> 7
     title.contains("citation", true) || title.contains("language", true) || title.contains("style", true) -> 3
     title.contains("About", true) -> 4
     else -> 5
@@ -114,15 +118,15 @@ internal fun SettingsInfoRow(title: String, value: String = "") {
 }
 
 @Composable
-internal fun SettingsSwitchRow(title: String, value: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange)
+internal fun SettingsSwitchRow(title: String, value: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         SettingsTile(title); Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.width(8.dp)); Switch(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(8.dp)); Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

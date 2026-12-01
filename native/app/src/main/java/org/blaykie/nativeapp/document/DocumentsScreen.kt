@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.blaykie.nativeapp.pressFeedback
+import org.blaykie.nativeapp.LocalAnimationsEnabled
 import org.blaykie.nativeapp.*
 import org.blaykie.nativeapp.R
 import java.text.DateFormat
@@ -52,6 +54,7 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
     var name by rememberSaveable { mutableStateOf("") }
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
+    val animateItems = LocalAnimationsEnabled.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Space.large, vertical = Space.medium),
         verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         item {
@@ -63,7 +66,7 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
                 }
                 Text("Cite from your phone.", style = MaterialTheme.typography.displaySmall)
                 Text("Open a Word file, tap a paragraph, add your Zotero source.", style = MaterialTheme.typography.bodyLarge)
-                Surface(onClick = onAdd, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp),
+                Surface(onClick = onAdd, modifier = Modifier.fillMaxWidth().pressFeedback(), shape = RoundedCornerShape(26.dp),
                     color = colors.primary, contentColor = colors.onPrimary) {
                     Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                         Surface(shape = RoundedCornerShape(16.dp), color = colors.onPrimary.copy(alpha = 0.18f)) {
@@ -102,10 +105,10 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
                 1 -> if (dark) Color(0xFFFFE28B) else Color(0xFF685000)
                 else -> if (dark) Color(0xFFA7E6C5) else Color(0xFF175A3B)
             }
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+            Card((if (animateItems) Modifier.animateItem() else Modifier).fillMaxWidth(), shape = RoundedCornerShape(22.dp),
                 border = BorderStroke(1.dp, colors.outline), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                 Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).clickable { onOpen(document.id) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).pressFeedback().clickable { onOpen(document.id) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Surface(shape = RoundedCornerShape(14.dp), color = tile) {
                             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                                 Icon(painterResource(R.drawable.ic_document_outline), null, Modifier.size(24.dp), tint = ink)

@@ -35,12 +35,12 @@ internal object AppShapes {
 
 @Composable
 internal fun AppPrimaryButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
-    Button(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp), shape = CircleShape, content = content)
+    Button(onClick = onClick, enabled = enabled, modifier = modifier.pressFeedback().heightIn(min = 48.dp), shape = CircleShape, content = content)
 }
 
 @Composable
 internal fun AppSecondaryButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp), shape = CircleShape, content = content)
+    OutlinedButton(onClick = onClick, modifier = modifier.pressFeedback().heightIn(min = 48.dp), shape = CircleShape, content = content)
 }
 
 @Composable
@@ -66,10 +66,10 @@ internal fun selectedOptionModifier(selected: Boolean): Modifier = Modifier.back
 
 @Composable
 internal fun AppEmptyState(message: String, modifier: Modifier = Modifier) {
-    Text(message, modifier = modifier, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    Text(message, modifier = modifier.appearMotion(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
 internal fun AppErrorState(message: String, modifier: Modifier = Modifier) {
-    Text(message, modifier = modifier, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+    Text(message, modifier = modifier.appearMotion(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
 }

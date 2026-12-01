@@ -25,7 +25,14 @@ data class Settings(
     val languageMessage: String? = null,
     /** Last library chosen on the Library tab: 0 = My Library, otherwise a Zotero group id. */
     val libraryGroupId: Long = 0,
+    val animations: Boolean = true,
+    val vibration: Boolean = false,
 )
+
+internal val animationsKey = booleanPreferencesKey("animations_enabled")
+internal val vibrationKey = booleanPreferencesKey("vibration_enabled")
+internal fun readMotionSettings(preferences: Preferences): Pair<Boolean, Boolean> =
+    (preferences[animationsKey] ?: true) to (preferences[vibrationKey] ?: false)
 
 private val styleIdKey = stringPreferencesKey("selected_style_id")
 private val languageTagKey = stringPreferencesKey("selected_language_tag")
@@ -98,8 +105,11 @@ class SettingsStore(private val context: Context) {
         val selection = readOptionalSelection(it)
         parseSettings(it[themeKey], it[textSizeKey], it[customCitationStylesKey], BuildConfig.CUSTOM_STYLES_DEFAULT,
             selection.styleId, selection.languageTag, selection.styleMessage, selection.languageMessage,
-            it[libraryGroupIdKey] ?: 0)
+            it[libraryGroupIdKey] ?: 0).copy(animations = readMotionSettings(it).first, vibration = readMotionSettings(it).second)
     }
+
+    suspend fun setAnimations(enabled: Boolean) { context.settingsStore.edit { it[animationsKey] = enabled } }
+    suspend fun setVibration(enabled: Boolean) { context.settingsStore.edit { it[vibrationKey] = enabled } }
 
     suspend fun setTheme(theme: ThemeMode) {
         context.settingsStore.edit { it[themeKey] = theme.name }

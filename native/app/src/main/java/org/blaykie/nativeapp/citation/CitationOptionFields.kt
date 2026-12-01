@@ -1,5 +1,6 @@
 package org.blaykie.nativeapp.citation
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -27,7 +28,7 @@ internal fun CitationOptionFields(state: SearchState, controller: CitationSearch
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             citationLocatorLabels.forEach { label ->
                 FilterChip(selected = state.options.label == label, onClick = { controller.label(label) },
-                    label = { Text(label.title) }, modifier = Modifier.heightIn(min = 48.dp), border = null,
+                    label = { Text(label.title) }, modifier = Modifier.heightIn(min = 48.dp), border = if (state.options.label == label) BorderStroke(1.dp, colors.primary) else null,
                     colors = FilterChipDefaults.filterChipColors(containerColor = colors.surfaceVariant,
                         selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
             }

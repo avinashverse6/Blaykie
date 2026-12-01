@@ -158,7 +158,11 @@ class MainActivity : ComponentActivity() {
             val density = LocalDensity.current
             val textSize = settings?.textSize ?: TextSize.Normal
             val scaled = remember(density, textSize) { Density(density.density, density.fontScale * textSize.scale) }
-            CompositionLocalProvider(LocalDensity provides scaled) {
+            val systemAnimations = rememberSystemAnimationsEnabled()
+            CompositionLocalProvider(LocalDensity provides scaled,
+                LocalSystemAnimationsEnabled provides systemAnimations,
+                LocalAnimationsEnabled provides animationsEnabled(settings?.animations ?: true, if (systemAnimations) 1f else 0f),
+                LocalVibrationEnabled provides (settings?.vibration ?: false)) {
                 MaterialTheme(colorScheme = visualColors(dark), typography = visualTypography, shapes = visualShapes) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         // Insets are consumed by systemBarsPadding before imePadding, so the
@@ -187,6 +191,8 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AppScreens(context: Context, settingsStore: SettingsStore, settings: Settings, account: AccountController, citationSearch: CitationSearchController, exportController: ExportController, accountStore: AccountStore) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val vibrationEnabled = LocalVibrationEnabled.current
     val accountState by account.state.collectAsState()
     val searchState by citationSearch.state.collectAsState()
     val exportState by exportController.state.collectAsState()
@@ -653,6 +659,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                                     style = snapshot.style, page = page, prefix = prefix, previewText = preview, citationOptions = options)
                                 if (!persist(current.copy(edits = current.edits + operation, draft = null))) p.undo()
                                 else {
+                                    successHaptic(haptic, vibrationEnabled, HapticEvent.CITATION_SAVED)
                                     citationSearch.close(); mobile.changed(snapshot.block); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
                                     message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) + when {
                                         options.needsApa && citationUsesCsl(current, settings.customCitationStyles) -> "\nOptions apply to the built-in APA style only"
@@ -768,6 +775,12 @@ private fun SettingsScreen(settings: Settings, store: SettingsStore, account: Ac
                 SettingsListRow("Theme", settings.theme.name) { dialog = "theme" }
                 SettingsDivider()
                 SettingsListRow("Text size", settings.textSize.name) { dialog = "size" }
+                SettingsDivider()
+                val systemAnimations = LocalSystemAnimationsEnabled.current
+                SettingsSwitchRow("Animations", if (systemAnimations) "Small movements when screens and lists change" else "Off because animations are turned off on your phone",
+                    checked = settings.animations && systemAnimations, enabled = systemAnimations) { enabled -> scope.launch { store.setAnimations(enabled) } }
+                SettingsDivider()
+                SettingsSwitchRow("Vibration", "A soft tap when a citation is inserted or an item is saved", settings.vibration) { enabled -> scope.launch { store.setVibration(enabled) } }
             }
             SettingsSectionTitle("Citations")
             SettingsCard {

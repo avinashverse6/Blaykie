@@ -35,7 +35,7 @@ internal fun HomeScreen(documents: List<StoredDocument>, message: String, onAdd:
         libraryState.add.open || libraryState.manual.open)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            Crossfade(targetState = selectedTab, animationSpec = tween(150), label = "Root tab") { tab ->
+            Crossfade(targetState = selectedTab, animationSpec = tween(if (LocalAnimationsEnabled.current) 150 else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "Root tab") { tab ->
                 val version = when (tab) {
                     RootTab.DOCUMENTS -> documentsRootVersion
                     RootTab.LIBRARY -> libraryRootVersion

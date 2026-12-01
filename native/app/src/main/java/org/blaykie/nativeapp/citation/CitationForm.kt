@@ -1,5 +1,8 @@
 package org.blaykie.nativeapp.citation
 
+import org.blaykie.nativeapp.LocalAnimationsEnabled
+import org.blaykie.nativeapp.pressFeedback
+import org.blaykie.nativeapp.expandMotion
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -74,6 +77,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     }
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val animateItems = LocalAnimationsEnabled.current
     ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), containerColor = colors.surface,
         tonalElevation = 0.dp, dragHandle = { BottomSheetDefaults.DragHandle() }) {
@@ -132,8 +136,9 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     if (editing) {
                         itemsIndexed(selected) { _, item -> ReferenceCard(item, true, onClick = null) }
                     } else {
-                        itemsIndexed(state.results.take(state.shown)) { index, result ->
+                        itemsIndexed(state.results.take(state.shown), key = { _, result -> result.key }) { index, result ->
                             ReferenceCard(result.citationItem(), index in state.selected, onClick = { controller.toggle(index) },
+                                modifier = if (animateItems) Modifier.animateItem() else Modifier,
                                 groupName = (state.library as? ZoteroLibrary.Group)?.group?.name)
                         }
                         if (state.shown < state.results.size) item {
@@ -156,7 +161,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     }
                     item { CitationStyleControl(state, controller, cslNote, cslTileExamples) }
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(Modifier.expandMotion(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             CitationOptionsToggle(state, details) { details = !details }
                             if (details) CitationOptionFields(state, controller)
                         }
@@ -224,12 +229,12 @@ private fun LibrarySelector(state: SearchState, controller: CitationSearchContro
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = state.library is ZoteroLibrary.Personal,
                 onClick = { controller.selectLibrary(ZoteroLibrary.Personal) }, label = { Text("My Library") },
-                modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape, border = null,
+                modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape, border = if (state.library is ZoteroLibrary.Personal) BorderStroke(1.dp, colors.primary) else null,
                 colors = FilterChipDefaults.filterChipColors(containerColor = colors.surfaceVariant, selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
             state.groups.forEach { group ->
                 FilterChip(selected = (state.library as? ZoteroLibrary.Group)?.group?.id == group.id,
                     onClick = { controller.selectLibrary(ZoteroLibrary.Group(group)) }, label = { Text(group.name) },
-                    modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape, border = null,
+                    modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape, border = if ((state.library as? ZoteroLibrary.Group)?.group?.id == group.id) BorderStroke(1.dp, colors.primary) else null,
                     colors = FilterChipDefaults.filterChipColors(containerColor = colors.surfaceVariant, selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
             }
         }
@@ -254,6 +259,8 @@ private val citationSlidersIcon = ImageVector.Builder("Citation options", 24.dp,
 @Composable
 private fun CitationOptionsToggle(state: SearchState, expanded: Boolean, onToggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val angle by androidx.compose.animation.core.animateFloatAsState(if (expanded) -90f else 90f,
+        animationSpec = tween(if (LocalAnimationsEnabled.current) 150 else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "Options")
     Surface(onClick = onToggle, shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant,
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -265,7 +272,7 @@ private fun CitationOptionsToggle(state: SearchState, expanded: Boolean, onToggl
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(8.dp))
-            Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp).rotate(if (expanded) -90f else 90f), tint = colors.onSurfaceVariant)
+            Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp).rotate(angle), tint = colors.onSurfaceVariant)
         }
     }
 }
@@ -298,14 +305,14 @@ private fun CitationStyleControl(state: SearchState, controller: CitationSearchC
 }
 
 @Composable
-private fun ReferenceCard(item: CitationItem, checked: Boolean, onClick: (() -> Unit)?, groupName: String? = null) {
+private fun ReferenceCard(item: CitationItem, checked: Boolean, onClick: (() -> Unit)?, groupName: String? = null, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    Crossfade(targetState = checked, animationSpec = tween(150), label = "Reference selection") { selected ->
+    Crossfade(targetState = checked, animationSpec = tween(if (LocalAnimationsEnabled.current) 150 else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "Reference selection") { selected ->
         val shape = RoundedCornerShape(20.dp)
         val content: @Composable ColumnScope.() -> Unit = {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(26.dp).background(if (selected) colors.primary else colors.surface, CircleShape)
-                    .border(2.dp, if (selected) colors.primary else colors.outline, CircleShape), contentAlignment = Alignment.Center) {
+                    .border(2.dp, if (selected) colors.primary else colors.onSurfaceVariant, CircleShape), contentAlignment = Alignment.Center) {
                     if (selected) Text("✓", color = colors.onPrimary, style = MaterialTheme.typography.labelLarge)
                 }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -316,9 +323,9 @@ private fun ReferenceCard(item: CitationItem, checked: Boolean, onClick: (() -> 
         }
         val cardColors = CardDefaults.outlinedCardColors(containerColor = if (selected) colors.primaryContainer else colors.surfaceVariant)
         val stroke = BorderStroke(2.dp, if (selected) colors.primary else Color.Transparent)
-        if (onClick != null) OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().semantics { this.selected = checked },
+        if (onClick != null) OutlinedCard(onClick = onClick, modifier = modifier.fillMaxWidth().pressFeedback().semantics { this.selected = checked },
             shape = shape, colors = cardColors, border = stroke, content = content)
-        else OutlinedCard(modifier = Modifier.fillMaxWidth(), shape = shape, colors = cardColors, border = stroke, content = content)
+        else OutlinedCard(modifier = modifier.fillMaxWidth(), shape = shape, colors = cardColors, border = stroke, content = content)
     }
 }
 
@@ -342,7 +349,7 @@ private fun CitationActions(editing: Boolean, enabled: Boolean, onCancel: () -> 
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
-                Button(onClick = onSubmit, enabled = enabled, shape = CircleShape, modifier = Modifier.weight(1f).heightIn(min = 54.dp),
+                Button(onClick = onSubmit, enabled = enabled, shape = CircleShape, modifier = Modifier.weight(1f).pressFeedback().heightIn(min = 54.dp),
                     colors = ButtonDefaults.buttonColors(disabledContainerColor = colors.onSurface.copy(alpha = 0.12f)),
                     elevation = null) {
                     Text(citationSubmitLabel(editing), fontWeight = FontWeight.Bold)
