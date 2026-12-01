@@ -88,12 +88,11 @@ internal fun Modifier.appearMotion(scaleIn: Boolean = false): Modifier = compose
 
 /** Keeps an entry's first-appearance status across lazy disposal and configuration changes. */
 @Composable
-internal fun rememberListEntrances(keys: Collection<String>): MutableSet<String> {
+internal fun rememberListEntrances(): MutableSet<String> {
     val seen = androidx.compose.runtime.saveable.rememberSaveable(
         saver = androidx.compose.runtime.saveable.Saver<MutableSet<String>, ArrayList<String>>(
             save = { ArrayList(it) }, restore = { it.toMutableSet() })
     ) { mutableSetOf<String>() }
-    SideEffect { seen.retainAll(keys.toSet()) }
     return seen
 }
 

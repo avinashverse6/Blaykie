@@ -213,7 +213,7 @@ private fun TypeChooserContent(state: LibraryState, form: ManualFormState, onPic
     val commonShown = common.filter { matches(it) }
     val moreShown = more.filter { matches(it) }
     val animateItems = LocalAnimationsEnabled.current
-    val entrances = rememberListEntrances((common + more).map { it.type })
+    val entrances = rememberListEntrances()
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (manual.usingBasicTypes) item { Text("Showing basic types", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item {
@@ -226,11 +226,11 @@ private fun TypeChooserContent(state: LibraryState, form: ManualFormState, onPic
         }
         if (commonShown.isNotEmpty()) {
             item { Text("Common", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            items(commonShown, key = { it.type }) { info -> TypeRow(info, commonTypeHints[info.type], onPick, (if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, info.type)) }
+            items(commonShown, key = { it.type }) { info -> TypeRow(info, commonTypeHints[info.type], onPick, (if (animateItems) Modifier.animateItem(fadeInSpec = null, placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, info.type)) }
         }
         if (moreShown.isNotEmpty()) {
             item { Text("More types", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            items(moreShown, key = { it.type }) { info -> TypeRow(info, null, onPick, (if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, info.type)) }
+            items(moreShown, key = { it.type }) { info -> TypeRow(info, null, onPick, (if (animateItems) Modifier.animateItem(fadeInSpec = null, placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, info.type)) }
         }
         if (commonShown.isEmpty() && moreShown.isEmpty() && manual.types.isNotEmpty()) item {
             Text("No types match.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

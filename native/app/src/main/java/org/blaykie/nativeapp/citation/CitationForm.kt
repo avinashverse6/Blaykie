@@ -83,7 +83,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val animateItems = LocalAnimationsEnabled.current
-    val entrances = rememberListEntrances(state.results.map { it.key })
+    val entrances = rememberListEntrances()
     ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), containerColor = colors.surface,
         tonalElevation = 0.dp, dragHandle = { BottomSheetDefaults.DragHandle() }) {
@@ -144,7 +144,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     } else {
                         itemsIndexed(state.results.take(state.shown), key = { _, result -> result.key }) { index, result ->
                             ReferenceCard(result.citationItem(), index in state.selected, onClick = { controller.toggle(index) },
-                                modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, result.key),
+                                modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = null, placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, result.key),
                                 groupName = (state.library as? ZoteroLibrary.Group)?.group?.name)
                         }
                         if (state.shown < state.results.size) item {
@@ -153,11 +153,11 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     }
                     if (!editing && showSelectedReferences(selected.size)) item {
                         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.selected.sorted(), key = { it }) { index ->
-                                state.results.getOrNull(index)?.citationItem()?.let { item ->
+                            items(state.selected.sorted().mapNotNull { index -> state.results.getOrNull(index)?.let { index to it } }, key = { it.second.key }) { (index, result) ->
+                                result.citationItem().let { item ->
                                     val name = item.authors.take(2).joinToString(" & ") { it.last }.ifBlank { item.title.ifBlank { "Untitled reference" } }
                                     InputChip(selected = true, onClick = { controller.toggle(index) },
-                                        modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = tween(200), placementSpec = tween(200), fadeOutSpec = tween(200)) else Modifier).heightIn(min = 48.dp),
+                                        modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).heightIn(min = 48.dp),
                                         label = { Text("$name ${CitationFormatting.displayYear(item)}") },
                                         trailingIcon = { Icon(painterResource(R.drawable.ic_close), "Remove $name", Modifier.size(16.dp)) },
                                         shape = CircleShape, colors = InputChipDefaults.inputChipColors(selectedContainerColor = colors.primaryContainer,

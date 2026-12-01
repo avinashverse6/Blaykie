@@ -38,8 +38,6 @@ class PaletteContrastTest {
                 "settings row value and icon" to (p.onSurfaceVariant to p.background),
                 "inverse surface" to (other.surface to other.onSurface),
             )
-            // The outline token is a deliberately subtle decorative card border, not
-            // an icon colour. Interactive indicators use onSurfaceVariant instead.
             val iconPairs = listOf("control on surface" to (p.onSurfaceVariant to p.surface),
                 "control on background" to (p.onSurfaceVariant to p.background),
                 "control on variant" to (p.onSurfaceVariant to p.surfaceVariant))
