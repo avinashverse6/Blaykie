@@ -17,6 +17,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.blaykie.nativeapp.pressFeedback
+import org.blaykie.nativeapp.appearMotion
 import org.blaykie.nativeapp.LocalAnimationsEnabled
 import org.blaykie.nativeapp.lightDocumentTiles
 import org.blaykie.nativeapp.darkDocumentTiles
@@ -85,7 +86,7 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
                         }
                     }
                 }
-                if (message.isNotEmpty()) AppErrorState(message)
+                if (message.isNotEmpty()) AppErrorState(message, Modifier.appearMotion())
             }
         }
         if (documents.isEmpty()) {

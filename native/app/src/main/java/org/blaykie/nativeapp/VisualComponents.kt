@@ -71,5 +71,5 @@ internal fun AppEmptyState(message: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun AppErrorState(message: String, modifier: Modifier = Modifier) {
-    Text(message, modifier = modifier.appearMotion(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+    Text(message, modifier = modifier, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
 }
