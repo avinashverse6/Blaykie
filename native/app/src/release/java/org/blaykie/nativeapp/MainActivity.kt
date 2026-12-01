@@ -595,7 +595,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             crashText = try { File(context.filesDir, "crash.log").readText() } catch (_: Exception) { "No crash recorded." }
             navigate(Screen.LAST_CRASH)
         })
-        Screen.ABOUT -> AboutScreen(onBack = { navigate(Screen.HOME) })
+        Screen.ABOUT -> Box(Modifier.fillMaxSize().navigationEntrance()) { AboutScreen(onBack = { navigate(Screen.HOME) }) }
         Screen.LAST_CRASH -> Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text("Last crash", style = MaterialTheme.typography.headlineMedium)
             TextButton(onClick = { navigate(Screen.HOME) }) { Text("Back") }
@@ -649,10 +649,12 @@ private fun SettingsScreen(settings: Settings, store: SettingsStore, account: Ac
     var accountOpen by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = accountOpen) { accountOpen = false }
     if (accountOpen) {
-        AccountScreen(account, oauthAvailable, onBack = { accountOpen = false }, onSignIn = onSignIn, onChange = onChangeKey, onRemove = onRemoveKey)
+        Box(Modifier.fillMaxSize().navigationEntrance()) {
+            AccountScreen(account, oauthAvailable, onBack = { accountOpen = false }, onSignIn = onSignIn, onChange = onChangeKey, onRemove = onRemoveKey)
+        }
         return
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationEntrance()) {
         if (root) Text("Settings", Modifier.padding(horizontal = 20.dp, vertical = 16.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
         else SettingsTopBar("Settings", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 92.dp)) {
@@ -665,7 +667,7 @@ private fun SettingsScreen(settings: Settings, store: SettingsStore, account: Ac
                 SettingsListRow("Text size", settings.textSize.name) { dialog = "size" }
                 SettingsDivider()
                 val systemAnimations = LocalSystemAnimationsEnabled.current
-                SettingsSwitchRow("Animations", if (systemAnimations) "Small movements when screens and lists change" else "Off because animations are turned off on your phone",
+                SettingsSwitchRow("Animations", if (systemAnimations) "Small movements when screens and lists change. Sheets follow your phone's animation setting." else "Off because animations are turned off on your phone",
                     checked = settings.animations && systemAnimations, enabled = systemAnimations) { enabled -> scope.launch { store.setAnimations(enabled) } }
                 SettingsDivider()
                 SettingsSwitchRow("Vibration", "A soft tap when a citation is inserted or an item is saved", settings.vibration) { enabled -> scope.launch { store.setVibration(enabled) } }

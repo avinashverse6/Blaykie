@@ -2,6 +2,9 @@ package org.blaykie.nativeapp.library
 
 import org.blaykie.nativeapp.LocalAnimationsEnabled
 import org.blaykie.nativeapp.pressFeedback
+import org.blaykie.nativeapp.rememberListEntrances
+import org.blaykie.nativeapp.listEntrance
+import org.blaykie.nativeapp.expandMotion
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -196,7 +199,7 @@ internal fun AddManuallySheet(state: LibraryState, controller: LibraryController
                 }) { Text("Discard") }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showDiscard = false }, shape = CircleShape, modifier = Modifier.heightIn(min = 48.dp)) { Text("Keep editing") }
+                OutlinedButton(onClick = { showDiscard = false }, shape = CircleShape, modifier = Modifier.pressFeedback().heightIn(min = 48.dp)) { Text("Keep editing") }
             })
     }
 }
@@ -210,6 +213,7 @@ private fun TypeChooserContent(state: LibraryState, form: ManualFormState, onPic
     val commonShown = common.filter { matches(it) }
     val moreShown = more.filter { matches(it) }
     val animateItems = LocalAnimationsEnabled.current
+    val entrances = rememberListEntrances((common + more).map { it.type })
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (manual.usingBasicTypes) item { Text("Showing basic types", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item {
@@ -222,11 +226,11 @@ private fun TypeChooserContent(state: LibraryState, form: ManualFormState, onPic
         }
         if (commonShown.isNotEmpty()) {
             item { Text("Common", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            items(commonShown, key = { it.type }) { info -> TypeRow(info, commonTypeHints[info.type], onPick, if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier) }
+            items(commonShown, key = { it.type }) { info -> TypeRow(info, commonTypeHints[info.type], onPick, (if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, info.type)) }
         }
         if (moreShown.isNotEmpty()) {
             item { Text("More types", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            items(moreShown, key = { it.type }) { info -> TypeRow(info, null, onPick, if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier) }
+            items(moreShown, key = { it.type }) { info -> TypeRow(info, null, onPick, (if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, info.type)) }
         }
         if (commonShown.isEmpty() && moreShown.isEmpty() && manual.types.isNotEmpty()) item {
             Text("No types match.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -349,7 +353,7 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
                             })
                     }
                     if (form.creators.size > 5 && !form.showAllCreators) TextButton(onClick = { form.showAllCreators = true }) { Text("Show all ${form.creators.size}") }
-                    OutlinedButton(onClick = { form.creators += ManualCreatorRow(role = primaryRole) }, shape = CircleShape, modifier = Modifier.heightIn(min = 48.dp)) {
+                    OutlinedButton(onClick = { form.creators += ManualCreatorRow(role = primaryRole) }, shape = CircleShape, modifier = Modifier.pressFeedback().heightIn(min = 48.dp)) {
                         Text("+", style = MaterialTheme.typography.titleMedium); Spacer(Modifier.width(8.dp)); Text("Add creator")
                     }
                     if (noCreators) Text("APA uses the title in place of an author; you can add an author later in Zotero.",
@@ -438,7 +442,7 @@ private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSche
                              onChange: (ManualCreatorRow) -> Unit, onRemove: () -> Unit,
                              onMove: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceVariant.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceVariant.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth().expandMotion()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Creator ${index + 1}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
@@ -450,6 +454,7 @@ private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSche
                 schema.creatorTypes.forEach { info ->
                     FilterChip(selected = row.role == info.type, onClick = { onChange(creatorRoleSelected(row, info.type)) },
                         label = { Text(info.label) }, modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape,
+                        border = if (row.role == info.type) BorderStroke(1.dp, colors.primary) else BorderStroke(1.dp, colors.outline),
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
                 }
             }

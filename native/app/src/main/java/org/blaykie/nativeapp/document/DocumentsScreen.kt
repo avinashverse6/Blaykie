@@ -18,6 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.blaykie.nativeapp.pressFeedback
 import org.blaykie.nativeapp.appearMotion
+import org.blaykie.nativeapp.rememberListEntrances
+import org.blaykie.nativeapp.listEntrance
 import org.blaykie.nativeapp.LocalAnimationsEnabled
 import org.blaykie.nativeapp.lightDocumentTiles
 import org.blaykie.nativeapp.darkDocumentTiles
@@ -60,6 +62,7 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
     val animateItems = LocalAnimationsEnabled.current
+    val entrances = rememberListEntrances(documents.map { it.id })
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Space.large, vertical = Space.medium),
         verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         item {
@@ -91,7 +94,7 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
         }
         if (documents.isEmpty()) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.medium)) {
+                Column(Modifier.appearMotion(), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
                     Text("How Blaykie works", style = MaterialTheme.typography.titleLarge)
                     VerticalSteps(homeSteps(null, includePreview = true))
                 }
@@ -103,7 +106,7 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
             val tintIndex = documentTintIndex(index)
             val tile = Color((if (dark) darkDocumentTiles else lightDocumentTiles)[tintIndex])
             val ink = Color((if (dark) darkDocumentTileInk else lightDocumentTileInk)[tintIndex])
-            Card((if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+            Card((if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, document.id).fillMaxWidth(), shape = RoundedCornerShape(22.dp),
                 border = BorderStroke(1.dp, colors.outline), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                 Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).pressFeedback().clickable { onOpen(document.id) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {

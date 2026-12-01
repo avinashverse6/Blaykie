@@ -4,6 +4,10 @@ import androidx.activity.compose.BackHandler
 import org.blaykie.nativeapp.LocalAnimationsEnabled
 import org.blaykie.nativeapp.pressFeedback
 import org.blaykie.nativeapp.appearMotion
+import org.blaykie.nativeapp.navigationEntrance
+import org.blaykie.nativeapp.rememberListEntrances
+import org.blaykie.nativeapp.listEntrance
+import org.blaykie.nativeapp.expandMotion
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -69,7 +73,7 @@ internal fun LibraryScreen(state: LibraryState, controller: LibraryController, o
                            onAllowEditing: () -> Unit = {}) {
     BackHandler(enabled = state.route !is LibraryRoute.Libraries) { controller.back() }
     key(state.route) {
-        Box(Modifier.fillMaxSize().appearMotion()) {
+        Box(Modifier.fillMaxSize().navigationEntrance()) {
             when (state.route) {
                 is LibraryRoute.Libraries -> LibrariesScreen(state, controller, onSignIn)
                 is LibraryRoute.Root -> LibraryRootScreen(state, controller)
@@ -136,7 +140,7 @@ private fun LoadingState(modifier: Modifier = Modifier) {
 
 @Composable
 private fun EmptyState(text: String, modifier: Modifier = Modifier) {
-    Column(modifier.padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+    Column(modifier.appearMotion().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BlaykieCatLogo(72.dp)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -149,6 +153,7 @@ private fun LibrariesScreen(state: LibraryState, controller: LibraryController, 
     Column(Modifier.fillMaxSize()) {
         LibraryHeader("Library")
         val animateItems = LocalAnimationsEnabled.current
+        val entrances = rememberListEntrances(state.groups.map { it.id.toString() })
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Space.large, vertical = Space.medium),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!state.signedIn) {
@@ -169,7 +174,7 @@ private fun LibrariesScreen(state: LibraryState, controller: LibraryController, 
                 }
                 itemsIndexed(state.groups, key = { _, group -> group.id }) { index, group ->
                     LibraryRow(group.name, group.numItems?.let { "$it items" }, index + 1,
-                        modifier = if (animateItems) Modifier.animateItem(fadeInSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier) { controller.openLibrary(ZoteroLibrary.Group(group)) }
+                        modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, group.id.toString())) { controller.openLibrary(ZoteroLibrary.Group(group)) }
                 }
             }
         }
@@ -212,6 +217,13 @@ private fun LibraryGridTile(tile: LibraryTile, index: Int, controller: LibraryCo
     }
 }
 
+private fun libraryTileMotionKey(tile: LibraryTile): String = when (tile) {
+    LibraryTile.All -> "all"
+    LibraryTile.Publications -> "publications"
+    LibraryTile.Trash -> "trash"
+    is LibraryTile.Collection -> "collection-${tile.node.collection.key}"
+}
+
 @Composable
 private fun LibraryRootScreen(state: LibraryState, controller: LibraryController) {
     val library = state.library ?: return
@@ -220,6 +232,8 @@ private fun LibraryRootScreen(state: LibraryState, controller: LibraryController
     val title = when (library) { is ZoteroLibrary.Personal -> "My Library"; is ZoteroLibrary.Group -> library.group.name }
     val roots = remember(state.collections) { collectionTree(state.collections) }
     val tiles = libraryRootTiles(library, roots, state.publicationsAvailable, state.expandedCollections)
+    val entrances = rememberListEntrances(tiles.map(::libraryTileMotionKey))
+    val animateItems = LocalAnimationsEnabled.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.medium),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { LibraryHeader(title, onBack = { controller.back() }, onAdd = if (libraryAddVisible(state.route)) controller::addTapped else null) }
@@ -228,9 +242,9 @@ private fun LibraryRootScreen(state: LibraryState, controller: LibraryController
         item { LibraryFilterChips(state, onCollections = { collectionsOpen = true }, onClearCollection = {},
             onTags = { controller.openNode(BrowseNode.All, "All Items"); controller.requestTags() },
             onClearTag = { controller.setTag(null) }, onSort = { sortOpen = true }) }
-        itemsIndexed(tiles.chunked(2)) { row, pair ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = Space.large), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                pair.forEachIndexed { column, tile -> LibraryGridTile(tile, row * 2 + column, controller, state.expandedCollections, Modifier.weight(1f)) }
+        itemsIndexed(tiles.chunked(2), key = { _, pair -> "row-${libraryTileMotionKey(pair.first())}" }) { row, pair ->
+            Row((if (animateItems) Modifier.animateItem(fadeInSpec = tween(200), placementSpec = tween(200), fadeOutSpec = tween(200)) else Modifier).fillMaxWidth().padding(horizontal = Space.large), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                pair.forEachIndexed { column, tile -> LibraryGridTile(tile, row * 2 + column, controller, state.expandedCollections, Modifier.weight(1f).listEntrance(entrances, libraryTileMotionKey(tile))) }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
@@ -306,6 +320,7 @@ private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController
         } ?: emptyList()
     }
     val animateItems = LocalAnimationsEnabled.current
+    val entrances = rememberListEntrances(subcollections.map { "sub-" + it.key } + state.items.map { "item-" + it.key })
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.medium),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { LibraryHeader(route.title, onBack = { controller.back() }, onAdd = if (libraryAddVisible(route)) controller::addTapped else null) }
@@ -323,7 +338,7 @@ private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController
         when {
             state.loading -> item { LoadingState(Modifier.fillMaxWidth()) }
             state.error != null && state.items.isEmpty() -> item {
-                Column(Modifier.fillMaxWidth().padding(Space.large), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().appearMotion().padding(Space.large), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(state.error, style = typography.bodyLarge)
                     Spacer(Modifier.height(Space.medium)); AppPrimaryButton(onClick = controller::retry) { Text("Retry") }
                 }
@@ -333,14 +348,14 @@ private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController
                 if (subcollections.isNotEmpty()) {
                     item { Text("Subcollections", Modifier.padding(horizontal = Space.large), style = typography.titleSmall, fontWeight = FontWeight.Bold) }
                     items(subcollections, key = { "sub-" + it.key }) { collection ->
-                        Box((if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).padding(horizontal = Space.large)) {
+                        Box((if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, "sub-" + collection.key).padding(horizontal = Space.large)) {
                             LibraryRow(collection.name, collection.numItems?.let { "$it items" }) { controller.openCollection(collection) }
                         }
                     }
                     if (state.items.isNotEmpty()) item { Text("Items", Modifier.padding(horizontal = Space.large), style = typography.titleSmall, fontWeight = FontWeight.Bold) }
                 }
                 items(state.items, key = { it.key }) { item ->
-                    OutlinedCard(onClick = { controller.selectItem(item) }, modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).fillMaxWidth().padding(horizontal = Space.large).pressFeedback(), shape = RoundedCornerShape(20.dp),
+                    OutlinedCard(onClick = { controller.selectItem(item) }, modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, "item-" + item.key).fillMaxWidth().padding(horizontal = Space.large).pressFeedback(), shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.outlinedCardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outline)) {
                         Column(Modifier.padding(14.dp)) {
                             ItemCardText(item)
@@ -527,7 +542,7 @@ private fun ItemDetailScreen(state: LibraryState, controller: LibraryController)
             if (abstract != null) item {
                 OutlinedCard(shape = RoundedCornerShape(20.dp), colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
                     border = BorderStroke(1.dp, colors.outline), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
+                    Column(Modifier.expandMotion().padding(16.dp)) {
                         Text("Abstract", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                         Text(abstract, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else 6,
                             overflow = TextOverflow.Ellipsis, onTextLayout = { if (!expanded) abstractOverflow = it.hasVisualOverflow })
@@ -539,8 +554,8 @@ private fun ItemDetailScreen(state: LibraryState, controller: LibraryController)
             }
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (doi != null) OutlinedButton(onClick = { clipboard.setText(AnnotatedString(doi)) }, shape = CircleShape, modifier = Modifier.heightIn(min = 48.dp)) { Text("Copy DOI") }
-                    if (link != null) OutlinedButton(onClick = { runCatching { uriHandler.openUri(link) } }, shape = CircleShape, modifier = Modifier.heightIn(min = 48.dp)) { Text("Open link") }
+                    if (doi != null) OutlinedButton(onClick = { clipboard.setText(AnnotatedString(doi)) }, shape = CircleShape, modifier = Modifier.pressFeedback().heightIn(min = 48.dp)) { Text("Copy DOI") }
+                    if (link != null) OutlinedButton(onClick = { runCatching { uriHandler.openUri(link) } }, shape = CircleShape, modifier = Modifier.pressFeedback().heightIn(min = 48.dp)) { Text("Open link") }
                 }
             }
         }

@@ -19,6 +19,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.blaykie.nativeapp.pressFeedback
+import org.blaykie.nativeapp.expandMotion
+import org.blaykie.nativeapp.animatedChevron
+import androidx.compose.ui.draw.rotate
 import org.blaykie.nativeapp.AppPrimaryButton
 import org.blaykie.nativeapp.BottomSheetShape
 import org.blaykie.nativeapp.BlaykieCatLogo
@@ -46,7 +50,7 @@ internal fun PermissionSheet(state: LibraryState, onAllowEditing: () -> Unit, on
                     else "To add items, Blaykie needs permission to edit your Zotero library. You can change or revoke this any time on zotero.org.",
                     style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
                 Button(onClick = if (state.permissionManualKey) onAdvancedKey else onAllowEditing,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = CircleShape) {
+                    modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 54.dp), shape = CircleShape) {
                     Text(if (state.permissionManualKey) "Open the key screen" else "Allow editing")
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Not now") }
@@ -72,7 +76,7 @@ internal fun AddMenuSheet(controller: LibraryController, onDismiss: () -> Unit) 
 @Composable
 private fun AddMenuRow(title: String, hint: String, icon: Int, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+    OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
         border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline)) {
@@ -184,7 +188,7 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
             item {
                 AddItemSection("Basics") {
                     Box {
-                        OutlinedButton(onClick = { typeMenu = true }, shape = CircleShape, modifier = Modifier.heightIn(min = 48.dp)) { Text(typeLabel(itemType)) }
+                        OutlinedButton(onClick = { typeMenu = true }, shape = CircleShape, modifier = Modifier.pressFeedback().heightIn(min = 48.dp)) { Text(typeLabel(itemType)) }
                         DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
                             supportedItemTypes.forEach { type -> DropdownMenuItem(text = { Text(typeLabel(type)) }, onClick = { itemType = type; typeMenu = false }) }
                         }
@@ -211,8 +215,8 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { creators = creators + DraftCreator(role = "author") }, shape = CircleShape) { Text("Add author") }
-                        OutlinedButton(onClick = { creators = creators + DraftCreator(role = "editor") }, shape = CircleShape) { Text("Add editor") }
+                        OutlinedButton(onClick = { creators = creators + DraftCreator(role = "author") }, shape = CircleShape, modifier = Modifier.pressFeedback()) { Text("Add author") }
+                        OutlinedButton(onClick = { creators = creators + DraftCreator(role = "editor") }, shape = CircleShape, modifier = Modifier.pressFeedback()) { Text("Add editor") }
                     }
                 }
             }
@@ -226,8 +230,13 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
                     ReviewField(doi, "DOI") { doi = it }
                     ReviewField(url, "URL") { url = it }
                     ReviewField(publisher, "Publisher") { publisher = it }
-                    TextButton(onClick = { abstractOpen = !abstractOpen }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (abstractOpen) "Hide abstract ▴" else "Abstract ▾") }
-                    if (abstractOpen) ReviewField(abstract, "Abstract", 3) { abstract = it }
+                    Column(Modifier.expandMotion()) {
+                        TextButton(onClick = { abstractOpen = !abstractOpen }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(if (abstractOpen) "Hide abstract " else "Abstract ")
+                            Text("▾", Modifier.rotate(animatedChevron(abstractOpen)))
+                        }
+                        if (abstractOpen) ReviewField(abstract, "Abstract", 3) { abstract = it }
+                    }
                 }
             }
             item {

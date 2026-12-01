@@ -45,7 +45,7 @@ internal fun AppSecondaryButton(onClick: () -> Unit, modifier: Modifier = Modifi
 
 @Composable
 internal fun AppTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp), shape = CircleShape, content = content)
+    TextButton(onClick = onClick, enabled = enabled, modifier = modifier.pressFeedback().heightIn(min = 48.dp), shape = CircleShape, content = content)
 }
 
 @Composable

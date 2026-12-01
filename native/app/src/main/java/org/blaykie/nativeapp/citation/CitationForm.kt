@@ -3,6 +3,9 @@ package org.blaykie.nativeapp.citation
 import org.blaykie.nativeapp.LocalAnimationsEnabled
 import org.blaykie.nativeapp.pressFeedback
 import org.blaykie.nativeapp.expandMotion
+import org.blaykie.nativeapp.rememberListEntrances
+import org.blaykie.nativeapp.listEntrance
+import org.blaykie.nativeapp.appearMotion
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -11,6 +14,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -78,6 +83,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val animateItems = LocalAnimationsEnabled.current
+    val entrances = rememberListEntrances(state.results.map { it.key })
     ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), containerColor = colors.surface,
         tonalElevation = 0.dp, dragHandle = { BottomSheetDefaults.DragHandle() }) {
@@ -119,7 +125,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                             } else null)
                     }
                     if (!editing && state.query.isBlank() && selected.isEmpty() && !state.loading) item {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        Column(Modifier.fillMaxWidth().appearMotion().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             BlaykieCatLogo(72.dp)
                             Text("Search your Zotero library", style = typography.bodyLarge, color = colors.onSurfaceVariant)
@@ -138,7 +144,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     } else {
                         itemsIndexed(state.results.take(state.shown), key = { _, result -> result.key }) { index, result ->
                             ReferenceCard(result.citationItem(), index in state.selected, onClick = { controller.toggle(index) },
-                                modifier = if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier,
+                                modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, result.key),
                                 groupName = (state.library as? ZoteroLibrary.Group)?.group?.name)
                         }
                         if (state.shown < state.results.size) item {
@@ -146,11 +152,12 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                         }
                     }
                     if (!editing && showSelectedReferences(selected.size)) item {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            state.selected.sorted().forEach { index ->
+                        LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(state.selected.sorted(), key = { it }) { index ->
                                 state.results.getOrNull(index)?.citationItem()?.let { item ->
                                     val name = item.authors.take(2).joinToString(" & ") { it.last }.ifBlank { item.title.ifBlank { "Untitled reference" } }
-                                    InputChip(selected = true, onClick = { controller.toggle(index) }, modifier = Modifier.heightIn(min = 48.dp),
+                                    InputChip(selected = true, onClick = { controller.toggle(index) },
+                                        modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = tween(200), placementSpec = tween(200), fadeOutSpec = tween(200)) else Modifier).heightIn(min = 48.dp),
                                         label = { Text("$name ${CitationFormatting.displayYear(item)}") },
                                         trailingIcon = { Icon(painterResource(R.drawable.ic_close), "Remove $name", Modifier.size(16.dp)) },
                                         shape = CircleShape, colors = InputChipDefaults.inputChipColors(selectedContainerColor = colors.primaryContainer,
@@ -262,7 +269,7 @@ private fun CitationOptionsToggle(state: SearchState, expanded: Boolean, onToggl
     val angle by androidx.compose.animation.core.animateFloatAsState(if (expanded) -90f else 90f,
         animationSpec = tween(if (LocalAnimationsEnabled.current) 150 else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "Options")
     Surface(onClick = onToggle, shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 56.dp)) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(citationSlidersIcon, null, Modifier.size(22.dp), tint = colors.primary)
             Spacer(Modifier.width(12.dp))
@@ -283,7 +290,7 @@ private fun CitationStyleControl(state: SearchState, controller: CitationSearchC
         listOf("parenthetical" to "In brackets", "narrative" to "In your sentence").forEach { (mode, label) ->
             val selected = state.style == mode
             val colors = MaterialTheme.colorScheme
-            Surface(Modifier.weight(1f), shape = RoundedCornerShape(18.dp),
+            Surface(Modifier.weight(1f).pressFeedback(), shape = RoundedCornerShape(18.dp),
                 color = if (selected) colors.primaryContainer else colors.surfaceVariant,
                 border = BorderStroke(2.dp, if (selected) colors.primary else Color.Transparent)) {
                 Column(Modifier.fillMaxWidth().heightIn(min = 88.dp)

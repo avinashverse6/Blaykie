@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import org.blaykie.nativeapp.appearMotion
 import org.blaykie.nativeapp.expandMotion
 import org.blaykie.nativeapp.pressFeedback
+import org.blaykie.nativeapp.animatedChevron
+import androidx.compose.ui.draw.rotate
 import org.blaykie.nativeapp.LocalVibrationEnabled
 import org.blaykie.nativeapp.HapticEvent
 import org.blaykie.nativeapp.successHaptic
@@ -97,7 +99,7 @@ internal fun CollapsibleItemSection(title: String, count: Int, expanded: Boolean
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(onClick = onToggle, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Text(if (expanded) "▴" else "▾")
+                Text("▾", Modifier.rotate(animatedChevron(expanded)))
             }
             if (!expanded) Text("$count more ${if (count == 1) "field" else "fields"}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             content()
@@ -150,9 +152,9 @@ internal fun AddItemSuccess(savedKey: String, item: ZoteroItem?, onView: () -> U
         if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.bodyLarge,
             maxLines = citationTitleMaxLines(title), overflow = TextOverflow.Ellipsis)
         Button(onClick = { routeAddSuccess(AddSuccessAction.VIEW_ITEM, onView, onAnother, onDone) }, shape = CircleShape,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text("View item") }
+            modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 54.dp)) { Text("View item") }
         OutlinedButton(onClick = { routeAddSuccess(AddSuccessAction.ADD_ANOTHER, onView, onAnother, onDone) }, shape = CircleShape,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Add another") }
+            modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp)) { Text("Add another") }
         TextButton(onClick = { routeAddSuccess(AddSuccessAction.DONE, onView, onAnother, onDone) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Done") }
     }
 }

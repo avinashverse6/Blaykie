@@ -35,7 +35,7 @@ internal fun BrandLogo(size: Int = 36) {
 
 @Composable
 internal fun BrandPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = R.drawable.ic_document_plus) {
-    Button(onClick = onClick, modifier = modifier.heightIn(min = 64.dp), shape = CircleShape) {
+    Button(onClick = onClick, modifier = modifier.pressFeedback().heightIn(min = 64.dp), shape = CircleShape) {
         if (icon != null) {
             Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(Space.small))

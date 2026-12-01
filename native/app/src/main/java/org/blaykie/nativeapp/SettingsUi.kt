@@ -93,7 +93,7 @@ internal fun SettingsListRow(title: String, value: String = "", enabled: Boolean
     val colors = MaterialTheme.colorScheme
     val titleColor = if (destructive) colors.error else colors.onSurface
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        .pressFeedback().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         SettingsTile(title, destructive)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -119,7 +119,7 @@ internal fun SettingsInfoRow(title: String, value: String = "") {
 
 @Composable
 internal fun SettingsSwitchRow(title: String, value: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+    Row(Modifier.fillMaxWidth().pressFeedback().heightIn(min = 56.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         SettingsTile(title); Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -145,7 +145,7 @@ internal fun SettingsPickerSheet(title: String, onDismiss: () -> Unit, content: 
 @Composable
 internal fun SettingsChoiceRow(title: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit,
                                supporting: @Composable ColumnScope.() -> Unit = {}, trailing: @Composable (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+    Row(Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
         .padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected = selected, onClick = null, enabled = enabled)
         Column(Modifier.weight(1f).padding(start = 8.dp)) { Text(title, style = MaterialTheme.typography.bodyLarge); supporting() }

@@ -25,6 +25,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import org.blaykie.nativeapp.AppErrorState
+import org.blaykie.nativeapp.pressFeedback
+import org.blaykie.nativeapp.appearMotion
 import org.blaykie.nativeapp.BrandLogo
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.Space
@@ -113,7 +115,7 @@ private fun SignInScreen(state: AccountState, onSignIn: () -> Unit, onAdvanced: 
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(Space.small))
         Button(onClick = onSignIn, enabled = !state.checking,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = CircleShape) {
+            modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp), shape = CircleShape) {
             if (state.checking) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(Space.small))
@@ -124,7 +126,7 @@ private fun SignInScreen(state: AccountState, onSignIn: () -> Unit, onAdvanced: 
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Stored encrypted on this phone", modifier = Modifier.align(Alignment.CenterHorizontally),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (state.message.isNotEmpty()) AppErrorState(state.message)
+        if (state.message.isNotEmpty()) AppErrorState(state.message, Modifier.appearMotion())
         SignInDetails(state.details)
         TextButton(onClick = onAdvanced, enabled = !state.checking,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Use an API key instead (Advanced)") }
@@ -171,7 +173,7 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
                 }
             }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp))
         Button(onClick = { onSave(key) }, enabled = canConnectKey(key, state.checking, state.warning),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = CircleShape) {
+            modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp), shape = CircleShape) {
             if (state.checking) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(Space.small))
@@ -180,7 +182,7 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
         }
         Text("Stored encrypted on this phone", modifier = Modifier.align(Alignment.CenterHorizontally),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (state.message.isNotEmpty()) AppErrorState(state.message)
+        if (state.message.isNotEmpty()) AppErrorState(state.message, Modifier.appearMotion())
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             HorizontalDivider(Modifier.weight(1f))
             Text("or", Modifier.padding(horizontal = Space.medium), style = MaterialTheme.typography.bodySmall,
@@ -188,7 +190,7 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
             HorizontalDivider(Modifier.weight(1f))
         }
         OutlinedButton(onClick = onOpenBrowser, enabled = !state.checking && !state.warning,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = CircleShape) { Text("Get a key on zotero.org") }
+            modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp), shape = CircleShape) { Text("Get a key on zotero.org") }
         if (firstRun) {
             TextButton(onClick = { key = ""; onSkip() }, enabled = !state.checking && !state.warning,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Skip for now") }

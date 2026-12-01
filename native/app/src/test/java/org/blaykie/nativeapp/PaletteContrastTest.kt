@@ -47,4 +47,31 @@ class PaletteContrastTest {
             for ((name, colors) in iconPairs) assertTrue("$theme $name contrast ${ratio(colors.first, colors.second)}", ratio(colors.first, colors.second) >= 3.0)
         }
     }
+    @Test fun interactiveBoundariesAndTintedTilesMeetContrast() {
+        for ((name, palette) in listOf("light" to lightPalette, "dark" to darkPalette)) {
+            val boundaries = listOf(
+                "outline on surface" to (palette.outline to palette.surface),
+                "outline on variant" to (palette.outline to palette.surfaceVariant),
+                "card outline on background" to (palette.outline to palette.background),
+                "focused outline" to (palette.primary to palette.surfaceVariant),
+                "selected border" to (palette.primary to palette.primaryContainer),
+                "selected border on surface" to (palette.primary to palette.surface),
+                "unchecked indicator" to (palette.onSurfaceVariant to palette.surfaceVariant),
+            )
+            for ((label, colors) in boundaries) assertTrue("$name $label: ${ratio(colors.first, colors.second)}", ratio(colors.first, colors.second) >= 3.0)
+            val textPairs = listOf(
+                "selected style label" to (palette.onSurfaceVariant to palette.primaryContainer),
+                "selected style example" to (palette.onSurface to palette.primaryContainer),
+                "icon on primary tile" to (palette.onSurface to palette.primaryContainer),
+                "error text" to (palette.onErrorContainer to palette.errorContainer),
+            )
+            for ((label, colors) in textPairs) assertTrue("$name $label: ${ratio(colors.first, colors.second)}", ratio(colors.first, colors.second) >= 4.5)
+        }
+        for ((tiles, inks) in listOf(lightDocumentTiles to lightDocumentTileInk, darkDocumentTiles to darkDocumentTileInk)) {
+            tiles.zip(inks).forEach { (tile, ink) -> assertTrue("document icon tile ${ratio(tile, ink)}", ratio(tile, ink) >= 4.5) }
+        }
+        assertTrue(darkPalette.background != 0xFF000000 && darkPalette.surface != 0xFF000000)
+        assertTrue(darkPalette.onSurface != 0xFFFFFFFF && darkPalette.onBackground != 0xFFFFFFFF)
+    }
+
 }
