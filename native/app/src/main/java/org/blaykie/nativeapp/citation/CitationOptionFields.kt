@@ -10,7 +10,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import org.blaykie.nativeapp.docx.LocatorLabel
@@ -22,7 +21,7 @@ internal fun CitationOptionFields(state: SearchState, controller: CitationSearch
     val colors = MaterialTheme.colorScheme
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = colors.surfaceVariant, unfocusedContainerColor = colors.surfaceVariant,
-        focusedBorderColor = colors.primary, unfocusedBorderColor = Color.Transparent, focusedLabelColor = colors.primary)
+        focusedBorderColor = colors.primary, unfocusedBorderColor = colors.outline, focusedLabelColor = colors.primary)
     val fieldShape = RoundedCornerShape(14.dp)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

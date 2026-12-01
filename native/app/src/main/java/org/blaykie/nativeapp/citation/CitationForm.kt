@@ -292,7 +292,7 @@ private fun CitationStyleControl(state: SearchState, controller: CitationSearchC
             val colors = MaterialTheme.colorScheme
             Surface(Modifier.weight(1f).pressFeedback(), shape = RoundedCornerShape(18.dp),
                 color = if (selected) colors.primaryContainer else colors.surfaceVariant,
-                border = BorderStroke(2.dp, if (selected) colors.primary else Color.Transparent)) {
+                border = BorderStroke(2.dp, if (selected) colors.primary else colors.outline)) {
                 Column(Modifier.fillMaxWidth().heightIn(min = 88.dp)
                     .selectable(selected = selected, role = Role.RadioButton, onClick = { controller.style(mode) })
                     .padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -329,7 +329,7 @@ private fun ReferenceCard(item: CitationItem, checked: Boolean, onClick: (() -> 
             }
         }
         val cardColors = CardDefaults.outlinedCardColors(containerColor = if (selected) colors.primaryContainer else colors.surfaceVariant)
-        val stroke = BorderStroke(2.dp, if (selected) colors.primary else Color.Transparent)
+        val stroke = BorderStroke(2.dp, if (selected) colors.primary else colors.outline)
         if (onClick != null) OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().pressFeedback().semantics { this.selected = checked },
             shape = shape, colors = cardColors, border = stroke, content = content)
         else OutlinedCard(modifier = Modifier.fillMaxWidth(), shape = shape, colors = cardColors, border = stroke, content = content)
