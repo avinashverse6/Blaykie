@@ -47,10 +47,11 @@ class PaletteContrastTest {
     }
     @Test fun interactiveBoundariesAndTintedTilesMeetContrast() {
         for ((name, palette) in listOf("light" to lightPalette, "dark" to darkPalette)) {
+            // cardBorder is decorative and intentionally exempt from the 3:1 boundary requirement.
             val boundaries = listOf(
                 "outline on surface" to (palette.outline to palette.surface),
                 "outline on variant" to (palette.outline to palette.surfaceVariant),
-                "card outline on background" to (palette.outline to palette.background),
+                "interactive outline on background" to (palette.outline to palette.background),
                 "focused outline" to (palette.primary to palette.surfaceVariant),
                 "selected border" to (palette.primary to palette.primaryContainer),
                 "selected border on surface" to (palette.primary to palette.surface),

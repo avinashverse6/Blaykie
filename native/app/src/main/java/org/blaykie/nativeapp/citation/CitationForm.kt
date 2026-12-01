@@ -1,5 +1,6 @@
 package org.blaykie.nativeapp.citation
 
+import org.blaykie.nativeapp.cardBorder
 import org.blaykie.nativeapp.LocalAnimationsEnabled
 import org.blaykie.nativeapp.pressFeedback
 import org.blaykie.nativeapp.expandMotion
@@ -352,7 +353,7 @@ private fun CitationActions(editing: Boolean, enabled: Boolean, onCancel: () -> 
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.surface, tonalElevation = 0.dp, shadowElevation = 0.dp) {
         Column {
-            HorizontalDivider(color = colors.outline, thickness = 1.dp)
+            HorizontalDivider(color = cardBorder(), thickness = 1.dp)
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }

@@ -1,5 +1,6 @@
 package org.blaykie.nativeapp.document
 
+import org.blaykie.nativeapp.cardBorder
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -107,7 +108,7 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
             val tile = Color((if (dark) darkDocumentTiles else lightDocumentTiles)[tintIndex])
             val ink = Color((if (dark) darkDocumentTileInk else lightDocumentTileInk)[tintIndex])
             Card((if (animateItems) Modifier.animateItem(fadeInSpec = null, placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, document.id).fillMaxWidth(), shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, colors.outline), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+                border = BorderStroke(1.dp, cardBorder()), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                 Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).pressFeedback().clickable { onOpen(document.id) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Surface(shape = RoundedCornerShape(14.dp), color = tile) {

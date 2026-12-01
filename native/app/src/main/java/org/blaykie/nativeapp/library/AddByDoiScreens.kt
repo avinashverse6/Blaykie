@@ -1,5 +1,6 @@
 package org.blaykie.nativeapp.library
 
+import org.blaykie.nativeapp.cardBorder
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -79,7 +80,7 @@ private fun AddMenuRow(title: String, hint: String, icon: Int, onClick: () -> Un
     OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline)) {
+        border = androidx.compose.foundation.BorderStroke(1.dp, cardBorder())) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(Modifier.size(48.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                 color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {

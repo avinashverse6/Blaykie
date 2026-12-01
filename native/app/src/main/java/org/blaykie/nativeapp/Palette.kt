@@ -8,6 +8,7 @@ internal data class Palette(
     val error: Long, val onError: Long, val errorContainer: Long, val onErrorContainer: Long,
     val background: Long, val onBackground: Long, val surface: Long, val onSurface: Long,
     val surfaceVariant: Long, val onSurfaceVariant: Long, val outline: Long, val outlineVariant: Long,
+    val cardBorder: Long = outline,
 )
 internal val lightPalette = Palette(
     0xFF2F5BEA, 0xFFFFFFFF, 0xFFE6ECFD, 0xFF1F3FA8,
@@ -16,6 +17,7 @@ internal val lightPalette = Palette(
     0xFFB3261E, 0xFFFFFFFF, 0xFFF9DEDC, 0xFF410E0B,
     0xFFFBFAF8, 0xFF17181C, 0xFFFFFFFF, 0xFF17181C,
     0xFFEFEDE8, 0xFF5F6470, 0xFF747984, 0xFFD9D6CE,
+    cardBorder = 0xFFECE9E2,
 )
 internal val darkPalette = Palette(
     0xFF8FA9FF, 0xFF0E1B4D, 0xFF243468, 0xFFDCE4FF,
@@ -24,6 +26,7 @@ internal val darkPalette = Palette(
     0xFFF2B8B5, 0xFF601410, 0xFF8C1D18, 0xFFF9DEDC,
     0xFF121418, 0xFFECEAE4, 0xFF1A1D24, 0xFFECEAE4,
     0xFF20242C, 0xFFA7ABB6, 0xFF8D939F, 0xFF69717F,
+    cardBorder = 0xFF8D939F,
 )
 
 // Existing document-list badge colours, retained as named UI tokens.

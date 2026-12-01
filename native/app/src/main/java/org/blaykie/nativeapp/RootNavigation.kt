@@ -90,7 +90,7 @@ private val settingsIcon = icon("Settings") {
 internal fun RootNavigationBar(selected: RootTab, onSelect: (RootTab) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.surface, tonalElevation = 0.dp, shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, colors.outline)) {
+        border = BorderStroke(1.dp, cardBorder())) {
         NavigationBar(containerColor = colors.surface, tonalElevation = 0.dp,
             modifier = Modifier.heightIn(min = 76.dp), windowInsets = WindowInsets(0, 0, 0, 0)) {
             RootTab.entries.forEach { tab ->

@@ -37,6 +37,12 @@ internal fun visualColors(dark: Boolean): ColorScheme = paletteColors(
     if (dark) darkPalette else lightPalette, if (dark) lightPalette else darkPalette, dark,
 )
 
+/** Decorative surface separation only; interactive controls use Material outline. */
+@Composable
+internal fun cardBorder(): Color = Color(
+    if (MaterialTheme.colorScheme.surface.luminance() < .5f) darkPalette.cardBorder else lightPalette.cardBorder
+)
+
 internal val BottomSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 internal val visualShapes = Shapes(

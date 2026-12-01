@@ -51,7 +51,7 @@ internal fun AppTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, e
 @Composable
 internal fun AppCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(modifier = modifier, shape = AppShapes.medium, elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, cardBorder()),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), content = content)
 }
 

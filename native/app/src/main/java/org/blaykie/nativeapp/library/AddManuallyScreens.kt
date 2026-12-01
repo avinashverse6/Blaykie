@@ -1,5 +1,6 @@
 package org.blaykie.nativeapp.library
 
+import org.blaykie.nativeapp.cardBorder
 import org.blaykie.nativeapp.LocalAnimationsEnabled
 import org.blaykie.nativeapp.pressFeedback
 import org.blaykie.nativeapp.rememberListEntrances
@@ -180,7 +181,7 @@ internal fun AddManuallySheet(state: LibraryState, controller: LibraryController
                     onAnother = { form.reset(); controller.addAnotherManual() }, onDone = { closeClean() })
                 form.itemType == null -> {
                     TypeChooserContent(state, form, onPick = { info -> form.startType(info) }, modifier = Modifier.weight(1f))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    HorizontalDivider(color = cardBorder())
                     TextButton(onClick = { requestClose() }, modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp)) { Text("Cancel") }
                 }
                 else -> ManualFormContent(state, controller, form, schema, onCancel = { requestClose() })
@@ -243,7 +244,7 @@ private fun TypeRow(info: ItemTypeInfo, hint: String?, onPick: (ItemTypeInfo) ->
     val colors = MaterialTheme.colorScheme
     OutlinedCard(onClick = { onPick(info) }, modifier = modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp),
         shape = RoundedCornerShape(20.dp), colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
-        border = BorderStroke(1.dp, colors.outline)) {
+        border = BorderStroke(1.dp, cardBorder())) {
         Row(Modifier.padding(if (hint != null) 14.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (hint != null) {
                 TypeIconTile(info.type)

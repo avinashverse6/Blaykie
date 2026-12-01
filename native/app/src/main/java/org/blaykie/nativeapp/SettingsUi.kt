@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -44,11 +45,13 @@ internal fun SettingsSectionTitle(title: String) {
 @Composable
 internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) { Column(content = content) }
+        border = BorderStroke(1.dp, cardBorder())) { Column(content = content) }
 }
 
 @Composable
-internal fun SettingsDivider() = HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.outlineVariant)
+internal fun SettingsDivider() = HorizontalDivider(Modifier.padding(start = 56.dp),
+    // The existing dark divider used outlineVariant rather than outline; preserve it.
+    color = if (MaterialTheme.colorScheme.surface.luminance() < .5f) MaterialTheme.colorScheme.outlineVariant else cardBorder())
 
 private val settingsIcons = (0..7).map { kind ->
     ImageVector.Builder("Settings $kind", 24.dp, 24.dp, 24f, 24f).apply {

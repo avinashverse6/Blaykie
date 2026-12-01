@@ -1,5 +1,6 @@
 package org.blaykie.nativeapp.library
 
+import org.blaykie.nativeapp.cardBorder
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -65,7 +66,7 @@ internal fun AddItemFooter(secondary: String, onSecondary: () -> Unit, primary: 
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.surface, tonalElevation = 0.dp, shadowElevation = 0.dp) {
         Column {
-            HorizontalDivider(thickness = 1.dp, color = colors.outline)
+            HorizontalDivider(thickness = 1.dp, color = cardBorder())
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onSecondary, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(secondary) }
@@ -83,7 +84,7 @@ internal fun AddItemFooter(secondary: String, onSecondary: () -> Unit, primary: 
 @Composable
 internal fun AddItemSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(20.dp), color = colors.surface, border = BorderStroke(1.dp, colors.outline), modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(20.dp), color = colors.surface, border = BorderStroke(1.dp, cardBorder()), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             content()
@@ -95,7 +96,7 @@ internal fun AddItemSection(title: String, content: @Composable ColumnScope.() -
 internal fun CollapsibleItemSection(title: String, count: Int, expanded: Boolean, onToggle: () -> Unit,
                                     content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(20.dp), color = colors.surface, border = BorderStroke(1.dp, colors.outline), modifier = Modifier.fillMaxWidth().expandMotion()) {
+    Surface(shape = RoundedCornerShape(20.dp), color = colors.surface, border = BorderStroke(1.dp, cardBorder()), modifier = Modifier.fillMaxWidth().expandMotion()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(onClick = onToggle, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)

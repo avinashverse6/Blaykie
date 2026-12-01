@@ -1,5 +1,6 @@
 package org.blaykie.nativeapp.library
 
+import org.blaykie.nativeapp.cardBorder
 import androidx.activity.compose.BackHandler
 import org.blaykie.nativeapp.LocalAnimationsEnabled
 import org.blaykie.nativeapp.pressFeedback
@@ -117,7 +118,7 @@ private fun LibraryIconTile(index: Int, size: Int) {
 private fun LibraryRow(name: String, detail: String?, index: Int = 0, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     OutlinedCard(onClick = onClick, modifier = modifier.fillMaxWidth().pressFeedback(), shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outline)) {
+        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface), border = BorderStroke(1.dp, cardBorder())) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             LibraryIconTile(index, 48)
             Spacer(Modifier.width(14.dp))
@@ -198,7 +199,7 @@ private fun LibraryGridTile(tile: LibraryTile, index: Int, controller: LibraryCo
         is LibraryTile.Collection -> { { controller.openCollection(tile.node.collection) } }
     }
     OutlinedCard(onClick = onClick, modifier = modifier.pressFeedback(), shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outline)) {
+        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface), border = BorderStroke(1.dp, cardBorder())) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 LibraryIconTile(index, 40)
@@ -356,7 +357,7 @@ private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController
                 }
                 items(state.items, key = { it.key }) { item ->
                     OutlinedCard(onClick = { controller.selectItem(item) }, modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = null, placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, "item-" + item.key).fillMaxWidth().padding(horizontal = Space.large).pressFeedback(), shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outline)) {
+                        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface), border = BorderStroke(1.dp, cardBorder())) {
                         Column(Modifier.padding(14.dp)) {
                             ItemCardText(item)
                             if (route.node is BrowseNode.Trash) Text("Trash", style = typography.labelSmall, color = colors.error)
@@ -517,7 +518,7 @@ private fun ItemDetailScreen(state: LibraryState, controller: LibraryController)
             val mainFields = fields.filter { it.label !in setOf("Title", "Type", "Abstract", "Tags") }
             if (mainFields.isNotEmpty()) item {
                 OutlinedCard(shape = RoundedCornerShape(20.dp), colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
-                    border = BorderStroke(1.dp, colors.outline), modifier = Modifier.fillMaxWidth()) {
+                    border = BorderStroke(1.dp, cardBorder()), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         mainFields.forEach { field ->
                             Column {
@@ -541,7 +542,7 @@ private fun ItemDetailScreen(state: LibraryState, controller: LibraryController)
             }
             if (abstract != null) item {
                 OutlinedCard(shape = RoundedCornerShape(20.dp), colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
-                    border = BorderStroke(1.dp, colors.outline), modifier = Modifier.fillMaxWidth()) {
+                    border = BorderStroke(1.dp, cardBorder()), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.expandMotion().padding(16.dp)) {
                         Text("Abstract", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                         Text(abstract, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else 6,

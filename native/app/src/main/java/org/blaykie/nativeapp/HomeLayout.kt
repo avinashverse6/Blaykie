@@ -114,7 +114,7 @@ private fun HorizontalSteps(steps: List<HomeStep>) {
             Column(Modifier.weight(1f)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     HomeIconBadge(step.icon)
-                    if (index < steps.lastIndex) HorizontalDivider(Modifier.weight(1f).padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.outline)
+                    if (index < steps.lastIndex) HorizontalDivider(Modifier.weight(1f).padding(horizontal = 8.dp), color = cardBorder())
                 }
                 Spacer(Modifier.height(Space.small))
                 Text(step.number, style = MaterialTheme.typography.titleMedium)
@@ -136,7 +136,7 @@ internal fun VerticalSteps(steps: List<HomeStep>) {
                     Text(step.label, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (index < steps.lastIndex) VerticalDivider(Modifier.padding(start = 19.dp).height(16.dp), color = MaterialTheme.colorScheme.outline)
+            if (index < steps.lastIndex) VerticalDivider(Modifier.padding(start = 19.dp).height(16.dp), color = cardBorder())
         }
     }
 }
