@@ -3,6 +3,7 @@ package org.blaykie.nativeapp.library
 import androidx.activity.compose.BackHandler
 import org.blaykie.nativeapp.LocalAnimationsEnabled
 import org.blaykie.nativeapp.pressFeedback
+import org.blaykie.nativeapp.appearMotion
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -67,11 +68,15 @@ private val plusIcon = ImageVector.Builder("Add", 24.dp, 24.dp, 24f, 24f).apply 
 internal fun LibraryScreen(state: LibraryState, controller: LibraryController, onSignIn: () -> Unit,
                            onAllowEditing: () -> Unit = {}) {
     BackHandler(enabled = state.route !is LibraryRoute.Libraries) { controller.back() }
-    when (state.route) {
-        is LibraryRoute.Libraries -> LibrariesScreen(state, controller, onSignIn)
-        is LibraryRoute.Root -> LibraryRootScreen(state, controller)
-        is LibraryRoute.Node -> LibraryNodeScreen(state, controller)
-        is LibraryRoute.Detail -> ItemDetailScreen(state, controller)
+    key(state.route) {
+        Box(Modifier.fillMaxSize().appearMotion()) {
+            when (state.route) {
+                is LibraryRoute.Libraries -> LibrariesScreen(state, controller, onSignIn)
+                is LibraryRoute.Root -> LibraryRootScreen(state, controller)
+                is LibraryRoute.Node -> LibraryNodeScreen(state, controller)
+                is LibraryRoute.Detail -> ItemDetailScreen(state, controller)
+            }
+        }
     }
     if (state.showPermissionSheet) PermissionSheet(state, onAllowEditing = { controller.dismissPermissionSheet(); onAllowEditing() },
         onAdvancedKey = { controller.dismissPermissionSheet(); onSignIn() }, onDismiss = controller::dismissPermissionSheet)
@@ -105,9 +110,9 @@ private fun LibraryIconTile(index: Int, size: Int) {
 }
 
 @Composable
-private fun LibraryRow(name: String, detail: String?, index: Int = 0, onClick: () -> Unit) {
+private fun LibraryRow(name: String, detail: String?, index: Int = 0, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().pressFeedback(), shape = RoundedCornerShape(22.dp),
+    OutlinedCard(onClick = onClick, modifier = modifier.fillMaxWidth().pressFeedback(), shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outline)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             LibraryIconTile(index, 48)
@@ -143,6 +148,7 @@ private fun LibrariesScreen(state: LibraryState, controller: LibraryController, 
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         LibraryHeader("Library")
+        val animateItems = LocalAnimationsEnabled.current
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Space.large, vertical = Space.medium),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!state.signedIn) {
@@ -162,7 +168,8 @@ private fun LibrariesScreen(state: LibraryState, controller: LibraryController, 
                     EmptyState(groupsMessage(true, state.groups, null).orEmpty(), Modifier.fillMaxWidth())
                 }
                 itemsIndexed(state.groups, key = { _, group -> group.id }) { index, group ->
-                    LibraryRow(group.name, group.numItems?.let { "$it items" }, index + 1) { controller.openLibrary(ZoteroLibrary.Group(group)) }
+                    LibraryRow(group.name, group.numItems?.let { "$it items" }, index + 1,
+                        modifier = if (animateItems) Modifier.animateItem(fadeInSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier) { controller.openLibrary(ZoteroLibrary.Group(group)) }
                 }
             }
         }
@@ -326,14 +333,14 @@ private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController
                 if (subcollections.isNotEmpty()) {
                     item { Text("Subcollections", Modifier.padding(horizontal = Space.large), style = typography.titleSmall, fontWeight = FontWeight.Bold) }
                     items(subcollections, key = { "sub-" + it.key }) { collection ->
-                        Box((if (animateItems) Modifier.animateItem() else Modifier).padding(horizontal = Space.large)) {
+                        Box((if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).padding(horizontal = Space.large)) {
                             LibraryRow(collection.name, collection.numItems?.let { "$it items" }) { controller.openCollection(collection) }
                         }
                     }
                     if (state.items.isNotEmpty()) item { Text("Items", Modifier.padding(horizontal = Space.large), style = typography.titleSmall, fontWeight = FontWeight.Bold) }
                 }
                 items(state.items, key = { it.key }) { item ->
-                    OutlinedCard(onClick = { controller.selectItem(item) }, modifier = (if (animateItems) Modifier.animateItem() else Modifier).fillMaxWidth().padding(horizontal = Space.large).pressFeedback(), shape = RoundedCornerShape(20.dp),
+                    OutlinedCard(onClick = { controller.selectItem(item) }, modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).fillMaxWidth().padding(horizontal = Space.large).pressFeedback(), shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.outlinedCardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outline)) {
                         Column(Modifier.padding(14.dp)) {
                             ItemCardText(item)

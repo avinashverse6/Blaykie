@@ -4,7 +4,7 @@ import androidx.datastore.preferences.core.mutablePreferencesOf
 import org.junit.Assert.*
 import org.junit.Test
 
-class MotionSettingsTest {
+class MotionPreferencesTest {
     @Test fun animationRequiresUserAndSystemPermission() {
         assertTrue(animationsEnabled(true, 1f))
         assertFalse(animationsEnabled(true, 0f))

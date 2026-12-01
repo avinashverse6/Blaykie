@@ -18,6 +18,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.blaykie.nativeapp.pressFeedback
 import org.blaykie.nativeapp.LocalAnimationsEnabled
+import org.blaykie.nativeapp.lightDocumentTiles
+import org.blaykie.nativeapp.darkDocumentTiles
+import org.blaykie.nativeapp.lightDocumentTileInk
+import org.blaykie.nativeapp.darkDocumentTileInk
 import org.blaykie.nativeapp.*
 import org.blaykie.nativeapp.R
 import java.text.DateFormat
@@ -95,17 +99,10 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
             item { Text("Recent documents", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant) }
         }
         itemsIndexed(documents, key = { _, it -> it.id }) { index, document ->
-            val tile = when (documentTintIndex(index)) {
-                0 -> if (dark) Color(0xFF243468) else Color(0xFFE6ECFD)
-                1 -> if (dark) Color(0xFF51421A) else Color(0xFFFFF1C6)
-                else -> if (dark) Color(0xFF1B4838) else Color(0xFFDDF3E6)
-            }
-            val ink = when (documentTintIndex(index)) {
-                0 -> if (dark) Color(0xFFDCE4FF) else Color(0xFF1F3FA8)
-                1 -> if (dark) Color(0xFFFFE28B) else Color(0xFF685000)
-                else -> if (dark) Color(0xFFA7E6C5) else Color(0xFF175A3B)
-            }
-            Card((if (animateItems) Modifier.animateItem() else Modifier).fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+            val tintIndex = documentTintIndex(index)
+            val tile = Color((if (dark) darkDocumentTiles else lightDocumentTiles)[tintIndex])
+            val ink = Color((if (dark) darkDocumentTileInk else lightDocumentTileInk)[tintIndex])
+            Card((if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).fillMaxWidth(), shape = RoundedCornerShape(22.dp),
                 border = BorderStroke(1.dp, colors.outline), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                 Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).pressFeedback().clickable { onOpen(document.id) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {

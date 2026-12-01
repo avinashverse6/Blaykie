@@ -138,7 +138,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     } else {
                         itemsIndexed(state.results.take(state.shown), key = { _, result -> result.key }) { index, result ->
                             ReferenceCard(result.citationItem(), index in state.selected, onClick = { controller.toggle(index) },
-                                modifier = if (animateItems) Modifier.animateItem() else Modifier,
+                                modifier = if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier,
                                 groupName = (state.library as? ZoteroLibrary.Group)?.group?.name)
                         }
                         if (state.shown < state.results.size) item {

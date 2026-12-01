@@ -26,6 +26,12 @@ internal val darkPalette = Palette(
     0xFF20242C, 0xFFA7ABB6, 0xFF8D939F, 0xFF69717F,
 )
 
+// Existing document-list badge colours, retained as named UI tokens.
+internal val lightDocumentTiles = listOf(0xFFE6ECFD, 0xFFFFF1C6, 0xFFDDF3E6)
+internal val darkDocumentTiles = listOf(0xFF243468, 0xFF51421A, 0xFF1B4838)
+internal val lightDocumentTileInk = listOf(0xFF1F3FA8, 0xFF685000, 0xFF175A3B)
+internal val darkDocumentTileInk = listOf(0xFFDCE4FF, 0xFFFFE28B, 0xFFA7E6C5)
+
 // The document renderer consumes MaterialTheme values for page ink, default text
 // size and pagination. Keep its existing presentation isolated from UI tokens.
 internal val documentLightPalette = Palette(

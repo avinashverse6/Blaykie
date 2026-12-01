@@ -222,11 +222,11 @@ private fun TypeChooserContent(state: LibraryState, form: ManualFormState, onPic
         }
         if (commonShown.isNotEmpty()) {
             item { Text("Common", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            items(commonShown, key = { it.type }) { info -> TypeRow(info, commonTypeHints[info.type], onPick, if (animateItems) Modifier.animateItem() else Modifier) }
+            items(commonShown, key = { it.type }) { info -> TypeRow(info, commonTypeHints[info.type], onPick, if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier) }
         }
         if (moreShown.isNotEmpty()) {
             item { Text("More types", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            items(moreShown, key = { it.type }) { info -> TypeRow(info, null, onPick, if (animateItems) Modifier.animateItem() else Modifier) }
+            items(moreShown, key = { it.type }) { info -> TypeRow(info, null, onPick, if (animateItems) Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier) }
         }
         if (commonShown.isEmpty() && moreShown.isEmpty() && manual.types.isNotEmpty()) item {
             Text("No types match.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
