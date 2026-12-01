@@ -314,7 +314,7 @@ private fun CitationStyleControl(state: SearchState, controller: CitationSearchC
 @Composable
 private fun ReferenceCard(item: CitationItem, checked: Boolean, onClick: (() -> Unit)?, groupName: String? = null, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    Crossfade(targetState = checked, animationSpec = tween(if (LocalAnimationsEnabled.current) 150 else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "Reference selection") { selected ->
+    Crossfade(targetState = checked, modifier = modifier.fillMaxWidth(), animationSpec = tween(if (LocalAnimationsEnabled.current) 150 else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "Reference selection") { selected ->
         val shape = RoundedCornerShape(20.dp)
         val content: @Composable ColumnScope.() -> Unit = {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -330,9 +330,9 @@ private fun ReferenceCard(item: CitationItem, checked: Boolean, onClick: (() -> 
         }
         val cardColors = CardDefaults.outlinedCardColors(containerColor = if (selected) colors.primaryContainer else colors.surfaceVariant)
         val stroke = BorderStroke(2.dp, if (selected) colors.primary else Color.Transparent)
-        if (onClick != null) OutlinedCard(onClick = onClick, modifier = modifier.fillMaxWidth().pressFeedback().semantics { this.selected = checked },
+        if (onClick != null) OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().pressFeedback().semantics { this.selected = checked },
             shape = shape, colors = cardColors, border = stroke, content = content)
-        else OutlinedCard(modifier = modifier.fillMaxWidth(), shape = shape, colors = cardColors, border = stroke, content = content)
+        else OutlinedCard(modifier = Modifier.fillMaxWidth(), shape = shape, colors = cardColors, border = stroke, content = content)
     }
 }
 
