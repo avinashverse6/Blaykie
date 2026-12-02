@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -84,6 +85,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     }
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val keyboard = LocalSoftwareKeyboardController.current
     val animateItems = LocalAnimationsEnabled.current
     val entrances = rememberListEntrances()
     // Reserve the measured docked preview height so the last option can scroll above it.
@@ -123,7 +125,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { controller.search() }),
+                            keyboardActions = KeyboardActions(onSearch = { controller.search(); keyboard?.hide() }),
                             leadingIcon = { IconButton(onClick = controller::search) { Icon(painterResource(R.drawable.ic_search), "Search Zotero") } },
                             trailingIcon = if (state.query.isNotEmpty()) {
                                 { IconButton(onClick = { controller.query("") }) { Icon(painterResource(R.drawable.ic_close), "Clear search") } }
