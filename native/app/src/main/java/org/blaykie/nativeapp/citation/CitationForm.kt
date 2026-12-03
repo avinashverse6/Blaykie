@@ -34,8 +34,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -76,7 +74,8 @@ internal fun citationTitleMaxLines(title: String): Int =
 @Composable
 internal fun CitationForm(state: SearchState, controller: CitationSearchController, paragraph: String,
                           onCancel: () -> Unit, onSubmit: () -> Unit, onAddKey: () -> Unit,
-                          cslNote: String? = null, cslPreview: String? = null, restriction: String? = null, inserting: Boolean = false) {
+                          cslNote: String? = null, cslPreview: String? = null, restriction: String? = null, inserting: Boolean = false,
+                          cslTileExamples: Map<String, String> = emptyMap()) {
     val editing = state.editNumber != null
     val canSelect = state.hasKey || editing
     val selected = remember(state.results, state.selected, state.existingItems, editing) { state.selectedItems() }
@@ -88,9 +87,6 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     val keyboard = LocalSoftwareKeyboardController.current
     val animateItems = LocalAnimationsEnabled.current
     val entrances = rememberListEntrances()
-    // Reserve the measured docked preview height so the last option can scroll above it.
-    var previewHeightPx by remember { mutableIntStateOf(0) }
-    val previewPadding = with(LocalDensity.current) { if (canSelect && selected.isNotEmpty()) previewHeightPx.toDp() else 0.dp }
     ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), containerColor = colors.surface,
         tonalElevation = 0.dp, dragHandle = { BottomSheetDefaults.DragHandle() }) {
@@ -98,7 +94,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
           val previewMaxHeight = maxHeight * 0.25f
           Column(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().imeNestedScroll(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp + previewPadding),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -173,7 +169,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                             }
                         }
                     }
-                    item { CitationStyleControl(state, controller) }
+                    item { CitationStyleControl(state, controller, cslNote, cslTileExamples) }
                     item {
                         Column(Modifier.expandMotion(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             CitationOptionsToggle(state, details) { details = !details }
@@ -184,7 +180,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                 }
             }
             if (canSelect && selected.isNotEmpty()) {
-                Box(Modifier.fillMaxWidth().heightIn(max = previewMaxHeight).onSizeChanged { previewHeightPx = it.height }
+                Box(Modifier.fillMaxWidth().heightIn(max = previewMaxHeight)
                     .verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
                     CitationPreview(state, cslNote, cslPreview, restriction)
                 }
@@ -292,28 +288,26 @@ private fun CitationOptionsToggle(state: SearchState, expanded: Boolean, onToggl
 }
 
 @Composable
-private fun CitationStyleControl(state: SearchState, controller: CitationSearchController) {
-    val colors = MaterialTheme.colorScheme
-    val animations = LocalAnimationsEnabled.current
-    Surface(Modifier.fillMaxWidth(), shape = CircleShape, color = colors.surfaceVariant) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectableGroup()) {
-            citationStyleSegments.forEach { (mode, label) ->
-                val selected = state.style == mode
-                Box(Modifier.weight(1f).heightIn(min = 48.dp).pressFeedback()
+private fun CitationStyleControl(state: SearchState, controller: CitationSearchController, cslNote: String?, cslExamples: Map<String, String>) {
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("parenthetical" to "In brackets", "narrative" to "In your sentence").forEach { (mode, label) ->
+            val selected = state.style == mode
+            val colors = MaterialTheme.colorScheme
+            Surface(Modifier.weight(1f).pressFeedback(), shape = RoundedCornerShape(18.dp),
+                color = if (selected) colors.primaryContainer else colors.surfaceVariant,
+                border = BorderStroke(2.dp, if (selected) colors.primary else colors.outline)) {
+                Column(Modifier.fillMaxWidth().heightIn(min = 88.dp)
                     .selectable(selected = selected, role = Role.RadioButton, onClick = { controller.style(mode) })
-                    .padding(2.dp), contentAlignment = Alignment.Center) {
-                    Crossfade(targetState = selected,
-                        animationSpec = tween(if (animations) 150 else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                        label = "Citation style") { active ->
-                        Surface(shape = CircleShape, color = if (active) colors.primaryContainer else Color.Transparent,
-                            contentColor = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                            shadowElevation = if (active) 1.dp else 0.dp) {
-                            Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                                Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                    .padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        if (selected) Surface(Modifier.size(22.dp), shape = CircleShape, color = colors.primary, contentColor = colors.onPrimary) {
+                            Box(contentAlignment = Alignment.Center) { Text("✓", style = MaterialTheme.typography.labelMedium) }
                         }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(citationTileExample(state, mode, cslNote, cslExamples[mode]),
+                        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
