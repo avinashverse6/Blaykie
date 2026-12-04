@@ -1,8 +1,5 @@
 package org.blaykie.nativeapp.citation
 
-import kotlinx.serialization.json.JsonObject
-import org.blaykie.nativeapp.zotero.ZoteroItem
-import org.blaykie.nativeapp.docx.CitationOptions
 import org.blaykie.nativeapp.docx.CitationItem
 import org.blaykie.nativeapp.docx.LocatorLabel
 import org.junit.Assert.*
@@ -47,27 +44,4 @@ class CitationSheetTest {
         val state = SearchState(editNumber = 1, existingItems = listOf(item), prefix = "  ", page = "  ")
         assertEquals(state.copy(prefix = "", page = "").preview(), state.preview())
     }
-    @Test fun searchTransitionsKeepSheetSelectionOptionsAndDocumentTarget() {
-        val first = ZoteroItem("first", JsonObject(emptyMap()))
-        val second = ZoteroItem("second", JsonObject(emptyMap()))
-        val new = ZoteroItem("new", JsonObject(emptyMap()))
-        val initial = SearchState(open = true, block = 17, position = 4, query = "new",
-            results = listOf(first, second), selected = setOf(1), page = "12", prefix = "see",
-            options = CitationOptions(suffix = "note", omitAuthor = true))
-        val loading = initial.beginSearch()
-        assertTrue(loading.open)
-        assertEquals(initial.results, loading.results)
-        assertEquals(initial.selected, loading.selected)
-        val updated = loading.withSearchResults(listOf(new, second, new))
-        assertTrue(updated.open)
-        assertFalse(updated.loading)
-        assertEquals(listOf(second, new), updated.results)
-        assertEquals(listOf("second"), updated.selectedItems().map { it.key })
-        assertEquals(initial.options, updated.options)
-        assertEquals(initial.page, updated.page)
-        assertEquals(initial.prefix, updated.prefix)
-        assertEquals(initial.block, updated.block)
-        assertEquals(initial.position, updated.position)
-    }
-
 }

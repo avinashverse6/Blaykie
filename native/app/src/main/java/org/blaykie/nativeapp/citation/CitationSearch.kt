@@ -66,17 +66,6 @@ internal data class SearchState(
     fun preview(): String = CitationFormatting.citationText(selectedItems(), style, page.trim(), prefix.trim(), options = savedOptions())
 }
 
-/** Search refreshes results without losing references already selected in this sheet. */
-internal fun SearchState.beginSearch(): SearchState = copy(loading = true, shown = 20, message = "Searching Zotero...")
-
-internal fun SearchState.withSearchResults(found: List<ZoteroItem>): SearchState {
-    val chosen = selected.sorted().mapNotNull { results.getOrNull(it) }.distinctBy { it.key }
-    val chosenKeys = chosen.mapTo(mutableSetOf()) { it.key }
-    val merged = chosen + found.filter { chosenKeys.add(it.key) }
-    return copy(loading = false, hasKey = true, results = merged, selected = chosen.indices.toSet(),
-        message = "${found.size} result(s)")
-}
-
 /** Retains only search data across rotation. Credentials are read for each request, never in state. */
 internal class CitationSearchController(private val accounts: AccountStore) : ViewModel() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -169,9 +158,9 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
         client?.cancel(); job?.cancel()
         val current = ++generation
         val requestClient = ZoteroClient(); client = requestClient
-        val library = mutable.value.library
-        mutable.value = mutable.value.beginSearch()
+        mutable.value = mutable.value.copy(loading = true, results = emptyList(), selected = emptySet(), shown = 20, message = "Searching Zotero...")
         job = scope.launch {
+            val library = mutable.value.library
             val response = withContext(Dispatchers.IO) {
                 when (val read = accounts.read()) {
                     is AccountRead.Present -> requestClient.search(library, read.account.verified.userId, read.account.key, query, 60)
@@ -179,13 +168,9 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
                 }
             }
             if (current != generation || !mutable.value.open) return@launch
-            if (mutable.value.library.journalValue != library.journalValue) {
-                mutable.value = mutable.value.copy(loading = false)
-                return@launch
-            }
             when (response) {
                 null -> mutable.value = mutable.value.copy(loading = false, hasKey = false, message = "Add a Zotero key first.")
-                is ZoteroResult.Success -> mutable.value = mutable.value.withSearchResults(response.value)
+                is ZoteroResult.Success -> mutable.value = mutable.value.copy(loading = false, hasKey = true, results = response.value, message = "${response.value.size} result(s)")
                 is ZoteroResult.Cancelled -> mutable.value = mutable.value.copy(loading = false)
                 else -> mutable.value = mutable.value.copy(loading = false, message = searchMessage(response))
             }

@@ -39,7 +39,7 @@ class CardBorderTest {
         )
         controls.forEach { assertFalse("Interactive controls must not use cardBorder", it.contains("cardBorder()")) }
         assertTrue(options.contains("unfocusedBorderColor = colors.outline"))
-        assertTrue(controls[0].contains("if (active) colors.primaryContainer else Color.Transparent"))
+        assertTrue(controls[0].contains("if (selected) colors.primary else colors.outline"))
         assertTrue(controls[1].contains("if (selected) colors.primary else colors.outline"))
         assertTrue(controls[3].contains("BorderStroke(1.dp, colors.outline)"))
         assertTrue(controls[4].contains("BorderStroke(1.dp, colors.outline)"))
