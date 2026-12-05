@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -14,7 +15,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import org.blaykie.nativeapp.EvidenceHook
 import org.blaykie.nativeapp.cardBorder
 import org.blaykie.nativeapp.LocalAnimationsEnabled
@@ -116,16 +117,26 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
             controller.requestExit(onCancel)
         }
     }
-    DisposableEffect(Unit) { EvidenceHook.event("overlay shown"); onDispose { EvidenceHook.event("overlay disposed") } }
+    DisposableEffect(controller) {
+        EvidenceHook.event("overlay shown")
+        onDispose {
+            EvidenceHook.event("overlay disposed")
+            // A configuration change can remove this composition mid-exit.
+            if (controller.state.value.exiting) controller.finishExit()
+        }
+    }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     LaunchedEffect(imeVisible) { EvidenceHook.event("ime visible=$imeVisible") }
     BackHandler { dismiss(CitationOverlayAction.BACK) }
-    var visible by remember { mutableStateOf(!animateItems) }
-    LaunchedEffect(Unit) { visible = true }
+    val scrimVisibility = remember { MutableTransitionState(!animateItems) }
+    val sheetVisibility = remember { MutableTransitionState(!animateItems) }
+    LaunchedEffect(Unit) { scrimVisibility.targetState = true; sheetVisibility.targetState = true }
     LaunchedEffect(state.exiting) {
         if (state.exiting) {
-            visible = false
-            if (animateItems) { withFrameNanos { }; delay(200) }
+            scrimVisibility.targetState = false; sheetVisibility.targetState = false
+            if (animateItems) snapshotFlow {
+                scrimVisibility.isIdle && !scrimVisibility.currentState && sheetVisibility.isIdle && !sheetVisibility.currentState
+            }.first { it }
             controller.finishExit()
         }
     }
@@ -138,12 +149,12 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     val distanceThreshold = with(density) { 80.dp.toPx() }
     val velocityThreshold = with(density) { 800.dp.toPx() }
     Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(visible = visible, enter = fadeIn(tween(if (animateItems) 250 else 0)),
+        AnimatedVisibility(visibleState = scrimVisibility, enter = fadeIn(tween(if (animateItems) 250 else 0)),
             exit = fadeOut(tween(if (animateItems) 200 else 0))) {
             Box(Modifier.fillMaxSize().background(colors.scrim.copy(alpha = .4f))
                 .clickable { dismiss(CitationOverlayAction.SCRIM) }.semantics { contentDescription = "Dismiss citation" })
         }
-        AnimatedVisibility(visible = visible, modifier = Modifier.align(Alignment.BottomCenter).imePadding(),
+        AnimatedVisibility(visibleState = sheetVisibility, modifier = Modifier.align(Alignment.BottomCenter).imePadding(),
             enter = slideInVertically(tween(if (animateItems) 250 else 0, easing = FastOutSlowInEasing)) { it } +
                 fadeIn(tween(if (animateItems) 250 else 0, easing = FastOutSlowInEasing)),
             exit = slideOutVertically(tween(if (animateItems) 200 else 0, easing = FastOutSlowInEasing)) { it } +
