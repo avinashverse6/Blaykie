@@ -91,6 +91,7 @@ internal fun citationActionDismisses(action: CitationOverlayAction): Boolean = w
 }
 
 internal fun showSelectedReferences(count: Int): Boolean = count >= 2
+internal fun showSelectedReferenceChips(count: Int): Boolean = count == 1 || showSelectedReferences(count)
 // Do not truncate shaped Hindi or Gujarati words or their combining marks.
 internal fun citationTitleMaxLines(title: String): Int =
     if (title.any { it in '\u0900'..'\u097F' || it in '\u0A80'..'\u0AFF' }) Int.MAX_VALUE else 3
@@ -232,7 +233,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                             AppTextButton(onClick = controller::showMore) { Text("Show more (${state.results.size - state.shown})") }
                         }
                     }
-                    if (!editing && (showSelectedReferences(selected.size) || state.selectedReferences.any { selectedItem -> state.results.none { it.key == selectedItem.key } })) item {
+                    if (!editing && showSelectedReferenceChips(selected.size)) item {
                         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(state.selectedReferences, key = { it.key }) { result ->
                                 result.citationItem().let { item ->

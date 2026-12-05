@@ -40,6 +40,10 @@ class CitationSheetTest {
         assertTrue(showSelectedReferences(2))
         assertTrue(showSelectedReferences(3))
     }
+    @Test fun selectedChipsRemainVisibleForOneTwoOrThreeReferences() {
+        assertFalse(showSelectedReferenceChips(0))
+        for (count in 1..3) assertTrue(showSelectedReferenceChips(count))
+    }
     @Test fun indicTitlesRemainWhole() {
         assertEquals(3, citationTitleMaxLines("A long English title"))
         assertEquals(Int.MAX_VALUE, citationTitleMaxLines("हिन्दी में एक शीर्षक"))
