@@ -77,6 +77,13 @@ import org.blaykie.nativeapp.zotero.ZoteroLibrary
 internal fun citationSubmitLabel(editing: Boolean) = if (editing) "Save" else "Insert citation"
 internal fun citationSubmitEnabled(selectedCount: Int, loading: Boolean, inserting: Boolean, restricted: Boolean): Boolean =
     selectedCount > 0 && !loading && !inserting && !restricted
+internal enum class CitationOverlayAction { CANCEL, CLOSE, BACK, SCRIM, DRAG, SAVE, SEARCH, TYPE, FOCUS }
+internal fun citationActionDismisses(action: CitationOverlayAction): Boolean = when (action) {
+    CitationOverlayAction.CANCEL, CitationOverlayAction.CLOSE, CitationOverlayAction.BACK,
+    CitationOverlayAction.SCRIM, CitationOverlayAction.DRAG, CitationOverlayAction.SAVE -> true
+    CitationOverlayAction.SEARCH, CitationOverlayAction.TYPE, CitationOverlayAction.FOCUS -> false
+}
+
 internal fun showSelectedReferences(count: Int): Boolean = count >= 2
 // Do not truncate shaped Hindi or Gujarati words or their combining marks.
 internal fun citationTitleMaxLines(title: String): Int =
@@ -98,10 +105,16 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     val typography = MaterialTheme.typography
     val animateItems = LocalAnimationsEnabled.current
     val entrances = rememberListEntrances()
+    fun dismiss(action: CitationOverlayAction) {
+        if (citationActionDismisses(action)) {
+            EvidenceHook.event("overlay dismiss=${action.name.lowercase()}")
+            onCancel()
+        }
+    }
     DisposableEffect(Unit) { EvidenceHook.event("overlay shown"); onDispose { EvidenceHook.event("overlay disposed") } }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     LaunchedEffect(imeVisible) { EvidenceHook.event("ime visible=$imeVisible") }
-    BackHandler { EvidenceHook.event("overlay dismiss=back"); onCancel() }
+    BackHandler { dismiss(CitationOverlayAction.BACK) }
     var visible by remember { mutableStateOf(!animateItems) }
     LaunchedEffect(Unit) { visible = true }
     val density = LocalDensity.current
@@ -109,7 +122,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     val velocityThreshold = with(density) { 800.dp.toPx() }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(colors.scrim.copy(alpha = .4f))
-            .clickable { EvidenceHook.event("overlay dismiss=scrim"); onCancel() }.semantics { contentDescription = "Dismiss citation" })
+            .clickable { dismiss(CitationOverlayAction.SCRIM) }.semantics { contentDescription = "Dismiss citation" })
         AnimatedVisibility(visible = visible, modifier = Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically(tween(if (animateItems) 250 else 0, easing = FastOutSlowInEasing)) { it } +
                 fadeIn(tween(if (animateItems) 250 else 0, easing = FastOutSlowInEasing))) {
@@ -121,7 +134,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                 val velocity = VelocityTracker()
                 detectVerticalDragGestures(onDragStart = { drag = 0f; velocity.resetTracking() },
                     onVerticalDrag = { change, amount -> drag += amount; velocity.addPosition(change.uptimeMillis, change.position); change.consume() },
-                    onDragEnd = { if (drag > distanceThreshold || (drag > 0 && velocity.calculateVelocity().y > velocityThreshold)) { EvidenceHook.event("overlay dismiss=drag"); onCancel() } })
+                    onDragEnd = { if (drag > distanceThreshold || (drag > 0 && velocity.calculateVelocity().y > velocityThreshold)) { dismiss(CitationOverlayAction.DRAG) } })
             }, contentAlignment = Alignment.Center) { BottomSheetDefaults.DragHandle() }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
           val previewMaxHeight = maxHeight * 0.25f
@@ -133,7 +146,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (editing) "Edit citation" else "Add citation", Modifier.weight(1f),
                             style = typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                        IconButton(onClick = { EvidenceHook.event("overlay dismiss=close"); onCancel() }, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = { dismiss(CitationOverlayAction.CLOSE) }, modifier = Modifier.size(48.dp)) {
                             Surface(Modifier.size(40.dp), shape = CircleShape, color = colors.surfaceVariant) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(painterResource(R.drawable.ic_close), "Close citation form", Modifier.size(20.dp))
@@ -218,7 +231,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     CitationPreview(state, cslNote, cslPreview, restriction)
                 }
             }
-            CitationActions(editing, citationSubmitEnabled(selected.size, state.loading, inserting, restriction != null), { EvidenceHook.event("overlay dismiss=cancel"); onCancel() }, onSubmit)
+            CitationActions(editing, citationSubmitEnabled(selected.size, state.loading, inserting, restriction != null), { dismiss(CitationOverlayAction.CANCEL) }, onSubmit)
           }
         }
            }

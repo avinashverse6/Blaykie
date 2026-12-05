@@ -44,4 +44,10 @@ class CitationSheetTest {
         val state = SearchState(editNumber = 1, existingItems = listOf(item), prefix = "  ", page = "  ")
         assertEquals(state.copy(prefix = "", page = "").preview(), state.preview())
     }
+    @Test fun onlyExplicitOverlayActionsDismiss() {
+        for (action in listOf(CitationOverlayAction.CANCEL, CitationOverlayAction.CLOSE, CitationOverlayAction.BACK,
+            CitationOverlayAction.SCRIM, CitationOverlayAction.DRAG, CitationOverlayAction.SAVE)) assertTrue(citationActionDismisses(action))
+        for (action in listOf(CitationOverlayAction.SEARCH, CitationOverlayAction.TYPE, CitationOverlayAction.FOCUS)) assertFalse(citationActionDismisses(action))
+    }
+
 }
