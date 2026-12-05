@@ -1,5 +1,16 @@
 package org.blaykie.nativeapp.citation
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalDensity
 import org.blaykie.nativeapp.cardBorder
 import org.blaykie.nativeapp.LocalAnimationsEnabled
 import org.blaykie.nativeapp.pressFeedback
@@ -85,10 +96,29 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     val typography = MaterialTheme.typography
     val animateItems = LocalAnimationsEnabled.current
     val entrances = rememberListEntrances()
-    ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), containerColor = colors.surface,
-        tonalElevation = 0.dp, dragHandle = { BottomSheetDefaults.DragHandle() }) {
-        BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight(0.94f).imePadding()) {
+    BackHandler { onCancel() }
+    var visible by remember { mutableStateOf(!animateItems) }
+    LaunchedEffect(Unit) { visible = true }
+    val density = LocalDensity.current
+    val distanceThreshold = with(density) { 80.dp.toPx() }
+    val velocityThreshold = with(density) { 800.dp.toPx() }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().background(colors.scrim.copy(alpha = .4f))
+            .clickable(onClick = onCancel).semantics { contentDescription = "Dismiss citation" })
+        AnimatedVisibility(visible = visible, modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(if (animateItems) 250 else 0, easing = FastOutSlowInEasing)) { it } +
+                fadeIn(tween(if (animateItems) 250 else 0, easing = FastOutSlowInEasing))) {
+          Surface(Modifier.fillMaxWidth().fillMaxHeight(.94f), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+              color = colors.surface, tonalElevation = 0.dp) {
+           Column(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().height(32.dp).pointerInput(onCancel, distanceThreshold, velocityThreshold) {
+                var drag = 0f
+                val velocity = VelocityTracker()
+                detectVerticalDragGestures(onDragStart = { drag = 0f; velocity.resetTracking() },
+                    onVerticalDrag = { change, amount -> drag += amount; velocity.addPosition(change.uptimeMillis, change.position); change.consume() },
+                    onDragEnd = { if (drag > distanceThreshold || (drag > 0 && velocity.calculateVelocity().y > velocityThreshold)) onCancel() })
+            }, contentAlignment = Alignment.Center) { BottomSheetDefaults.DragHandle() }
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
           val previewMaxHeight = maxHeight * 0.25f
           Column(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().imeNestedScroll(),
@@ -184,6 +214,9 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                 }
             }
             CitationActions(editing, citationSubmitEnabled(selected.size, state.loading, inserting, restriction != null), onCancel, onSubmit)
+          }
+        }
+           }
           }
         }
     }
