@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.blaykie.nativeapp.pressFeedback
@@ -28,13 +30,15 @@ import org.blaykie.nativeapp.lightDocumentTileInk
 import org.blaykie.nativeapp.darkDocumentTileInk
 import org.blaykie.nativeapp.*
 import org.blaykie.nativeapp.R
-import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.Locale
 import java.util.TimeZone
 
 // Compare calendar dates, not elapsed 24-hour periods (including across DST).
-internal fun editedDateLabel(timestamp: Long, now: Long = System.currentTimeMillis(), zone: TimeZone = TimeZone.getDefault()): String {
+internal fun editedDateLabel(timestamp: Long, now: Long = System.currentTimeMillis(), zone: TimeZone = TimeZone.getDefault(),
+                             locale: Locale = Locale.getDefault(), is24Hour: Boolean): String {
     fun day(millis: Long): Long {
         val local = Calendar.getInstance(zone).apply { timeInMillis = millis }
         val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
@@ -43,12 +47,16 @@ internal fun editedDateLabel(timestamp: Long, now: Long = System.currentTimeMill
         return utc.timeInMillis / 86_400_000L
     }
     val days = day(now) - day(timestamp)
-    return when (days) {
-        0L -> "Edited today"
-        1L -> "Edited yesterday"
-        in 2L..6L -> "Edited $days days ago"
-        else -> "Edited ${DateFormat.getDateInstance(DateFormat.SHORT).apply { timeZone = zone }.format(Date(timestamp))}"
+    val date = Date(timestamp)
+    fun format(pattern: String) = SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(date)
+    val label = when (days) {
+        0L -> "today"
+        1L -> "yesterday"
+        in 2L..6L -> format("EEE")
+        else -> format("d MMM yyyy")
     }
+    val time = format(if (is24Hour) "HH:mm" else "h:mm a").lowercase(locale)
+    return "Edited $label, $time"
 }
 internal fun documentTintIndex(index: Int): Int = Math.floorMod(index, 3)
 
@@ -60,6 +68,9 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     var name by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
     val animateItems = LocalAnimationsEnabled.current
@@ -120,7 +131,7 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
                         Column(Modifier.weight(1f)) {
                             Text(document.state.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2)
                             val count = document.state.citations.size
-                            Text(editedDateLabel(document.state.lastEditedAtMillis) + if (count > 0) " · $count ${if (count == 1) "citation" else "citations"}" else "",
+                            Text(editedDateLabel(document.state.lastEditedAtMillis, locale = locale, is24Hour = is24Hour) + if (count > 0) " · $count ${if (count == 1) "citation" else "citations"}" else "",
                                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
                     }

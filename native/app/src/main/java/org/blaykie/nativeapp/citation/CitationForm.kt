@@ -23,7 +23,6 @@ import org.blaykie.nativeapp.pressFeedback
 import org.blaykie.nativeapp.expandMotion
 import org.blaykie.nativeapp.rememberListEntrances
 import org.blaykie.nativeapp.listEntrance
-import org.blaykie.nativeapp.appearMotion
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -74,7 +73,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import org.blaykie.nativeapp.AppPrimaryButton
 import org.blaykie.nativeapp.AppTextButton
-import org.blaykie.nativeapp.BlaykieCatLogo
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.docx.CitationFormatting
 import org.blaykie.nativeapp.docx.CitationItem
@@ -205,13 +203,6 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                             trailingIcon = if (state.query.isNotEmpty()) {
                                 { IconButton(onClick = { controller.query("") }) { Icon(painterResource(R.drawable.ic_close), "Clear search") } }
                             } else null)
-                    }
-                    if (!editing && state.query.isBlank() && selected.isEmpty() && !state.loading) item {
-                        Column(Modifier.fillMaxWidth().appearMotion().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            BlaykieCatLogo(72.dp)
-                            Text("Search your Zotero library", style = typography.bodyLarge, color = colors.onSurfaceVariant)
-                        }
                     }
                     if (state.loading) item { CircularProgressIndicator() }
                     if (state.message.isNotEmpty()) item {
