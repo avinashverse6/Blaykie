@@ -586,7 +586,10 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                             if (!persist(s.copy(edits = s.edits + operation, draft = null))) p.undo()
                             else {
                                 successHaptic(haptic, vibrationEnabled, HapticEvent.CITATION_SAVED)
-                                EvidenceHook.event("overlay dismiss=save"); citationSearch.close(); mobile.changed(searchState.block); EvidenceHook.event("scroll paragraph=${searchState.block} caller=saveCitation"); mobile.focusParagraph(searchState.block); navigate(Screen.DOCUMENT)
+                                val savedBlock = searchState.block
+                                EvidenceHook.event("overlay dismiss=save"); citationSearch.requestExit {
+                                    citationSearch.close(); mobile.changed(savedBlock); EvidenceHook.event("scroll paragraph=$savedBlock caller=saveCitation"); mobile.focusParagraph(savedBlock); navigate(Screen.DOCUMENT)
+                                }
                                 message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50)
                             }
                         } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }

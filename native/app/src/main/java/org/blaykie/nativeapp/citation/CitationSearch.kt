@@ -50,21 +50,35 @@ internal fun searchMessage(result: ZoteroResult<*>): String = when (result) {
 }
 internal data class SearchState(
     val open: Boolean = false, val block: Int = 0, val position: Int = 0,
-    val query: String = "", val results: List<ZoteroItem> = emptyList(), val selected: Set<Int> = emptySet(),
+    val query: String = "", val results: List<ZoteroItem> = emptyList(), val selectedReferences: List<ZoteroItem> = emptyList(),
     val style: String = "parenthetical", val page: String = "", val prefix: String = "",
     val options: CitationOptions = CitationOptions(), val editNumber: Int? = null,
     val existingItems: List<CitationItem> = emptyList(),
     val loading: Boolean = false, val hasKey: Boolean = true, val message: String = "", val shown: Int = 20,
     val library: ZoteroLibrary = ZoteroLibrary.Personal, val groups: List<ZoteroGroup> = emptyList(),
-    val groupsLoaded: Boolean = false, val groupsError: String? = null,
+    val groupsLoaded: Boolean = false, val groupsError: String? = null, val exiting: Boolean = false,
 ) {
     override fun toString() = "SearchState(redacted)"
-    fun selectedItems(): List<CitationItem> = if (editNumber != null) existingItems else chosenItems(results, selected)
+    fun selectedItems(): List<CitationItem> = if (editNumber != null) existingItems else selectedReferences.map { it.citationItem() }
     /** Journal encoding of each selected item's library, aligned with selectedItems(). */
     fun itemLibraries(): List<String> = if (editNumber != null) emptyList()
         else List(selectedItems().size) { library.journalValue }
     fun savedOptions(): CitationOptions = options.normalized(style, page)
     fun preview(): String = CitationFormatting.citationText(selectedItems(), style, page.trim(), prefix.trim(), options = savedOptions())
+}
+
+internal fun SearchState.toggleReference(item: ZoteroItem): SearchState {
+    val updated = if (selectedReferences.any { it.key == item.key }) selectedReferences.filterNot { it.key == item.key }
+        else selectedReferences + item
+    // Preserve the established result ordering for selections from one search.
+    val positions = results.mapIndexed { index, value -> value.key to index }.toMap()
+    return copy(selectedReferences = updated.sortedBy { positions[it.key] ?: -1 })
+}
+internal fun SearchState.startSearch(): SearchState = copy(loading = true, results = emptyList(), shown = 20, message = "Searching Zotero...")
+internal fun SearchState.withLibrary(value: ZoteroLibrary): SearchState {
+    if (library == value) return this
+    return copy(library = value, results = emptyList(), selectedReferences = emptyList(), shown = 20,
+        message = if (selectedReferences.isNotEmpty()) "Selection cleared. Items in one citation must come from one library." else message)
 }
 
 /** Retains only search data across rotation. Credentials are read for each request, never in state. */
@@ -75,6 +89,17 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
     private var job: Job? = null
     private var client: ZoteroClient? = null
     private var generation = 0
+    private var exitAction: (() -> Unit)? = null
+    fun requestExit(action: () -> Unit) {
+        if (mutable.value.exiting) return
+        exitAction = action
+        mutable.value = mutable.value.copy(exiting = true)
+    }
+    fun finishExit() {
+        val action = exitAction ?: return
+        exitAction = null
+        action()
+    }
     // UI-only scroll position retained by this ViewModel across configuration changes.
     var sheetScrollIndex = 0
         private set
@@ -122,9 +147,7 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
         if (state.library == library) return
         lastLibraryGroupId = (library as? ZoteroLibrary.Group)?.group?.id ?: 0
         // One citation never mixes libraries: switching clears the current selection.
-        val cleared = state.selected.isNotEmpty()
-        mutable.value = state.copy(library = library, results = emptyList(), selected = emptySet(), shown = 20,
-            message = if (cleared) "Selection cleared. Items in one citation must come from one library." else state.message)
+        mutable.value = state.withLibrary(library)
     }
     fun openEdit(block: Int, position: Int, citation: Citation) {
         close()
@@ -142,6 +165,7 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
     }
     fun close() {
         sheetScrollIndex = 0; sheetScrollOffset = 0
+        exitAction = null
         generation++
         client?.cancel(); client = null; job?.cancel(); job = null
         mutable.value = SearchState()
@@ -154,10 +178,11 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
     fun label(value: LocatorLabel) { mutable.value = mutable.value.copy(options = mutable.value.options.copy(label = value)) }
     fun omitAuthor(value: Boolean) { mutable.value = mutable.value.copy(options = mutable.value.options.copy(omitAuthor = value)) }
     fun toggle(index: Int) {
-        val selected = mutable.value.selected.toMutableSet()
-        if (!selected.add(index)) selected.remove(index)
-        mutable.value = mutable.value.copy(selected = selected)
+        val state = mutable.value
+        val item = state.results.getOrNull(index) ?: return
+        mutable.value = state.toggleReference(item)
     }
+    fun removeReference(key: String) { mutable.value = mutable.value.copy(selectedReferences = mutable.value.selectedReferences.filterNot { it.key == key }) }
     fun message(value: String) { mutable.value = mutable.value.copy(message = value) }
     fun showMore() { mutable.value = mutable.value.copy(shown = (mutable.value.shown + 20).coerceAtMost(mutable.value.results.size)) }
     fun search() {
@@ -167,7 +192,7 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
         val current = ++generation
         EvidenceHook.event("search started")
         val requestClient = ZoteroClient(); client = requestClient
-        mutable.value = mutable.value.copy(loading = true, results = emptyList(), selected = emptySet(), shown = 20, message = "Searching Zotero...")
+        mutable.value = mutable.value.startSearch()
         job = scope.launch {
             val library = mutable.value.library
             val response = withContext(Dispatchers.IO) {

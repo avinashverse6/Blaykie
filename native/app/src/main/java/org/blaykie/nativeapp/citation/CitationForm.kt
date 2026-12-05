@@ -3,6 +3,8 @@ package org.blaykie.nativeapp.citation
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.clickable
@@ -11,6 +13,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import kotlinx.coroutines.delay
 import org.blaykie.nativeapp.EvidenceHook
 import org.blaykie.nativeapp.cardBorder
 import org.blaykie.nativeapp.LocalAnimationsEnabled
@@ -94,11 +98,10 @@ internal fun citationTitleMaxLines(title: String): Int =
 @Composable
 internal fun CitationForm(state: SearchState, controller: CitationSearchController, paragraph: String,
                           onCancel: () -> Unit, onSubmit: () -> Unit, onAddKey: () -> Unit,
-                          cslNote: String? = null, cslPreview: String? = null, restriction: String? = null, inserting: Boolean = false,
-                          cslTileExamples: Map<String, String> = emptyMap()) {
+                          cslNote: String? = null, cslPreview: String? = null, restriction: String? = null, inserting: Boolean = false) {
     val editing = state.editNumber != null
     val canSelect = state.hasKey || editing
-    val selected = remember(state.results, state.selected, state.existingItems, editing) { state.selectedItems() }
+    val selected = remember(state.selectedReferences, state.existingItems, editing) { state.selectedItems() }
     var details by rememberSaveable(state.editNumber) {
         mutableStateOf(editing && (state.page.isNotBlank() || state.prefix.isNotBlank() || state.options.needsApa))
     }
@@ -106,10 +109,11 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     val typography = MaterialTheme.typography
     val animateItems = LocalAnimationsEnabled.current
     val entrances = rememberListEntrances()
+    val keyboard = LocalSoftwareKeyboardController.current
     fun dismiss(action: CitationOverlayAction) {
         if (citationActionDismisses(action)) {
-            EvidenceHook.event("overlay dismiss=${action.name.lowercase()}")
-            onCancel()
+            if (!state.exiting) EvidenceHook.event("overlay dismiss=${action.name.lowercase()}")
+            controller.requestExit(onCancel)
         }
     }
     DisposableEffect(Unit) { EvidenceHook.event("overlay shown"); onDispose { EvidenceHook.event("overlay disposed") } }
@@ -118,6 +122,13 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     BackHandler { dismiss(CitationOverlayAction.BACK) }
     var visible by remember { mutableStateOf(!animateItems) }
     LaunchedEffect(Unit) { visible = true }
+    LaunchedEffect(state.exiting) {
+        if (state.exiting) {
+            visible = false
+            if (animateItems) { withFrameNanos { }; delay(200) }
+            controller.finishExit()
+        }
+    }
     val listState = rememberLazyListState(controller.sheetScrollIndex, controller.sheetScrollOffset)
     LaunchedEffect(listState, controller) {
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
@@ -127,11 +138,16 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     val distanceThreshold = with(density) { 80.dp.toPx() }
     val velocityThreshold = with(density) { 800.dp.toPx() }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().background(colors.scrim.copy(alpha = .4f))
-            .clickable { dismiss(CitationOverlayAction.SCRIM) }.semantics { contentDescription = "Dismiss citation" })
+        AnimatedVisibility(visible = visible, enter = fadeIn(tween(if (animateItems) 250 else 0)),
+            exit = fadeOut(tween(if (animateItems) 200 else 0))) {
+            Box(Modifier.fillMaxSize().background(colors.scrim.copy(alpha = .4f))
+                .clickable { dismiss(CitationOverlayAction.SCRIM) }.semantics { contentDescription = "Dismiss citation" })
+        }
         AnimatedVisibility(visible = visible, modifier = Modifier.align(Alignment.BottomCenter).imePadding(),
             enter = slideInVertically(tween(if (animateItems) 250 else 0, easing = FastOutSlowInEasing)) { it } +
-                fadeIn(tween(if (animateItems) 250 else 0, easing = FastOutSlowInEasing))) {
+                fadeIn(tween(if (animateItems) 250 else 0, easing = FastOutSlowInEasing)),
+            exit = slideOutVertically(tween(if (animateItems) 200 else 0, easing = FastOutSlowInEasing)) { it } +
+                fadeOut(tween(if (animateItems) 200 else 0, easing = FastOutSlowInEasing))) {
           Surface(Modifier.fillMaxWidth().fillMaxHeight(.94f), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
               color = colors.surface, tonalElevation = 0.dp) {
            Column(Modifier.fillMaxSize()) {
@@ -143,7 +159,6 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     onDragEnd = { if (drag > distanceThreshold || (drag > 0 && velocity.calculateVelocity().y > velocityThreshold)) { dismiss(CitationOverlayAction.DRAG) } })
             }, contentAlignment = Alignment.Center) { BottomSheetDefaults.DragHandle() }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-          val previewMaxHeight = maxHeight * 0.25f
           Column(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().imeNestedScroll(), state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -173,7 +188,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).onFocusChanged { EvidenceHook.event("search focus=${it.isFocused}") },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { EvidenceHook.event("keyboard search"); controller.search() }),
+                            keyboardActions = KeyboardActions(onSearch = { EvidenceHook.event("keyboard search"); keyboard?.hide(); controller.search() }),
                             leadingIcon = { IconButton(onClick = controller::search) { Icon(painterResource(R.drawable.ic_search), "Search Zotero") } },
                             trailingIcon = if (state.query.isNotEmpty()) {
                                 { IconButton(onClick = { controller.query("") }) { Icon(painterResource(R.drawable.ic_close), "Clear search") } }
@@ -198,7 +213,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                         itemsIndexed(selected) { _, item -> ReferenceCard(item, true, onClick = null) }
                     } else {
                         itemsIndexed(state.results.take(state.shown), key = { _, result -> result.key }) { index, result ->
-                            ReferenceCard(result.citationItem(), index in state.selected, onClick = { controller.toggle(index) },
+                            ReferenceCard(result.citationItem(), state.selectedReferences.any { it.key == result.key }, onClick = { controller.toggle(index) },
                                 modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = null, placementSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).listEntrance(entrances, result.key),
                                 groupName = (state.library as? ZoteroLibrary.Group)?.group?.name)
                         }
@@ -206,12 +221,12 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                             AppTextButton(onClick = controller::showMore) { Text("Show more (${state.results.size - state.shown})") }
                         }
                     }
-                    if (!editing && showSelectedReferences(selected.size)) item {
+                    if (!editing && (showSelectedReferences(selected.size) || state.selectedReferences.any { selectedItem -> state.results.none { it.key == selectedItem.key } })) item {
                         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.selected.sorted().mapNotNull { index -> state.results.getOrNull(index)?.let { index to it } }, key = { it.second.key }) { (index, result) ->
+                            items(state.selectedReferences, key = { it.key }) { result ->
                                 result.citationItem().let { item ->
                                     val name = item.authors.take(2).joinToString(" & ") { it.last }.ifBlank { item.title.ifBlank { "Untitled reference" } }
-                                    InputChip(selected = true, onClick = { controller.toggle(index) },
+                                    InputChip(selected = true, onClick = { controller.removeReference(result.key) },
                                         modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).heightIn(min = 48.dp),
                                         label = { Text("$name ${CitationFormatting.displayYear(item)}") },
                                         trailingIcon = { Icon(painterResource(R.drawable.ic_close), "Remove $name", Modifier.size(16.dp)) },
@@ -221,7 +236,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                             }
                         }
                     }
-                    item { CitationStyleControl(state, controller, cslNote, cslTileExamples) }
+                    item { CitationStyleControl(state, controller) }
                     item {
                         Column(Modifier.expandMotion(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             CitationOptionsToggle(state, details) { details = !details }
@@ -229,15 +244,10 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                         }
                     }
                     if (selected.isEmpty() && restriction != null) item { Text(restriction, style = typography.bodySmall) }
+                    if (selected.isNotEmpty()) item { CitationPreview(state, cslNote, cslPreview, restriction) }
                 }
             }
-            if (canSelect && selected.isNotEmpty()) {
-                Box(Modifier.fillMaxWidth().heightIn(max = previewMaxHeight)
-                    .verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
-                    CitationPreview(state, cslNote, cslPreview, restriction)
-                }
-            }
-            CitationActions(editing, citationSubmitEnabled(selected.size, state.loading, inserting, restriction != null), { dismiss(CitationOverlayAction.CANCEL) }, onSubmit)
+            CitationActions(editing, !state.exiting && citationSubmitEnabled(selected.size, state.loading, inserting, restriction != null), { dismiss(CitationOverlayAction.CANCEL) }, onSubmit)
           }
         }
            }
@@ -342,27 +352,28 @@ private fun CitationOptionsToggle(state: SearchState, expanded: Boolean, onToggl
     }
 }
 
+internal val citationStyleSegments = listOf("parenthetical" to "In brackets", "narrative" to "In your sentence")
+
 @Composable
-private fun CitationStyleControl(state: SearchState, controller: CitationSearchController, cslNote: String?, cslExamples: Map<String, String>) {
-    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("parenthetical" to "In brackets", "narrative" to "In your sentence").forEach { (mode, label) ->
-            val selected = state.style == mode
-            val colors = MaterialTheme.colorScheme
-            Surface(Modifier.weight(1f).pressFeedback(), shape = RoundedCornerShape(18.dp),
-                color = if (selected) colors.primaryContainer else colors.surfaceVariant,
-                border = BorderStroke(2.dp, if (selected) colors.primary else colors.outline)) {
-                Column(Modifier.fillMaxWidth().heightIn(min = 88.dp)
+private fun CitationStyleControl(state: SearchState, controller: CitationSearchController) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = CircleShape, color = colors.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            citationStyleSegments.forEach { (mode, label) ->
+                val selected = state.style == mode
+                Box(Modifier.weight(1f).height(48.dp)
                     .selectable(selected = selected, role = Role.RadioButton, onClick = { controller.style(mode) })
-                    .padding(horizontal = 14.dp, vertical = 12.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                        if (selected) Surface(Modifier.size(22.dp), shape = CircleShape, color = colors.primary, contentColor = colors.onPrimary) {
-                            Box(contentAlignment = Alignment.Center) { Text("✓", style = MaterialTheme.typography.labelMedium) }
+                    .padding(3.dp), contentAlignment = Alignment.Center) {
+                    Crossfade(targetState = selected, modifier = Modifier.fillMaxSize(), animationSpec = tween(if (LocalAnimationsEnabled.current) 150 else 0), label = "Citation style") { active ->
+                        Surface(shape = CircleShape, color = if (active) colors.primaryContainer else Color.Transparent,
+                            shadowElevation = if (active) 2.dp else 0.dp) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                                    color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text(citationTileExample(state, mode, cslNote, cslExamples[mode]),
-                        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

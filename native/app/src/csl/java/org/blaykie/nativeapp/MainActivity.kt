@@ -680,7 +680,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                                 if (!persist(current.copy(edits = current.edits + operation, draft = null))) p.undo()
                                 else {
                                     successHaptic(haptic, vibrationEnabled, HapticEvent.CITATION_SAVED)
-                                    EvidenceHook.event("overlay dismiss=save"); citationSearch.close(); mobile.changed(snapshot.block); EvidenceHook.event("scroll paragraph=${snapshot.block} caller=saveCitation"); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
+                                    EvidenceHook.event("overlay dismiss=save"); citationSearch.requestExit {
+                                        citationSearch.close(); mobile.changed(snapshot.block); EvidenceHook.event("scroll paragraph=${snapshot.block} caller=saveCitation"); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
+                                    }
                                     message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) + when {
                                         options.needsApa && citationUsesCsl(current, settings.customCitationStyles) -> "\nOptions apply to the built-in APA style only"
                                         else -> citationInsertionNote(fallback, preview != null)
