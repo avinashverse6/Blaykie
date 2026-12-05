@@ -158,8 +158,8 @@ class MainActivity : ComponentActivity() {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         // The citation overlay handles its own IME inset. Other screens keep
                         // the existing root IME behavior, with system bar insets consumed first.
-                        val hostModifier = Modifier.fillMaxSize().systemBarsPadding()
-                        Box(if (citationOpen) hostModifier else hostModifier.imePadding()) {
+                        Box(if (citationOpen) Modifier.fillMaxSize().systemBarsPadding()
+                            else Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                             val loadedSettings = settings
                             if (loadedSettings != null) {
                                 AccountGate(this@MainActivity, account) { AppScreens(this@MainActivity, settingsStore, loadedSettings, account, citationSearch, exportController, accountStore) }
