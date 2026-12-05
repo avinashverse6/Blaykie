@@ -1,5 +1,6 @@
 package org.blaykie.nativeapp.citation
 
+import org.blaykie.nativeapp.EvidenceHook
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.CoroutineScope
@@ -157,6 +158,7 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
         if (query.isEmpty()) { message("Type something to search."); return }
         client?.cancel(); job?.cancel()
         val current = ++generation
+        EvidenceHook.event("search started")
         val requestClient = ZoteroClient(); client = requestClient
         mutable.value = mutable.value.copy(loading = true, results = emptyList(), selected = emptySet(), shown = 20, message = "Searching Zotero...")
         job = scope.launch {
@@ -168,6 +170,7 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
                 }
             }
             if (current != generation || !mutable.value.open) return@launch
+            EvidenceHook.event("search finished count=${(response as? ZoteroResult.Success)?.value?.size ?: 0}")
             when (response) {
                 null -> mutable.value = mutable.value.copy(loading = false, hasKey = false, message = "Add a Zotero key first.")
                 is ZoteroResult.Success -> mutable.value = mutable.value.copy(loading = false, hasKey = true, results = response.value, message = "${response.value.size} result(s)")

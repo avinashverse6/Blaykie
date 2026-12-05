@@ -28,6 +28,10 @@ internal fun AboutExtraCredits() {
     if (BuildConfig.DEBUG) {
         val context = LocalContext.current
         SettingsCard {
+            SettingsListRow("Why did the app stop (debug)") {
+                try { context.startActivity(Intent().setClassName(context, "org.blaykie.nativeapp.debugdiag.EvidenceActivity")) } catch (_: Exception) { }
+            }
+            SettingsDivider()
             SettingsListRow("OAuth diagnostics (debug)") {
                 try {
                     context.startActivity(Intent().setClassName(context,

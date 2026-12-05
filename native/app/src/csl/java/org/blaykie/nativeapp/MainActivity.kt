@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
             ThemeMode.System -> R.style.Theme_Blaykie
         })
         super.onCreate(savedInstanceState)
+        EvidenceHook.event("activity create saved=${savedInstanceState != null}")
         CrashLog.install(filesDir)
         val settingsStore = SettingsStore(applicationContext)
         val sessions = SessionStore(filesDir)
@@ -181,7 +182,18 @@ class MainActivity : ComponentActivity() {
 
     private var accountController: AccountController? = null
 
+    override fun onStart() { super.onStart(); EvidenceHook.event("activity start") }
+    override fun onResume() { super.onResume(); EvidenceHook.event("activity resume") }
+    override fun onPause() { EvidenceHook.event("activity pause"); super.onPause() }
+    override fun onStop() { EvidenceHook.event("activity stop"); super.onStop() }
+    override fun onDestroy() { EvidenceHook.event("activity destroy changing=$isChangingConfigurations"); super.onDestroy() }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) { super.onConfigurationChanged(newConfig); EvidenceHook.event("activity configuration") }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); EvidenceHook.event("window focus=$hasFocus") }
+    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); EvidenceHook.event("trim memory=$level") }
+    override fun onLowMemory() { super.onLowMemory(); EvidenceHook.event("low memory") }
+
     override fun onNewIntent(intent: Intent) {
+        EvidenceHook.event("activity new intent")
         super.onNewIntent(intent)
         setIntent(intent)
         accountController?.handleOAuthCallback(intent.data)
@@ -270,6 +282,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         }
     }
     fun navigate(target: Screen) {
+        EvidenceHook.event("route ${target.name}")
         if (screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW) && target != screen) session?.let(::recordDocumentState)
         screen = target; screenName = target.name
     }
@@ -336,6 +349,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         if (persist(current.copy(draft = draft))) {
             field = TextFieldValue(draft.text)
             selectionBlock = block; selectionStart = 0; selectionEnd = 0
+            EvidenceHook.event("scroll paragraph=$block caller=editParagraph")
             mobile.focusParagraph(block)
             message = ""
             navigate(Screen.EDITOR)
@@ -371,7 +385,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         }
     }
     BackHandler(enabled = screen != Screen.HOME || selectedTab != RootTab.DOCUMENTS) {
-        if (searchState.open) citationSearch.close()
+        if (searchState.open) { EvidenceHook.event("overlay dismiss=back"); citationSearch.close() }
         else if (screen != Screen.HOME) back()
         else selectedTab = RootTab.DOCUMENTS
     }
@@ -585,6 +599,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                         preparePreviewReferences(p.copyForBibliographyPreview(), true, accountStore::read, progress)
                     },
                 ) { copy, allowMissing -> org.blaykie.nativeapp.export.previewBibliographyXml(context, copy, current, settings.customCitationStyles, allowMissing) }
+                DisposableEffect(p) { EvidenceHook.event("document composed"); onDispose { EvidenceHook.event("document disposed") } }
                 DocumentPresentationTheme {
                     MobileDocumentScreen(p, mobile, bibliography, onViewChanged = { session?.let(::recordDocumentState) }, onParagraph = ::editParagraph,
                         onCitation = { block, number -> selectedCitation = block to number })
@@ -660,7 +675,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                                 if (!persist(current.copy(edits = current.edits + operation, draft = null))) p.undo()
                                 else {
                                     successHaptic(haptic, vibrationEnabled, HapticEvent.CITATION_SAVED)
-                                    citationSearch.close(); mobile.changed(snapshot.block); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
+                                    EvidenceHook.event("overlay dismiss=save"); citationSearch.close(); mobile.changed(snapshot.block); EvidenceHook.event("scroll paragraph=${snapshot.block} caller=saveCitation"); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
                                     message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) + when {
                                         options.needsApa && citationUsesCsl(current, settings.customCitationStyles) -> "\nOptions apply to the built-in APA style only"
                                         else -> citationInsertionNote(fallback, preview != null)
