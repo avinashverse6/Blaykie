@@ -28,6 +28,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -117,13 +118,18 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     BackHandler { dismiss(CitationOverlayAction.BACK) }
     var visible by remember { mutableStateOf(!animateItems) }
     LaunchedEffect(Unit) { visible = true }
+    val listState = rememberLazyListState(controller.sheetScrollIndex, controller.sheetScrollOffset)
+    LaunchedEffect(listState, controller) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) -> controller.rememberSheetScroll(index, offset) }
+    }
     val density = LocalDensity.current
     val distanceThreshold = with(density) { 80.dp.toPx() }
     val velocityThreshold = with(density) { 800.dp.toPx() }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(colors.scrim.copy(alpha = .4f))
             .clickable { dismiss(CitationOverlayAction.SCRIM) }.semantics { contentDescription = "Dismiss citation" })
-        AnimatedVisibility(visible = visible, modifier = Modifier.align(Alignment.BottomCenter),
+        AnimatedVisibility(visible = visible, modifier = Modifier.align(Alignment.BottomCenter).imePadding(),
             enter = slideInVertically(tween(if (animateItems) 250 else 0, easing = FastOutSlowInEasing)) { it } +
                 fadeIn(tween(if (animateItems) 250 else 0, easing = FastOutSlowInEasing))) {
           Surface(Modifier.fillMaxWidth().fillMaxHeight(.94f), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -139,7 +145,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
           val previewMaxHeight = maxHeight * 0.25f
           Column(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().imeNestedScroll(),
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().imeNestedScroll(), state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {

@@ -68,6 +68,8 @@ import org.blaykie.nativeapp.citation.CitationSearchScreen
 import org.blaykie.nativeapp.citation.insertionPoint
 import org.blaykie.nativeapp.export.DOCX_MIME
 import org.blaykie.nativeapp.render.BibliographyMenu
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import org.blaykie.nativeapp.render.MobileDocumentScreen
 import org.blaykie.nativeapp.render.MobileDocumentState
 import org.blaykie.nativeapp.export.preparePreviewReferences
@@ -119,6 +121,8 @@ class MainActivity : ComponentActivity() {
         val exportController = ViewModelProvider(this, ExportController.Factory(applicationContext, sessions, accountStore))[ExportController::class.java]
         setContent {
             val settings by settingsStore.settings.collectAsState(initial = null)
+            // Only changes to open/closed affect the host; search text never invalidates it.
+            val citationOpen by remember(citationSearch) { citationSearch.state.map { it.open }.distinctUntilChanged() }.collectAsState(initial = false)
             val selectedTheme = settings?.theme ?: launchTheme
             val dark = when (selectedTheme) { ThemeMode.System -> isSystemInDarkTheme(); ThemeMode.Light -> false; ThemeMode.Dark -> true }
             LaunchedEffect(settings?.theme) {
@@ -152,9 +156,10 @@ class MainActivity : ComponentActivity() {
                 LocalVibrationEnabled provides (settings?.vibration ?: false)) {
                 MaterialTheme(colorScheme = visualColors(dark), typography = visualTypography, shapes = visualShapes) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        // Insets are consumed by systemBarsPadding before imePadding, so the
-                        // navigation bar is not added a second time when the IME is visible.
-                        Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                        // The citation overlay handles its own IME inset. Other screens keep
+                        // the existing root IME behavior, with system bar insets consumed first.
+                        val hostModifier = Modifier.fillMaxSize().systemBarsPadding()
+                        Box(if (citationOpen) hostModifier else hostModifier.imePadding()) {
                             val loadedSettings = settings
                             if (loadedSettings != null) {
                                 AccountGate(this@MainActivity, account) { AppScreens(this@MainActivity, settingsStore, loadedSettings, account, citationSearch, exportController, accountStore) }

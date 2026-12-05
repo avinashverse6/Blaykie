@@ -75,6 +75,12 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
     private var job: Job? = null
     private var client: ZoteroClient? = null
     private var generation = 0
+    // UI-only scroll position retained by this ViewModel across configuration changes.
+    var sheetScrollIndex = 0
+        private set
+    var sheetScrollOffset = 0
+        private set
+    fun rememberSheetScroll(index: Int, offset: Int) { sheetScrollIndex = index; sheetScrollOffset = offset }
     /** Last library chosen in any document this session (group id, 0 = My Library); survives close(). */
     var lastLibraryGroupId: Long = 0
         private set
@@ -135,6 +141,7 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
         }
     }
     fun close() {
+        sheetScrollIndex = 0; sheetScrollOffset = 0
         generation++
         client?.cancel(); client = null; job?.cancel(); job = null
         mutable.value = SearchState()
