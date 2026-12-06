@@ -68,7 +68,7 @@ internal fun AboutScreen(onBack: () -> Unit) {
         SettingsTopBar("About", onBack)
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 92.dp)) {
             Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                BlaykieCatLogo(72.dp)
+                BlaykieLogo(96.dp)
                 Spacer(Modifier.height(12.dp))
                 Text("Blaykie Citation Manager", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                 Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

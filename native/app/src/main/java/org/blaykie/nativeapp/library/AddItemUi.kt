@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import org.blaykie.nativeapp.BlaykieCatLogo
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.citation.citationTitleMaxLines
 import org.blaykie.nativeapp.zotero.ZoteroItem
@@ -148,7 +147,6 @@ internal fun AddItemSuccess(savedKey: String, item: ZoteroItem?, onView: () -> U
     val title = ((item?.data?.get(titleFieldByType[type] ?: "title")) as? JsonPrimitive)?.contentOrNull.orEmpty()
     Column(Modifier.fillMaxWidth().appearMotion().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        BlaykieCatLogo(72.dp, Modifier.appearMotion(scaleIn = true))
         Text("Added to My Library", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
         if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.bodyLarge,
             maxLines = citationTitleMaxLines(title), overflow = TextOverflow.Ellipsis)

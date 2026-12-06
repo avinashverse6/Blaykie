@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import org.blaykie.nativeapp.AppErrorState
 import org.blaykie.nativeapp.pressFeedback
 import org.blaykie.nativeapp.appearMotion
-import org.blaykie.nativeapp.BrandLogo
+import org.blaykie.nativeapp.BlaykieLogo
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.Space
 import org.blaykie.nativeapp.SettingsListRow
@@ -105,7 +105,7 @@ private fun SignInScreen(state: AccountState, onSignIn: () -> Unit, onAdvanced: 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
         .padding(horizontal = Space.large, vertical = Space.large), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BrandLogo(size = 40)
+            BlaykieLogo(96.dp)
             Spacer(Modifier.width(Space.medium))
             Text("Blaykie", style = MaterialTheme.typography.headlineSmall)
         }
@@ -153,8 +153,10 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
                 }
                 Spacer(Modifier.width(Space.small))
             }
-            BrandLogo(size = 40)
-            Spacer(Modifier.width(Space.medium))
+            if (firstRun) {
+                BlaykieLogo(96.dp)
+                Spacer(Modifier.width(Space.medium))
+            }
             Text("Blaykie", style = MaterialTheme.typography.headlineSmall)
         }
         Spacer(Modifier.height(Space.medium))

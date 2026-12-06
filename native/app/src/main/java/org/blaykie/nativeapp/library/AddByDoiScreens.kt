@@ -26,7 +26,6 @@ import org.blaykie.nativeapp.animatedChevron
 import androidx.compose.ui.draw.rotate
 import org.blaykie.nativeapp.AppPrimaryButton
 import org.blaykie.nativeapp.BottomSheetShape
-import org.blaykie.nativeapp.BlaykieCatLogo
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.Space
 import org.blaykie.nativeapp.crossref.DraftCreator
@@ -44,7 +43,6 @@ internal fun PermissionSheet(state: LibraryState, onAllowEditing: () -> Unit, on
             AddItemHeader("Add items to Zotero", onDismiss)
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                BlaykieCatLogo(56.dp)
                 Text("Add items to Zotero", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                 Text(if (state.permissionManualKey)
                     "Your key does not allow editing. Create a key with 'Allow write access' on zotero.org, or sign in with Zotero."

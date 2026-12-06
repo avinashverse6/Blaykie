@@ -30,7 +30,7 @@ internal fun BrandChip(label: String) {
 
 @Composable
 internal fun BrandLogo(size: Int = 36) {
-    BlaykieCatLogo(size.dp)
+    BlaykieLogo(size.dp)
 }
 
 @Composable

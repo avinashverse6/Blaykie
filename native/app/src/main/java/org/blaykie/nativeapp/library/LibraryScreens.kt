@@ -49,7 +49,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.blaykie.nativeapp.AppPrimaryButton
-import org.blaykie.nativeapp.BlaykieCatLogo
 import org.blaykie.nativeapp.BottomSheetShape
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.Space
@@ -143,7 +142,6 @@ private fun LoadingState(modifier: Modifier = Modifier) {
 private fun EmptyState(text: String, modifier: Modifier = Modifier) {
     Column(modifier.appearMotion().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        BlaykieCatLogo(72.dp)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -12,7 +12,7 @@ class SettingsAboutLayoutTest {
         assertEquals("Your Zotero key is stored encrypted on this phone. Blaykie has no analytics and contacts only api.zotero.org.", AboutInfo.privacy)
         val source = File(root(), "native/app/src/main/java/org/blaykie/nativeapp/AboutScreen.kt").readText()
         assertTrue(source.contains("SettingsTopBar(\"About\", onBack)"))
-        assertTrue(source.contains("BlaykieCatLogo(72.dp)"))
+        assertTrue(source.contains("BlaykieLogo(96.dp)"))
         assertTrue(source.contains("BuildConfig.VERSION_NAME"))
         assertTrue(source.contains("licenseRequester.bringIntoView()"))
         assertTrue(source.contains("Text(licenseText, modifier = Modifier.bringIntoViewRequester(licenseRequester).padding(16.dp), style = MaterialTheme.typography.bodyMedium)"))
