@@ -27,7 +27,7 @@ internal fun ExportScreen(project: DocxProject, state: ExportState, controller: 
         if (state.omitted > 0) Text("References not found: ${state.omitted}")
         Text("References line spacing", style = MaterialTheme.typography.titleSmall)
         Column {
-            listOf("match" to "Like my document", "1.5" to "1.5 lines", "double" to "Double (APA)").forEach { (value, label) ->
+            listOf("match" to "Like my document", "1.5" to "1.5 lines", "double" to "Double").forEach { (value, label) ->
                 Row { RadioButton(selected = state.line == value, enabled = idle, onClick = { controller.setLine(value) }); Text(label, modifier = Modifier.padding(top = 12.dp)) }
             }
         }

@@ -31,7 +31,7 @@ internal fun reconcileSelections(
         debugCitationLanguageExplicit = effectiveLanguage != null,
     )
     return selection.copy(
-        styleMessage = if (missingStyle && selection.styleMessageDismissedFor != selection.styleId) "Selected citation style is unavailable; using built-in APA." else null,
+        styleMessage = if (missingStyle && selection.styleMessageDismissedFor != selection.styleId) "Selected citation style is unavailable; using the built-in citation style." else null,
         languageMessage = if (missingLanguage && !selection.languageMessageDismissedFor.equals(selection.languageTag, ignoreCase = true)) "Selected citation language is unavailable; using automatic language." else null,
         styleMessageDismissedFor = selection.styleMessageDismissedFor.takeIf { missingStyle && it == selection.styleId },
         languageMessageDismissedFor = selection.languageMessageDismissedFor.takeIf { missingLanguage && it.equals(selection.languageTag, ignoreCase = true) },

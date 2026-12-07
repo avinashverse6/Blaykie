@@ -115,7 +115,7 @@ class WebViewSpikeActivity : Activity() {
                 line("${if (reject && t is IllegalArgumentException) "PASS" else "FAIL"} registry $name: exception=${t.javaClass.name}; parser=$parser")
             }
         }
-        test("bundled APA", false) { assets.open("csl/apa.csl").use { StyleRegistry.read("csl/apa.csl", it) } }
+        test("bundled citation style", false) { assets.open("csl/apa.csl").use { StyleRegistry.read("csl/apa.csl", it) } }
         test("DOCTYPE", true) { StyleRegistry.read("bad.csl", "<!DOCTYPE style><style/>".byteInputStream()) }
         test("ENTITY", true) { StyleRegistry.read("bad.csl", "<!ENTITY x 'bad'><style/>".byteInputStream()) }
         test("oversized", true) { StyleRegistry.read("bad.csl", ("<style>" + "x".repeat(CslSafeXml.MAX_BYTES) + "</style>").byteInputStream()) }

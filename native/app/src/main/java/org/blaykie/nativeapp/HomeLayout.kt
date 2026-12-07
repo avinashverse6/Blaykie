@@ -64,12 +64,12 @@ internal fun HomeLayout(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.large, vertical = Space.medium)) {
         HomeHeader(onSettings)
         Spacer(Modifier.height(40.dp))
-        BrandChip("APA 7 · ZOTERO")
+        BrandChip("CITATIONS · ZOTERO")
         Spacer(Modifier.height(Space.medium))
         Text("Cite smarter. Write with confidence.",
             style = MaterialTheme.typography.headlineLarge.copy(fontSize = 40.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold))
         Spacer(Modifier.height(Space.medium))
-        Text("Insert APA 7 citations from your Zotero library into your own Word file.", style = MaterialTheme.typography.bodyLarge)
+        Text("Insert citations from your Zotero library into your own Word file.", style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(Space.large))
         BrandPrimaryButton("Open a Word document", onOpen, Modifier.fillMaxWidth())
         if (message.isNotEmpty()) {

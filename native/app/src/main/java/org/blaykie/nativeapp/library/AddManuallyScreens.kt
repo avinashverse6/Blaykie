@@ -357,7 +357,7 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
                     OutlinedButton(onClick = { form.creators += ManualCreatorRow(role = primaryRole) }, shape = CircleShape, modifier = Modifier.pressFeedback().heightIn(min = 48.dp)) {
                         Text("+", style = MaterialTheme.typography.titleMedium); Spacer(Modifier.width(8.dp)); Text("Add creator")
                     }
-                    if (noCreators) Text("APA uses the title in place of an author; you can add an author later in Zotero.",
+                    if (noCreators) Text("The built-in citation style uses the title in place of an author; you can add an author later in Zotero.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

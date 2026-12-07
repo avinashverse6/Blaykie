@@ -148,12 +148,12 @@ private class StyleController(context: Context) : ViewModel() {
                 if (result.isSuccess) state.value = state.value.copy(preparing = false, ready = true, message = fallbackMessage.ifEmpty { "Style ready" })
                 else state.value = state.value.copy(preparing = false, ready = false, failedStyle = styleId, failedWarmup = styleId,
                     failedIds = state.value.failedIds + styleId,
-                    message = "Style could not be loaded. Using built-in APA.")
+                    message = "Style could not be loaded. Using the built-in citation style.")
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (token == generation) state.value = state.value.copy(preparing = false, ready = false, failedStyle = styleId, failedWarmup = styleId,
                     failedIds = if (styleId == null) state.value.failedIds else state.value.failedIds + styleId,
-                    message = "Style could not be loaded. Using built-in APA.")
+                    message = "Style could not be loaded. Using the built-in citation style.")
             }
         }
     }
@@ -404,7 +404,7 @@ internal fun CitationStyleBanner(context: Context, session: Session?, enabled: B
         }
         CitationBanner.Failed -> DocumentTonalBanner {
             Text("Citation style could not be prepared.", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { if (onFallback()) vm.cancel() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Use built-in APA", maxLines = 1) }
+            TextButton(onClick = { if (onFallback()) vm.cancel() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Use built-in style", maxLines = 1) }
         }
     }
 }
@@ -503,7 +503,7 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
         SettingsDivider()
         SettingsListRow("Citation language", if (settingsMode && !explicit) "Automatic" else if (language.equals("en-US", true)) "English (US), bundled" else language, supporting = {
             SettingsFallbackMessage(languageMessage, dismissLanguage)
-            if (styleId == null) Text("Language applies to CSL styles; built-in APA uses English.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (styleId == null) Text("Language applies to CSL styles; the built-in citation style uses English.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }) { languageExpanded = true }
         if (languageExpanded) SettingsPickerSheet("Citation language", { languageExpanded = false }) {
             SettingsChoiceRow("Use style language (automatic)", !explicit, enabled = !state.importing, onClick = { languageExpanded = false; onUseStyleLanguage() })
@@ -550,7 +550,7 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
 }
 
 internal fun citationInsertionNote(fallback: Boolean, rendered: Boolean): String = when {
-    fallback -> " — CSL unavailable; used built-in APA."
+    fallback -> " — CSL unavailable; used the built-in citation style."
     rendered -> " — CSL citation."
     else -> ""
 }

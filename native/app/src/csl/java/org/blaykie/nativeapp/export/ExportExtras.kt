@@ -67,7 +67,7 @@ internal fun beginExport(context: Context, controller: ExportController, session
 /** Explicit transitions keep a failed preparation from implicitly choosing a fallback. */
 internal fun preparationFailed(state: ExportState): ExportState = state.copy(
     phase = ExportPhase.FALLBACK,
-    message = "CSL export could not be prepared. No destination was written. Choose built-in APA or cancel.",
+    message = "CSL export could not be prepared. No destination was written. Choose the built-in style or cancel.",
 )
 internal fun chooseBuiltIn(state: ExportState, omitted: Int): ExportState {
     require(state.phase == ExportPhase.FALLBACK)
