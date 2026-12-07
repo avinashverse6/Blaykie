@@ -17,13 +17,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.blaykie.nativeapp.update.UpdatePresentation
+import org.blaykie.nativeapp.update.openRelease
 
 data class AboutLibrary(val name: String, val license: String, val url: String)
 internal object AboutInfo {
     const val appName = "Blaykie"
     const val license = "Licensed under AGPL-3.0-or-later"
     const val source = "https://github.com/avinashverse6/Blaykie"
-    const val privacy = "Your Zotero key is stored encrypted on this phone. Blaykie has no analytics and contacts only api.zotero.org."
+    const val privacy = "Your Zotero key is stored encrypted on this phone. Blaykie has no analytics."
     const val fontCredit = "Lora — SIL Open Font License 1.1"
     const val fontSource = "https://fonts.google.com/specimen/Lora"
     const val jakartaFontCredit = "Plus Jakarta Sans — SIL Open Font License 1.1"
@@ -49,7 +51,7 @@ internal object AboutInfo {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-internal fun AboutScreen(onBack: () -> Unit) {
+internal fun AboutScreen(onBack: () -> Unit, update: UpdatePresentation) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val scroll = rememberScrollState()
@@ -71,7 +73,12 @@ internal fun AboutScreen(onBack: () -> Unit) {
                 BlaykieLogo(96.dp)
                 Spacer(Modifier.height(12.dp))
                 Text("Blaykie Citation Manager", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val debug = UpdateDebugHook.extension
+                if (debug != null) debug.VersionSection()
+                else Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                update.release?.let { release ->
+                    TextButton(onClick = { openRelease(context, release.url) }) { Text("Update available: ${release.version}") }
+                }
             }
             SettingsSectionTitle("Licence")
             SettingsCard {
@@ -85,7 +92,7 @@ internal fun AboutScreen(onBack: () -> Unit) {
             SettingsCard {
                 SelectionContainer { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(AboutInfo.privacy, style = MaterialTheme.typography.bodyMedium)
-                    Text("The app sends network requests only to api.zotero.org. Links open in your browser.", style = MaterialTheme.typography.bodyMedium)
+                    Text("Zotero requests use api.zotero.org; update checks use api.github.com. Links open in your browser.", style = MaterialTheme.typography.bodyMedium)
                 } }
             }
             AboutExtraCredits()

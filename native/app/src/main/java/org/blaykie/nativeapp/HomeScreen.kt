@@ -12,6 +12,7 @@ import org.blaykie.nativeapp.document.DocumentsScreen
 import org.blaykie.nativeapp.document.StoredDocument
 import org.blaykie.nativeapp.library.LibraryController
 import org.blaykie.nativeapp.library.LibraryScreen
+import org.blaykie.nativeapp.update.UpdatePresentation
 
 /** Root tabs keep their saved UI state even when another destination is visible. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -21,7 +22,7 @@ internal fun HomeScreen(documents: List<StoredDocument>, message: String, onAdd:
                         textSize: TextSize, extraStep: HomeExtraStep? = null,
                         libraryController: LibraryController, libraryGroupId: Long,
                         onLibraryChoice: (Long) -> Unit, onSignIn: () -> Unit, onAllowEditing: () -> Unit,
-                        selectedTab: RootTab, onSelectTab: (RootTab) -> Unit, screenName: String,
+                        selectedTab: RootTab, onSelectTab: (RootTab) -> Unit, screenName: String, update: UpdatePresentation,
                         settingsContent: @Composable () -> Unit) {
     val holder = rememberSaveableStateHolder()
     var documentsRootVersion by rememberSaveable { mutableIntStateOf(0) }
@@ -44,14 +45,14 @@ internal fun HomeScreen(documents: List<StoredDocument>, message: String, onAdd:
                 holder.SaveableStateProvider("${tab.name}-$version") {
                     when (tab) {
                         RootTab.DOCUMENTS -> DocumentsScreen(documents, message, onAdd, onOpen, onRename, onDelete,
-                            textSize, extraStep)
+                            textSize, extraStep, update)
                         RootTab.LIBRARY -> LibraryScreen(libraryState, libraryController, onSignIn, onAllowEditing)
                         RootTab.SETTINGS -> settingsContent()
                     }
                 }
             }
         }
-        if (showRootNavigation(screenName, keyboardOpen, modal)) RootNavigationBar(selectedTab) { tab ->
+        if (showRootNavigation(screenName, keyboardOpen, modal)) RootNavigationBar(selectedTab, update.release != null) { tab ->
             if (tab == selectedTab) {
                 val version = when (tab) {
                     RootTab.DOCUMENTS -> documentsRootVersion++

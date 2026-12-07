@@ -9,7 +9,7 @@ class SettingsAboutLayoutTest {
         .first { File(it, "native/app/build.gradle.kts").isFile }
 
     @Test fun aboutPrivacyAndExistingLegalAssetsRemainAvailable() {
-        assertEquals("Your Zotero key is stored encrypted on this phone. Blaykie has no analytics and contacts only api.zotero.org.", AboutInfo.privacy)
+        assertEquals("Your Zotero key is stored encrypted on this phone. Blaykie has no analytics.", AboutInfo.privacy)
         val source = File(root(), "native/app/src/main/java/org/blaykie/nativeapp/AboutScreen.kt").readText()
         assertTrue(source.contains("SettingsTopBar(\"About\", onBack)"))
         assertTrue(source.contains("BlaykieLogo(96.dp)"))

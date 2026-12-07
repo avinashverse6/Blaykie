@@ -1,6 +1,8 @@
 package org.blaykie.nativeapp
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -9,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -87,7 +90,7 @@ private val settingsIcon = icon("Settings") {
 }
 
 @Composable
-internal fun RootNavigationBar(selected: RootTab, onSelect: (RootTab) -> Unit) {
+internal fun RootNavigationBar(selected: RootTab, updateAvailable: Boolean = false, onSelect: (RootTab) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.surface, tonalElevation = 0.dp, shadowElevation = 0.dp,
         border = BorderStroke(1.dp, cardBorder())) {
@@ -96,7 +99,10 @@ internal fun RootNavigationBar(selected: RootTab, onSelect: (RootTab) -> Unit) {
             RootTab.entries.forEach { tab ->
                 val active = tab == selected
                 NavigationBarItem(selected = active, onClick = { onSelect(tab) },
-                    icon = { Icon(when (tab) { RootTab.DOCUMENTS -> documentIcon; RootTab.LIBRARY -> libraryIcon; RootTab.SETTINGS -> settingsIcon }, null, Modifier.size(24.dp)) },
+                    icon = { Box {
+                        Icon(when (tab) { RootTab.DOCUMENTS -> documentIcon; RootTab.LIBRARY -> libraryIcon; RootTab.SETTINGS -> settingsIcon }, null, Modifier.size(24.dp))
+                        if (tab == RootTab.SETTINGS && updateAvailable) Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(colors.primary, CircleShape))
+                    } },
                     label = { Text(tab.label, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1) },
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = colors.onPrimaryContainer,
                         selectedTextColor = colors.onPrimaryContainer, indicatorColor = colors.primaryContainer,

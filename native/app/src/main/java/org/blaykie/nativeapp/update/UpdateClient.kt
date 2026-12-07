@@ -6,7 +6,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import java.io.IOException
 import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -40,13 +45,20 @@ internal data class UpdatePreferences(
     val automatic: Boolean = true, val lastCheck: Long = 0, val version: String? = null,
     val url: String? = null, val skippedVersion: String? = null, val laterAt: Long = 0,
 )
-internal fun parseRelease(body: String): ReleaseInfo? = try {
+internal fun parseRelease(body: String): ReleaseInfo? { return try {
     val json = Json.parseToJsonElement(body) as? JsonObject ?: return null
     fun string(key: String) = (json[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
     if ((json["draft"] as? JsonPrimitive)?.booleanOrNull != false || (json["prerelease"] as? JsonPrimitive)?.booleanOrNull != false) return null
     val version = parseVersion(string("tag_name") ?: return null) ?: return null
     ReleaseInfo(version.toString(), string("html_url") ?: return null, string("name") ?: return null, string("published_at") ?: return null)
-} catch (_: Exception) { null }
+} catch (_: Exception) { null } }
+internal fun shouldStartCheck(manual: Boolean, enabled: Boolean, last: Long, now: Long): Boolean =
+    manual || automaticCheckDue(enabled, last, now)
+internal fun checkNowMessage(release: ReleaseInfo?, current: String): String = when {
+    release == null -> "Couldn't check right now"
+    isNewer(release.version, current) -> "Update available: ${release.version}"
+    else -> "You're up to date"
+}
 
 internal class UpdateClient(
     private val url: String = LATEST_RELEASE_URL,
@@ -58,12 +70,12 @@ internal class UpdateClient(
 ) {
     @Volatile private var active: Call? = null
     fun cancel() { active?.cancel() }
-    fun fetch(): ReleaseInfo? {
-        val request = Request.Builder().url(url)
+    private fun request(): Request = Request.Builder().url(url)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", blaykieUserAgent()).get().build()
-        val call = client.newCall(request)
+    fun fetch(): ReleaseInfo? {
+        val call = client.newCall(request())
         active = call
         return try {
             call.execute().use { response ->
@@ -71,5 +83,19 @@ internal class UpdateClient(
                 if (!response.isSuccessful) null else response.body?.string()?.let(::parseRelease)
             }
         } catch (_: Exception) { null } finally { if (active === call) active = null }
+    }
+    suspend fun fetchCancellable(): ReleaseInfo? = suspendCancellableCoroutine { continuation ->
+        val call = client.newCall(request())
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) { if (continuation.isActive) continuation.resume(null) }
+            override fun onResponse(call: Call, response: Response) {
+                val result = response.use {
+                    statusLog(it.code)
+                    if (!it.isSuccessful) null else runCatching { it.body?.string()?.let(::parseRelease) }.getOrNull()
+                }
+                if (continuation.isActive) continuation.resume(result)
+            }
+        })
     }
 }

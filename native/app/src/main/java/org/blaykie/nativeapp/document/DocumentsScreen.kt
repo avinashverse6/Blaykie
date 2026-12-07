@@ -30,6 +30,8 @@ import org.blaykie.nativeapp.lightDocumentTileInk
 import org.blaykie.nativeapp.darkDocumentTileInk
 import org.blaykie.nativeapp.*
 import org.blaykie.nativeapp.R
+import org.blaykie.nativeapp.update.UpdatePresentation
+import org.blaykie.nativeapp.update.UpdateNotice
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -63,7 +65,7 @@ internal fun documentTintIndex(index: Int): Int = Math.floorMod(index, 3)
 @Composable
 internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, onAdd: () -> Unit,
                              onOpen: (String) -> Unit, onRename: (String, String) -> Unit, onDelete: (String) -> Unit,
-                             textSize: TextSize, extraStep: HomeExtraStep? = null) {
+                             textSize: TextSize, extraStep: HomeExtraStep? = null, update: UpdatePresentation) {
     var menu by remember { mutableStateOf<String?>(null) }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
@@ -103,6 +105,11 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
                 }
                 if (message.isNotEmpty()) AppErrorState(message, Modifier.appearMotion())
             }
+        }
+        if (update.showCard && update.release != null) item {
+            UpdateNotice(update.release.version, update.release.url,
+                onLater = { update.controller.later(update.debug) },
+                onSkip = { update.controller.skip(update.release.version, update.debug) })
         }
         if (documents.isEmpty()) {
             item {

@@ -78,6 +78,13 @@ import org.blaykie.nativeapp.export.ExportPhase
 import org.blaykie.nativeapp.export.ExportScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import org.blaykie.nativeapp.update.UpdateController
+import org.blaykie.nativeapp.update.UpdatePreferences
+import org.blaykie.nativeapp.update.ReleaseInfo
+import org.blaykie.nativeapp.update.UpdatePresentation
+import org.blaykie.nativeapp.update.UpdatesGroup
+import org.blaykie.nativeapp.update.shouldShowVersion
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.blaykie.nativeapp.document.DocumentRepository
 import org.blaykie.nativeapp.document.DocumentsScreen
 import org.blaykie.nativeapp.document.OpenDocument
@@ -209,6 +216,38 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     }
     libraryModel.accountChanged(accountState.account)
     val libraryController = libraryModel.controller
+    val updateController = remember(context, settingsStore) {
+        ViewModelProvider(context as ComponentActivity, UpdateController.Factory(settingsStore))[UpdateController::class.java]
+    }
+    val updatePreferences by settingsStore.updatePreferences.collectAsState(initial = UpdatePreferences())
+    val updateStatus by updateController.status.collectAsState()
+    val debugFlow = remember { UpdateDebugHook.extension?.overrideRelease ?: MutableStateFlow<ReleaseInfo?>(null) }
+    val debugRelease by debugFlow.collectAsState()
+    val debugSkipped by updateController.debugSkipped.collectAsState()
+    val debugLater by updateController.debugLater.collectAsState()
+    LaunchedEffect(debugRelease) { if (debugRelease == null) updateController.resetDebug() }
+    val candidate = debugRelease ?: updatePreferences.version?.let { ReleaseInfo(it, updatePreferences.url.orEmpty(), "", "") }
+    val available = candidate?.takeIf {
+        shouldShowVersion(it.version, BuildConfig.VERSION_NAME, if (debugRelease != null) null else updatePreferences.skippedVersion) &&
+            (debugRelease == null || !debugSkipped)
+    }
+    val update = UpdatePresentation(updatePreferences, updateController,
+        if (debugRelease != null) "Update available: ${debugRelease!!.version}" else updateStatus,
+        available, available != null && if (debugRelease != null) !debugLater else updatePreferences.laterAt == 0L,
+        debugRelease != null)
+    val updateLifecycle = (context as ComponentActivity).lifecycle
+    var updateResumed by remember(updateLifecycle) { mutableStateOf(updateLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(updateLifecycle) {
+        val observer = LifecycleEventObserver { _, _ -> updateResumed = updateLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+        updateLifecycle.addObserver(observer)
+        onDispose { updateLifecycle.removeObserver(observer) }
+    }
+    val updateSafe = updateResumed && screen == Screen.HOME && selectedTab != RootTab.LIBRARY
+    DisposableEffect(updateSafe) { onDispose { if (updateSafe) updateController.cancelAll() } }
+    LaunchedEffect(updateSafe, updatePreferences.automatic, debugRelease) {
+        if (updateSafe && updatePreferences.automatic && debugRelease == null) updateController.checkAutomatic()
+        else updateController.cancelAutomatic()
+    }
     val documents = remember(context) { DocumentRepository(context) }
     var documentRows by remember { mutableStateOf<List<StoredDocument>>(emptyList()) }
     var activeId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -481,14 +520,14 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             libraryController = libraryController, libraryGroupId = settings.libraryGroupId,
             onLibraryChoice = { id -> scope.launch { settingsStore.setLibraryGroupId(id) } },
             onSignIn = { account.openKey(false) }, onAllowEditing = { account.startOAuth(writeAccess = true) },
-            selectedTab = selectedTab, screenName = screen.name,
+            selectedTab = selectedTab, screenName = screen.name, update = update,
             onSelectTab = { tab ->
                 val (next, reselected) = rootTabSelection(selectedTab, tab)
                 if (reselected && tab == RootTab.LIBRARY) libraryController.resetToLibraries()
                 selectedTab = next
             },
             settingsContent = {
-                SettingsScreen(settings, settingsStore, accountState, oauthAvailable = account.oauthAvailable, onSignIn = { account.startOAuth() }, onBack = { selectedTab = RootTab.DOCUMENTS }, onChangeKey = { account.openKey(false) }, onRemoveKey = { account.remove() }, onAbout = { navigate(Screen.ABOUT) }, onCrash = {
+                SettingsScreen(settings, settingsStore, accountState, update = update, oauthAvailable = account.oauthAvailable, onSignIn = { account.startOAuth() }, onBack = { selectedTab = RootTab.DOCUMENTS }, onChangeKey = { account.openKey(false) }, onRemoveKey = { account.remove() }, onAbout = { navigate(Screen.ABOUT) }, onCrash = {
                     crashText = try { File(context.filesDir, "crash.log").readText() } catch (_: Exception) { "No crash recorded." }
                     navigate(Screen.LAST_CRASH)
                 }, root = true)
@@ -614,11 +653,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         Screen.EXPORT -> project?.let { p ->
             ExportScreen(p, exportState, exportController, onExport = { session?.let { exportController.begin(it, store = checkNotNull(activeStore)) } }, onClose = { back() }, onAddKey = { account.openKey(false) }, onShare = { sendExport(false) }, onOpen = { sendExport(true) })
         }
-        Screen.SETTINGS -> SettingsScreen(settings, settingsStore, accountState, oauthAvailable = account.oauthAvailable, onSignIn = { account.startOAuth() }, onBack = { navigate(Screen.HOME) }, onChangeKey = { account.openKey(false) }, onRemoveKey = { account.remove() }, onAbout = { navigate(Screen.ABOUT) }, onCrash = {
+        Screen.SETTINGS -> SettingsScreen(settings, settingsStore, accountState, update = update, oauthAvailable = account.oauthAvailable, onSignIn = { account.startOAuth() }, onBack = { navigate(Screen.HOME) }, onChangeKey = { account.openKey(false) }, onRemoveKey = { account.remove() }, onAbout = { navigate(Screen.ABOUT) }, onCrash = {
             crashText = try { File(context.filesDir, "crash.log").readText() } catch (_: Exception) { "No crash recorded." }
             navigate(Screen.LAST_CRASH)
         })
-        Screen.ABOUT -> Box(Modifier.fillMaxSize().navigationEntrance()) { AboutScreen(onBack = { navigate(Screen.HOME) }) }
+        Screen.ABOUT -> Box(Modifier.fillMaxSize().navigationEntrance()) { AboutScreen(onBack = { navigate(Screen.HOME) }, update = update) }
         Screen.LAST_CRASH -> Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text("Last crash", style = MaterialTheme.typography.headlineMedium)
             TextButton(onClick = { navigate(Screen.HOME) }) { Text("Back") }
@@ -666,7 +705,7 @@ private fun ParagraphTextField(value: TextFieldValue, onValueChange: (TextFieldV
 }
 
 @Composable
-private fun SettingsScreen(settings: Settings, store: SettingsStore, account: AccountState, oauthAvailable: Boolean, onSignIn: () -> Unit, onBack: () -> Unit, onChangeKey: () -> Unit, onRemoveKey: () -> Unit, onAbout: () -> Unit, onCrash: () -> Unit, root: Boolean = false) {
+private fun SettingsScreen(settings: Settings, store: SettingsStore, account: AccountState, update: UpdatePresentation, oauthAvailable: Boolean, onSignIn: () -> Unit, onBack: () -> Unit, onChangeKey: () -> Unit, onRemoveKey: () -> Unit, onAbout: () -> Unit, onCrash: () -> Unit, root: Boolean = false) {
     val scope = rememberCoroutineScope()
     var dialog by rememberSaveable { mutableStateOf("") }
     var accountOpen by rememberSaveable { mutableStateOf(false) }
@@ -696,6 +735,7 @@ private fun SettingsScreen(settings: Settings, store: SettingsStore, account: Ac
                 SettingsSwitchRow("Vibration", "A soft tap when a citation is inserted or an item is saved", settings.vibration) { enabled -> scope.launch { store.setVibration(enabled) } }
             }
             SettingsExtraSection(settings, store)
+            UpdatesGroup(update.preferences, update.controller, update.status, update.release, update.debug)
             SettingsSectionTitle("About")
             SettingsCard {
                 SettingsListRow("About Blaykie") { onAbout() }

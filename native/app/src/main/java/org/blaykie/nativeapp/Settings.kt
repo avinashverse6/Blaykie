@@ -11,7 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.map
 import org.blaykie.nativeapp.update.UpdatePreferences
 import org.blaykie.nativeapp.update.ReleaseInfo
-import org.blaykie.nativeapp.update.automaticCheckDue
+import org.blaykie.nativeapp.update.shouldStartCheck
 import org.blaykie.nativeapp.update.isNewer
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
@@ -126,11 +126,14 @@ class SettingsStore(private val context: Context) {
     internal suspend fun claimUpdateCheck(now: Long, manual: Boolean): Boolean {
         var claimed = false
         context.settingsStore.edit {
-            if (manual || automaticCheckDue(it[updateAutoKey] ?: true, it[updateCheckedKey] ?: 0, now)) {
+            if (shouldStartCheck(manual, it[updateAutoKey] ?: true, it[updateCheckedKey] ?: 0, now)) {
                 it[updateCheckedKey] = now; claimed = true
             }
         }
         return claimed
+    }
+    internal suspend fun releaseUpdateClaim(now: Long) {
+        context.settingsStore.edit { if (it[updateCheckedKey] == now) it.remove(updateCheckedKey) }
     }
     internal suspend fun saveUpdateRelease(release: ReleaseInfo, now: Long) {
         context.settingsStore.edit {
