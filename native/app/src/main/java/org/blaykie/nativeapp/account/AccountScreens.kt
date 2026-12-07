@@ -3,7 +3,6 @@ package org.blaykie.nativeapp.account
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -45,13 +44,6 @@ internal fun nextKeyVisibility(visible: Boolean): Boolean = !visible
 internal fun AccountGate(activity: Activity, controller: AccountController, content: @Composable () -> Unit) {
     val state by controller.state.collectAsState()
     val holder = rememberSaveableStateHolder()
-    DisposableEffect(activity, state.route) {
-        if (state.route == AccountRoute.KEY || state.route == AccountRoute.FIRST_RUN) {
-            val wasSecure = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
-            activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            onDispose { if (!wasSecure) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-        } else onDispose { }
-    }
     val openBrowser = {
         try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.zotero.org/settings/keys/new"))) } catch (_: Exception) { }
     }
