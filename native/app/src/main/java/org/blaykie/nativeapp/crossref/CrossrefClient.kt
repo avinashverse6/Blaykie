@@ -41,7 +41,8 @@ fun canonicalDoi(input: String): String? {
  */
 class CrossrefClient private constructor(private val calls: Call.Factory, private val baseUrl: String) {
     constructor() : this(
-        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build(),
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(false).followSslRedirects(false).build(),
         "https://api.crossref.org/works/",
     )
     companion object {
