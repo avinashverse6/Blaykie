@@ -16,20 +16,34 @@ class LogoResourceTest {
 
     @Test fun suppliedVectorsAndAdaptiveIconsAreUsed() {
         val logo = xml("drawable/blaykie_logo.xml")
-        val foreground = xml("drawable/ic_launcher_foreground_b.xml")
-        val mono = xml("drawable/ic_launcher_monochrome_b.xml")
+        val original = xml("drawable/ic_launcher_foreground_b.xml")
+        val foreground = xml("drawable/ic_launcher_glyph.xml")
+        val mono = xml("drawable/ic_launcher_glyph_monochrome.xml")
         assertEquals("100", logo.documentElement.getAttributeNS(android, "viewportWidth"))
         for (doc in listOf(foreground, mono)) assertEquals("108", doc.documentElement.getAttributeNS(android, "viewportWidth"))
         assertEquals("#264ECE", logo.getElementsByTagName("path").item(0).attributes.getNamedItemNS(android, "fillColor").nodeValue)
         assertEquals("evenOdd", logo.getElementsByTagName("path").item(1).attributes.getNamedItemNS(android, "fillType").nodeValue)
-        assertEquals("evenOdd", mono.getElementsByTagName("path").item(0).attributes.getNamedItemNS(android, "fillType").nodeValue)
+        val originalB = original.getElementsByTagName("path").item(1).attributes.getNamedItemNS(android, "pathData").nodeValue
+        for (doc in listOf(foreground, mono)) {
+            assertEquals(1, doc.getElementsByTagName("path").length)
+            val path = doc.getElementsByTagName("path").item(0).attributes
+            assertEquals("#FFFFFF", path.getNamedItemNS(android, "fillColor").nodeValue)
+            assertEquals("evenOdd", path.getNamedItemNS(android, "fillType").nodeValue)
+            assertEquals(originalB, path.getNamedItemNS(android, "pathData").nodeValue)
+            val group = doc.getElementsByTagName("group").item(0).attributes
+            assertEquals("0.88", group.getNamedItemNS(android, "scaleX").nodeValue)
+            assertEquals("0.88", group.getNamedItemNS(android, "scaleY").nodeValue)
+            assertEquals("0.6", group.getNamedItemNS(android, "translateX").nodeValue)
+            assertEquals("-4", group.getNamedItemNS(android, "translateY").nodeValue)
+        }
+        assertEquals("#264ECE", xml("values/launcher_icon.xml").getElementsByTagName("color").item(0).textContent)
         for (name in listOf("ic_launcher", "ic_launcher_round")) {
             for (version in listOf("26", "33")) {
                 val icon = xml("mipmap-anydpi-v$version/$name.xml")
-                assertEquals("@android:color/white", icon.getElementsByTagName("background").item(0).attributes.getNamedItemNS(android, "drawable").nodeValue)
-                assertEquals("@drawable/ic_launcher_foreground_b", icon.getElementsByTagName("foreground").item(0).attributes.getNamedItemNS(android, "drawable").nodeValue)
+                assertEquals("@color/launcher_icon_blue", icon.getElementsByTagName("background").item(0).attributes.getNamedItemNS(android, "drawable").nodeValue)
+                assertEquals("@drawable/ic_launcher_glyph", icon.getElementsByTagName("foreground").item(0).attributes.getNamedItemNS(android, "drawable").nodeValue)
                 assertEquals(if (version == "33") 1 else 0, icon.getElementsByTagName("monochrome").length)
-                if (version == "33") assertEquals("@drawable/ic_launcher_monochrome_b", icon.getElementsByTagName("monochrome").item(0).attributes.getNamedItemNS(android, "drawable").nodeValue)
+                if (version == "33") assertEquals("@drawable/ic_launcher_glyph_monochrome", icon.getElementsByTagName("monochrome").item(0).attributes.getNamedItemNS(android, "drawable").nodeValue)
             }
         }
     }
