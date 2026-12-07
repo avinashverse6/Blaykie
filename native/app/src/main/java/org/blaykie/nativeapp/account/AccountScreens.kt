@@ -97,7 +97,7 @@ private fun SignInScreen(state: AccountState, onSignIn: () -> Unit, onAdvanced: 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
         .padding(horizontal = Space.large, vertical = Space.large), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BlaykieLogo(96.dp)
+            BlaykieLogo(64.dp)
             Spacer(Modifier.width(Space.medium))
             Text("Blaykie", style = MaterialTheme.typography.headlineSmall)
         }
