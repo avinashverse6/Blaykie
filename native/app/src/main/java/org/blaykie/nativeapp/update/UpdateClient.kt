@@ -3,6 +3,7 @@ package org.blaykie.nativeapp.update
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -50,7 +51,8 @@ internal fun parseRelease(body: String): ReleaseInfo? { return try {
     fun string(key: String) = (json[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
     if ((json["draft"] as? JsonPrimitive)?.booleanOrNull != false || (json["prerelease"] as? JsonPrimitive)?.booleanOrNull != false) return null
     val version = parseVersion(string("tag_name") ?: return null) ?: return null
-    ReleaseInfo(version.toString(), string("html_url") ?: return null, string("name") ?: return null, string("published_at") ?: return null)
+    val name = if (json["name"] == JsonNull) "" else string("name") ?: return null
+    ReleaseInfo(version.toString(), string("html_url") ?: return null, name, string("published_at") ?: return null)
 } catch (_: Exception) { null } }
 internal fun shouldStartCheck(manual: Boolean, enabled: Boolean, last: Long, now: Long): Boolean =
     manual || automaticCheckDue(enabled, last, now)

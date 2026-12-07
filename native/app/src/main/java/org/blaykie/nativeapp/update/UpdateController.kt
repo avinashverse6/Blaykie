@@ -53,7 +53,7 @@ internal class UpdateController(private val store: SettingsStore) : ViewModel() 
     fun cancelAutomatic() { autoJob?.cancel(); autoJob = null }
     fun cancelAll() { cancelAutomatic(); manualJob?.cancel(); manualJob = null }
     fun checkNow(override: ReleaseInfo?) {
-        if (override != null) { mutableStatus.value = checkNowMessage(override, BuildConfig.VERSION_NAME); return }
+        if (override != null) return
         cancelAutomatic()
         if (manualJob?.isActive == true) return
         manualJob = scope.launch { check(manual = true) }

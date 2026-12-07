@@ -248,7 +248,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     val update = UpdatePresentation(updatePreferences, updateController,
         if (debugRelease != null) "Update available: ${debugRelease!!.version}" else updateStatus,
         available, available != null && if (debugRelease != null) !debugLater else updatePreferences.laterAt == 0L,
-        debugRelease != null)
+        debugRelease != null, debugRelease)
     val updateLifecycle = (context as ComponentActivity).lifecycle
     var updateResumed by remember(updateLifecycle) { mutableStateOf(updateLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(updateLifecycle) {
@@ -857,7 +857,7 @@ private fun SettingsScreen(settings: Settings, store: SettingsStore, account: Ac
             if (settings.customCitationStyles && citationMessage.isNotEmpty()) Text(citationMessage,
                 Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            UpdatesGroup(update.preferences, update.controller, update.status, update.release, update.debug)
+            UpdatesGroup(update.preferences, update.controller, update.status, update.release, update.debugOverride)
             SettingsSectionTitle("About")
             SettingsCard {
                 SettingsListRow("About Blaykie") { onAbout() }

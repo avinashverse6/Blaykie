@@ -29,6 +29,7 @@ internal data class UpdatePresentation(
     val release: ReleaseInfo?,
     val showCard: Boolean,
     val debug: Boolean,
+    val debugOverride: ReleaseInfo?,
 )
 
 internal fun openRelease(context: Context, url: String?) {
@@ -53,7 +54,7 @@ internal fun UpdateNotice(version: String, url: String?, onLater: () -> Unit, on
 }
 
 @Composable
-internal fun UpdatesGroup(prefs: UpdatePreferences, controller: UpdateController, status: String?, release: ReleaseInfo?, debug: Boolean) {
+internal fun UpdatesGroup(prefs: UpdatePreferences, controller: UpdateController, status: String?, release: ReleaseInfo?, debugOverride: ReleaseInfo?) {
     val context = LocalContext.current
     SettingsSectionTitle("Updates")
     SettingsCard {
@@ -61,7 +62,7 @@ internal fun UpdatesGroup(prefs: UpdatePreferences, controller: UpdateController
             controller.setAutomatic(it)
         }
         SettingsDivider()
-        SettingsListRow("Check for updates", status ?: if (release != null) "Update available: ${release.version}" else "") { controller.checkNow(if (debug) release else null) }
+        SettingsListRow("Check for updates", status ?: if (release != null) "Update available: ${release.version}" else "") { controller.checkNow(debugOverride) }
         if (release != null) {
             SettingsDivider()
             SettingsListRow("Update available: ${release.version}") { openRelease(context, release.url) }

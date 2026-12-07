@@ -234,19 +234,13 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     val update = UpdatePresentation(updatePreferences, updateController,
         if (debugRelease != null) "Update available: ${debugRelease!!.version}" else updateStatus,
         available, available != null && if (debugRelease != null) !debugLater else updatePreferences.laterAt == 0L,
-        debugRelease != null)
+        debugRelease != null, debugRelease)
     val updateLifecycle = (context as ComponentActivity).lifecycle
     var updateResumed by remember(updateLifecycle) { mutableStateOf(updateLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(updateLifecycle) {
         val observer = LifecycleEventObserver { _, _ -> updateResumed = updateLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
         updateLifecycle.addObserver(observer)
         onDispose { updateLifecycle.removeObserver(observer) }
-    }
-    val updateSafe = updateResumed && screen == Screen.HOME && selectedTab != RootTab.LIBRARY
-    DisposableEffect(updateSafe) { onDispose { if (updateSafe) updateController.cancelAll() } }
-    LaunchedEffect(updateSafe, updatePreferences.automatic, debugRelease) {
-        if (updateSafe && updatePreferences.automatic && debugRelease == null) updateController.checkAutomatic()
-        else updateController.cancelAutomatic()
     }
     val documents = remember(context) { DocumentRepository(context) }
     var documentRows by remember { mutableStateOf<List<StoredDocument>>(emptyList()) }
@@ -263,6 +257,12 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     var selectionStart by rememberSaveable { mutableIntStateOf(0) }
     var selectionEnd by rememberSaveable { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
+    val updateSafe = updateResumed && !loading && screen == Screen.HOME && selectedTab != RootTab.LIBRARY
+    DisposableEffect(updateSafe) { onDispose { if (updateSafe) updateController.cancelAll() } }
+    LaunchedEffect(updateSafe, updatePreferences.automatic, debugRelease) {
+        if (updateSafe && updatePreferences.automatic && debugRelease == null) updateController.checkAutomatic()
+        else updateController.cancelAutomatic()
+    }
     var message by remember { mutableStateOf("") }
     var crashText by remember { mutableStateOf("") }
 
@@ -735,7 +735,7 @@ private fun SettingsScreen(settings: Settings, store: SettingsStore, account: Ac
                 SettingsSwitchRow("Vibration", "A soft tap when a citation is inserted or an item is saved", settings.vibration) { enabled -> scope.launch { store.setVibration(enabled) } }
             }
             SettingsExtraSection(settings, store)
-            UpdatesGroup(update.preferences, update.controller, update.status, update.release, update.debug)
+            UpdatesGroup(update.preferences, update.controller, update.status, update.release, update.debugOverride)
             SettingsSectionTitle("About")
             SettingsCard {
                 SettingsListRow("About Blaykie") { onAbout() }

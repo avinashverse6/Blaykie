@@ -56,6 +56,22 @@ class UpdateClientTest {
             assertEquals(listOf(200, 404, 403, 429, 500), logged)
         }
     }
+    @Test fun checkNowIgnoresThrottleAndReportsResults() {
+        assertTrue(shouldStartCheck(true, false, 100, 101))
+        assertFalse(shouldStartCheck(false, false, 0, 100))
+        assertFalse(shouldStartCheck(false, true, 100, 101))
+        assertEquals("Couldn't check right now", checkNowMessage(null, "1.3.0"))
+        assertEquals("You're up to date", checkNowMessage(parseRelease(release("v1.3.0")), "1.3.0"))
+        assertEquals("Update available: 1.4.0", checkNowMessage(parseRelease(release()), "1.3.0"))
+    }
+    @Test fun disabledAutomaticCheckSendsNoRequest() {
+        MockWebServer().use { server ->
+            server.start()
+            val client = UpdateClient(server.url("/").toString())
+            if (shouldStartCheck(false, false, 0, 100)) client.fetch()
+            assertEquals(0, server.requestCount)
+        }
+    }
     @Test fun timeoutShowsNothing() {
         MockWebServer().use { server ->
             server.start()
