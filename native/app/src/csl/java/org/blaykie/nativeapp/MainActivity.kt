@@ -520,8 +520,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 }
                 activate(opened, restoring = false)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) {
-                message = "This file could not be opened as a Word document."
+            catch (e: Exception) {
+                message = if (e is org.blaykie.nativeapp.docx.UnsafeDocxException) e.message.orEmpty() else "This file could not be opened as a Word document."
                 documentRows = withContext(Dispatchers.IO) { documents.list() }
             } finally { loading = false }
         }
