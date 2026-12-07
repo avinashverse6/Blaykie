@@ -2,9 +2,12 @@ package org.blaykie.nativeapp.docx
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.File
+import java.io.RandomAccessFile
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipFile
+import java.util.zip.ZipException
 
 internal class UnsafeDocxException : IOException("This file is too large or unusual to open safely")
 
@@ -25,6 +28,43 @@ internal object DocxSafety {
         val ratio: Long = MAX_COMPRESSION_RATIO,
         val ratioMinBytes: Long = RATIO_MIN_BYTES,
     )
+
+    // Inspect the central directory without letting ZipFile allocate for an unbounded entry count.
+    fun checkArchive(file: File) {
+        if (file.length() > MAX_INPUT_BYTES) throw UnsafeDocxException()
+        RandomAccessFile(file, "r").use { input ->
+            val length = input.length()
+            val tail = ByteArray(minOf(length, 65_557L).toInt())
+            input.seek(length - tail.size); input.readFully(tail)
+            fun u16(bytes: ByteArray, offset: Int): Int =
+                (bytes[offset].toInt() and 255) or ((bytes[offset + 1].toInt() and 255) shl 8)
+            fun u32(bytes: ByteArray, offset: Int): Long =
+                u16(bytes, offset).toLong() or (u16(bytes, offset + 2).toLong() shl 16)
+            val end = (tail.size - 22 downTo 0).firstOrNull { i ->
+                u32(tail, i) == 0x06054b50L && i + 22 + u16(tail, i + 20) == tail.size
+            } ?: throw ZipException("Invalid ZIP directory")
+            val declared = u16(tail, end + 10)
+            if (declared > MAX_ENTRIES || u16(tail, end + 8) > MAX_ENTRIES) throw UnsafeDocxException()
+            if (u16(tail, end + 4) != 0 || u16(tail, end + 6) != 0 || u16(tail, end + 8) != declared) throw ZipException("Invalid ZIP directory")
+            val directorySize = u32(tail, end + 12)
+            val directoryOffset = u32(tail, end + 16)
+            val directoryEnd = directoryOffset + directorySize
+            if (directoryEnd > length - tail.size + end) throw ZipException("Invalid ZIP directory")
+            input.seek(directoryOffset)
+            val header = ByteArray(46)
+            var count = 0
+            while (input.filePointer < directoryEnd) {
+                if (++count > MAX_ENTRIES) throw UnsafeDocxException()
+                if (directoryEnd - input.filePointer < header.size) throw ZipException("Invalid ZIP directory")
+                input.readFully(header)
+                if (u32(header, 0) != 0x02014b50L) throw ZipException("Invalid ZIP directory")
+                val next = input.filePointer + u16(header, 28) + u16(header, 30) + u16(header, 32)
+                if (next > directoryEnd) throw ZipException("Invalid ZIP directory")
+                input.seek(next)
+            }
+            if (count != declared) throw ZipException("Invalid ZIP directory")
+        }
+    }
 
     fun copyInput(input: InputStream, output: OutputStream, limit: Long = MAX_INPUT_BYTES) {
         val buffer = ByteArray(8192)

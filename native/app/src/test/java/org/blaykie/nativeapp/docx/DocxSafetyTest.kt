@@ -64,6 +64,21 @@ class DocxSafetyTest {
         rejects { DocxProject(source) }
     }
 
+    @Test fun excessiveCentralDirectoryIsRejectedEvenWithForgedCount() {
+        val source = temp.newFile()
+        ZipOutputStream(source.outputStream().buffered()).use { zip ->
+            repeat(DocxSafety.MAX_ENTRIES + 1) { index ->
+                zip.putNextEntry(ZipEntry("part$index")); zip.closeEntry()
+            }
+        }
+        rejects { DocxSafety.checkArchive(source) }
+        java.io.RandomAccessFile(source, "rw").use { file ->
+            val end = file.length() - 22
+            file.seek(end + 8); file.write(1); file.write(0); file.write(1); file.write(0)
+        }
+        rejects { DocxSafety.checkArchive(source) }
+    }
+
     @Test fun inputCopyStopsAtTheLimit() {
         val output = ByteArrayOutputStream()
         rejects { DocxSafety.copyInput(ByteArrayInputStream(ByteArray(33)), output, 32) }

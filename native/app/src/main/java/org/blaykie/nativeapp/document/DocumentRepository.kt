@@ -68,6 +68,7 @@ internal class DocumentRepository(filesDir: File, private val now: () -> Long = 
         try {
             val docx = File(staging, DOCX)
             atomicWrite(docx) { DocxSafety.copyInput(source, it) }
+            DocxSafety.checkArchive(docx)
             ZipFile(docx).use {
                 val part = it.getEntry("word/document.xml")
                 if (part == null || part.isDirectory) throw IOException("Not a DOCX document")
