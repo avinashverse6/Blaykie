@@ -92,7 +92,7 @@ internal fun AboutScreen(onBack: () -> Unit, update: UpdatePresentation) {
             SettingsCard {
                 SelectionContainer { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(AboutInfo.privacy, style = MaterialTheme.typography.bodyMedium)
-                    Text("Zotero requests use api.zotero.org; update checks use api.github.com. Links open in your browser.", style = MaterialTheme.typography.bodyMedium)
+                    Text("Your key is sent only to Zotero over HTTPS. Library data comes from api.zotero.org; sign-in uses www.zotero.org. Sign-in asks for read-only access. Allow editing requests write access to add items; a key you add yourself can have broader access.\n\nWhen you add a reference by DOI, only the DOI is sent as reference data to api.crossref.org. Update checks use api.github.com; automatic checks can be turned off in Settings.\n\nDocuments are processed on your phone. Sharing or saving through another app or cloud provider may send them elsewhere. Links open in your browser.", style = MaterialTheme.typography.bodyMedium)
                 } }
             }
             AboutExtraCredits()

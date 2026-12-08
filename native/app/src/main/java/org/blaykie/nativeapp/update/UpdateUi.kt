@@ -58,7 +58,7 @@ internal fun UpdatesGroup(prefs: UpdatePreferences, controller: UpdateController
     val context = LocalContext.current
     SettingsSectionTitle("Updates")
     SettingsCard {
-        SettingsSwitchRow("Check for updates automatically", "Blaykie asks GitHub for the latest release. Nothing about you or your documents is sent.", prefs.automatic) {
+        SettingsSwitchRow("Check for updates automatically", "Blaykie asks GitHub for the latest release. Your Zotero key and documents are not sent.", prefs.automatic) {
             controller.setAutomatic(it)
         }
         SettingsDivider()

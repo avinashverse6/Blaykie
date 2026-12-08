@@ -130,7 +130,7 @@ private fun EnterDoiContent(state: LibraryState, controller: LibraryController, 
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("ⓘ", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.width(12.dp))
-                    Text("Blaykie will look up this DOI at Crossref (api.crossref.org). Only the DOI is sent.",
+                    Text("Blaykie will look up this DOI at Crossref (api.crossref.org). Only the DOI is sent as reference data.",
                         style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
                 }
             }
