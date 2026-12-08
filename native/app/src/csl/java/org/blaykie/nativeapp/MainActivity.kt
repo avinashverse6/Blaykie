@@ -732,7 +732,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                             } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }
                             catch (_: IllegalArgumentException) { citationSearch.message("Citation could not be inserted.") }
                         }
-                        if (!citationUsesCsl(s, cslAvailable) || snapshot.savedOptions().needsApa) insert(null, false)
+                        if (!citationUsesCsl(s, cslAvailable)) insert(null, false)
+                        else if (snapshot.savedOptions().needsApa) citationSearch.message("Remove APA-only options before using this citation style.")
                         else if (!inserting && citationOptionRestriction(context, s, snapshot, cslAvailable) == null) {
                             inserting = true
                             scope.launch {

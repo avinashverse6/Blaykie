@@ -18,6 +18,8 @@ internal fun AboutExtraCredits() {
     val uri = LocalUriHandler.current
     SettingsSectionTitle("Citation styles")
     SettingsCard {
+        SelectionContainer { SettingsInfoRow("Citation styles from the Citation Style Language project, CC BY-SA 3.0, github.com/citation-style-language/styles; files unmodified; original authors and contributors are listed in each style file.") }
+        SettingsDivider()
         SelectionContainer { SettingsInfoRow("English locale data by the Citation Style Language project and its contributors; CC BY-SA 3.0.") }
         SettingsListRow("https://citationstyles.org/") { runCatching { uri.openUri("https://citationstyles.org/") } }
         SettingsListRow("English locale: CC BY-SA 3.0") { runCatching { uri.openUri("https://creativecommons.org/licenses/by-sa/3.0/") } }

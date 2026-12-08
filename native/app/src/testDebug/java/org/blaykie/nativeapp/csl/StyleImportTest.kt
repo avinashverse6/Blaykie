@@ -52,7 +52,7 @@ class StyleImportTest {
         try { importer.remove("../bad.csl"); fail("unsafe name accepted") } catch (_: IllegalArgumentException) { }
     }
     @Test fun importedApaAndBundledApaAreDistinctChoices() {
-        val bundled = StyleRegistry.load({ requireNotNull(javaClass.classLoader?.getResourceAsStream(it)) }).single()
+        val bundled = StyleRegistry.load({ requireNotNull(javaClass.classLoader?.getResourceAsStream(it)) }).single { it.asset == "csl/apa.csl" }
         val imported = store().import(requireNotNull(javaClass.classLoader?.getResourceAsStream("csl/apa.csl")))
         val choices = styleChoices(listOf(bundled, imported))
         assertEquals(3, choices.size)

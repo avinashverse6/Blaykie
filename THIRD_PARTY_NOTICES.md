@@ -27,6 +27,8 @@ The CSL-enabled native release ships the following separate, unmodified upstream
 | `citeproc.js` | citeproc-js, Frank Bennett: https://github.com/Juris-M/citeproc-js | `cc9153c45293af878de08cafddbefe6ea150c380` | 970020 | `db98d3341d39eb7a9f166231b6c51118ed499f79821daa3e41f1ea8d7f8d0cbb` | AGPL-3.0-or-later option |
 | `locales-en-US.xml` | CSL locales: https://github.com/citation-style-language/locales | `8bef426f89f38c0789223c50e53ec2197bc50bb3` | 32649 | `ac864c7c21166b4390d82c31792cdc509400727fa0060b43d8aa17e07f9cb079` | CC BY-SA 3.0 |
 
+Citation styles from the Citation Style Language project, CC BY-SA 3.0, https://github.com/citation-style-language/styles; files unmodified; original authors and contributors are listed in each style file.
+
 The citeproc-js header is retained untouched. The English locale is a separate unmodified data file; its authors and contributors are listed in the byte-identical file, with their metadata retained. Credit the Citation Style Language project and contributors: https://citationstyles.org/. CC BY-SA 3.0: https://creativecommons.org/licenses/by-sa/3.0/.
 
 Blaykie's own code remains AGPL-3.0-or-later. Styles imported by users stay on their device and are not redistributed by Blaykie. This notice does not replace review of license-text and other distribution obligations.

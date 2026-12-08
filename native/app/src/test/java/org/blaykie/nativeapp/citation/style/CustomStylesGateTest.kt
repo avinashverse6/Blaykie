@@ -30,7 +30,19 @@ class CustomStylesGateTest {
             assertEquals(bundled || imports, gate.openForStyle("style") { FakeHost(++constructions) } != null)
             assertEquals(if (bundled || imports) 1 else 0, constructions)
         }
-        assertEquals(org.blaykie.nativeapp.BuildConfig.DEBUG, StyleRegistry.hasBundledStyles)
+        assertTrue(StyleRegistry.hasBundledStyles)
+    }
+
+    @Test fun releaseBundledInventoryEnablesGateWithoutImports() {
+        val styles = StyleRegistry.load({ requireNotNull(javaClass.classLoader?.getResourceAsStream(it)) })
+        val expected = setOf("american-sociological-association.csl", "chicago-author-date.csl", "harvard-cite-them-right.csl")
+        assertEquals(expected, styles.map { it.asset.substringAfterLast('/') }.filter { it != "apa.csl" }.toSet())
+        assertEquals(if (org.blaykie.nativeapp.BuildConfig.DEBUG) 4 else 3, styles.size)
+        val gate = CustomStylesGate<FakeHost> { }
+        gate.setEnabled(false, StyleRegistry.hasBundledStyles)
+        assertTrue(gate.enabled)
+        assertNotNull(gate.openForStyle("http://www.zotero.org/styles/chicago-author-date") { FakeHost(1) })
+        assertNull(gate.openForStyle(null) { FakeHost(2) })
     }
 
     @Test fun selectionsRespectBundledAndImportInventoryMatrix() {

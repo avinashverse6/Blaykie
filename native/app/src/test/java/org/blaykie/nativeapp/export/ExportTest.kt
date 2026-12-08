@@ -59,6 +59,33 @@ class ExportTest {
         project.export(cache, "match")
         assertZipEqual(resource("golden-match.docx"), cache)
     }
+    @Test fun cslExportRejectsExistingApaOnlyOptionsWithoutChangingApaExport() = kotlinx.coroutines.runBlocking {
+        val options = listOf(
+            org.blaykie.nativeapp.docx.CitationOptions(suffix = "note"),
+            org.blaykie.nativeapp.docx.CitationOptions(omitAuthor = true),
+            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Chapter),
+            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Section),
+            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Paragraph),
+        )
+        val source = file("source.docx"); val before = source.readBytes()
+        for ((index, option) in options.withIndex()) {
+            val project = DocxProject(source)
+            val position = project.blockText(1).length
+            project.insertCitation(1, position, position, listOf(item().citationItem()), page = "14", options = option)
+            val out = File(temp.root, "apa-only-$index.docx")
+            try {
+                prepareCslExport(project, out, "match", false, ExportCslStyle("Style", org.blaykie.nativeapp.citation.processor.BuiltInApaProcessor))
+                fail("APA-only options accepted for CSL")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("APA-only"))
+            }
+            assertFalse(out.exists())
+            project.export(out, "match")
+            assertTrue(out.isFile)
+            assertArrayEquals(before, source.readBytes())
+        }
+    }
+
     @Test fun pythonGoldenAllThreeSpacingOptionsWithUnicodeAndCitation() {
         val source = file("source.docx"); val before = source.readBytes(); val project = DocxProject(source)
         val pos = project.blockText(1).length; project.insertCitation(1, pos, pos, listOf(item().citationItem()))

@@ -12,9 +12,10 @@ internal data class StyleMetadata(
     val parentId: String? = null, val defaultLocale: String? = null,
 )
 
-/** Debug builds include the test style; release builds use imported styles only. */
+/** Release styles are shared with debug; debug also includes the test APA style. */
 internal object StyleRegistry {
-    private val assets = if (org.blaykie.nativeapp.BuildConfig.DEBUG) listOf("csl/apa.csl") else emptyList()
+    private val assets = listOf("csl/american-sociological-association.csl", "csl/chicago-author-date.csl", "csl/harvard-cite-them-right.csl") +
+        if (org.blaykie.nativeapp.BuildConfig.DEBUG) listOf("csl/apa.csl") else emptyList()
     val hasBundledStyles: Boolean get() = assets.isNotEmpty()
     private const val CSL_NAMESPACE = "http://purl.org/net/xbiblio/csl"
 

@@ -6,7 +6,16 @@ import org.junit.Test
 class StyleRegistryTest {
     @Test fun readsMetadataFromBundledStyle() {
         val styles = StyleRegistry.load({ requireNotNull(javaClass.classLoader?.getResourceAsStream(it)) })
-        assertEquals(listOf(StyleMetadata("csl/apa.csl", "APA Style 7th edition", "http://www.zotero.org/styles/apa", "in-text", "author-date", false, StyleSource.BUNDLED)), styles)
+        assertEquals(listOf(
+            "csl/american-sociological-association.csl" to "ASA Style Guide 6th/7th edition",
+            "csl/chicago-author-date.csl" to "Chicago Manual of Style 18th edition (author-date)",
+            "csl/harvard-cite-them-right.csl" to "Cite Them Right 12th edition (author-date/Harvard)",
+            "csl/apa.csl" to "APA Style 7th edition",
+        ), styles.map { it.asset to it.title })
+        assertTrue(styles.all { it.source == StyleSource.BUNDLED && !it.dependent && it.styleClass == "in-text" && it.citationFormat == "author-date" })
+        val choices = styleChoices(styles)
+        assertNull(choices.first().id) // APA 7 remains the default.
+        assertTrue(choices.all { it.disabledReason == null })
     }
 
     @Test fun emptyBundledInventoryStillLoadsPrivateStyles() {
@@ -33,10 +42,10 @@ class StyleRegistryTest {
             java.io.File(directory, "dependent.csl").writeText("""<style xmlns="http://purl.org/net/xbiblio/csl"><info><title>Dependent edition</title><id>dependent-id</id><category citation-format="note"/><link rel="independent-parent" href="https://example.test/parent"/></info></style>""")
             java.io.File(directory, "ignored.txt").writeText("not a style")
             val styles = StyleRegistry.load({ requireNotNull(javaClass.classLoader?.getResourceAsStream(it)) }, directory)
-            assertEquals(3, styles.size)
-            assertEquals(StyleSource.BUNDLED, styles[0].source)
-            assertEquals(StyleMetadata("dependent.csl", "Dependent edition", "dependent-id", null, "note", true, StyleSource.PRIVATE, "https://example.test/parent"), styles[1])
-            assertEquals(StyleMetadata("numeric.csl", "Numbers", "numeric-id", "in-text", "numeric", false, StyleSource.PRIVATE), styles[2])
+            assertEquals(6, styles.size)
+            assertTrue(styles.take(4).all { it.source == StyleSource.BUNDLED })
+            assertEquals(StyleMetadata("dependent.csl", "Dependent edition", "dependent-id", null, "note", true, StyleSource.PRIVATE, "https://example.test/parent"), styles[4])
+            assertEquals(StyleMetadata("numeric.csl", "Numbers", "numeric-id", "in-text", "numeric", false, StyleSource.PRIVATE), styles[5])
         } finally { directory.deleteRecursively() }
     }
 

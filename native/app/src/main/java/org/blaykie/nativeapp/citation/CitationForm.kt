@@ -243,7 +243,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     item {
                         Column(Modifier.expandMotion(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             CitationOptionsToggle(state, details) { details = !details }
-                            if (details) CitationOptionFields(state, controller)
+                            if (details) CitationOptionFields(state, controller, cslSelected = cslNote != null)
                         }
                     }
                     if (selected.isEmpty() && restriction != null) item { Text(restriction, style = typography.bodySmall) }
@@ -293,7 +293,7 @@ private fun CitationPreview(state: SearchState, cslNote: String?, cslPreview: St
             val preview = state.preview()
             if (preview.isNotEmpty()) Text(if (cslNote != null && !fallback) cslPreview ?: cslNote else preview,
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            if (fallback) Text("Options apply to the built-in APA style only", style = MaterialTheme.typography.bodySmall)
+            if (fallback) Text("Remove APA-only options before using this citation style.", style = MaterialTheme.typography.bodySmall)
             if (restriction != null) Text(restriction, style = MaterialTheme.typography.bodySmall)
         }
     }
