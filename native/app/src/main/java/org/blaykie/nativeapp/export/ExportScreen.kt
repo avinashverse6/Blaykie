@@ -2,11 +2,14 @@ package org.blaykie.nativeapp.export
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import org.blaykie.nativeapp.docx.DocxProject
 
@@ -26,9 +29,13 @@ internal fun ExportScreen(project: DocxProject, state: ExportState, controller: 
         if (project.hasZoteroFields()) Text("Zotero plugin citations are left untouched.")
         if (state.omitted > 0) Text("References not found: ${state.omitted}")
         Text("References line spacing", style = MaterialTheme.typography.titleSmall)
-        Column {
+        Column(Modifier.selectableGroup()) {
             listOf("match" to "Like my document", "1.5" to "1.5 lines", "double" to "Double").forEach { (value, label) ->
-                Row { RadioButton(selected = state.line == value, enabled = idle, onClick = { controller.setLine(value) }); Text(label, modifier = Modifier.padding(top = 12.dp)) }
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = state.line == value,
+                    enabled = idle, role = Role.RadioButton, onClick = { controller.setLine(value) })) {
+                    RadioButton(selected = state.line == value, enabled = idle, onClick = null, modifier = Modifier.size(48.dp))
+                    Text(label, modifier = Modifier.padding(top = 12.dp))
+                }
             }
         }
         if (state.phase != ExportPhase.FALLBACK && !idle) CircularProgressIndicator()

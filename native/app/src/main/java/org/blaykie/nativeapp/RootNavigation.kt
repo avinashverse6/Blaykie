@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -99,6 +101,7 @@ internal fun RootNavigationBar(selected: RootTab, updateAvailable: Boolean = fal
             RootTab.entries.forEach { tab ->
                 val active = tab == selected
                 NavigationBarItem(selected = active, onClick = { onSelect(tab) },
+                    modifier = if (tab == RootTab.SETTINGS && updateAvailable) Modifier.semantics { stateDescription = "update available" } else Modifier,
                     icon = { Box {
                         Icon(when (tab) { RootTab.DOCUMENTS -> documentIcon; RootTab.LIBRARY -> libraryIcon; RootTab.SETTINGS -> settingsIcon }, null, Modifier.size(24.dp))
                         if (tab == RootTab.SETTINGS && updateAvailable) Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(colors.primary, CircleShape))
