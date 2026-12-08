@@ -558,12 +558,24 @@ internal class LibraryController(private val accounts: AccountStore,
         if (mutable.value.add.saving) return
         val token = writeToken ?: newWriteToken().also { writeToken = it }
         val collectionKey = if (inCollection) mutable.value.add.collectionKey else null
+        val originalType = mutable.value.add.draft?.itemType
         mutable.value = mutable.value.copy(add = mutable.value.add.copy(saving = true, error = null))
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) { saveOnce(draft, collectionKey, token) }
+            val outgoing = if (originalType != null && originalType != draft.itemType) {
+                val schema = try { withContext(Dispatchers.IO) { schemaClient.typeSchema(draft.itemType) } }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { SchemaResult.Failed("schema") }
+                if (schema !is SchemaResult.Success) {
+                    mutable.value = mutable.value.copy(add = mutable.value.add.copy(saving = false, error = "Could not save. Check your connection."))
+                    return@launch
+                }
+                val allowed = schema.value.fields.map { it.name }.toSet()
+                draft.copy(fields = LinkedHashMap(draft.fields.filterKeys { it in allowed }))
+            } else draft
+            val outcome = withContext(Dispatchers.IO) { saveOnce(outgoing, collectionKey, token) }
             when (outcome) {
                 is SaveOutcome.Saved -> {
-                    val item = savedItemFor(draft, inCollection, mutable.value.add.collectionKey, outcome.key)
+                    val item = savedItemFor(outgoing, inCollection, mutable.value.add.collectionKey, outcome.key)
                     cache.clear()
                     mutable.value = mutable.value.copy(add = mutable.value.add.copy(
                         saving = false, savedKey = outcome.key, savedItem = item, duplicateTitle = null))
