@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import org.blaykie.nativeapp.Settings
 import org.blaykie.nativeapp.SettingsStore
+import org.blaykie.nativeapp.citationStylesAvailable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.*
@@ -85,10 +86,21 @@ private class StyleController(context: Context) : ViewModel() {
     private var previewJob: Job? = null
     private var operationJob: Job? = null
     private var generation = 0
+    private var importsEnabled = false
 
-    fun setEnabled(enabled: Boolean) {
-        if (gate.enabled == enabled) return
-        if (!enabled) leave()
+    fun setEnabled(enabled: Boolean, imports: Boolean = enabled) {
+        if (gate.enabled == enabled && importsEnabled == imports) return
+        val selectedChoice = state.value.choices.singleOrNull { it.id == selected }
+        val keepBundledHost = enabled && importsEnabled && !imports && state.value.ready &&
+            selectedChoice?.source == StyleSource.BUNDLED && !selectedChoice.dependent &&
+            selectedLanguage.equals("en-US", true)
+        if (keepBundledHost) {
+            previewJob?.cancel(); previewJob = null
+            operationJob?.cancel(); operationJob = null
+            state.value = state.value.copy(choices = state.value.choices.filter { it.source != StyleSource.PRIVATE },
+                locales = emptyList(), importing = false, previewing = false, preview = null)
+        } else if (!enabled || importsEnabled != imports) leave()
+        importsEnabled = imports
         gate.setEnabled(enabled)
     }
 
@@ -113,10 +125,10 @@ private class StyleController(context: Context) : ViewModel() {
         job = scope.launch {
             try {
                 val choices = withContext(Dispatchers.IO) {
-                    styleChoices(StyleRegistry.load({ app.assets.open(it) }, File(app.filesDir, "styles")))
+                    styleChoices(StyleRegistry.load({ app.assets.open(it) }, if (importsEnabled) File(app.filesDir, "styles") else null))
                 }
                 if (token != generation) return@launch
-                val locales = withContext(Dispatchers.IO) { LocaleImportStore(File(app.filesDir, "locales")).list() }
+                val locales = withContext(Dispatchers.IO) { if (importsEnabled) LocaleImportStore(File(app.filesDir, "locales")).list() else emptyList() }
                 if (token != generation) return@launch
                 state.value = state.value.copy(choices = choices, locales = locales)
                 val option = choices.singleOrNull { it.id == styleId && it.disabledReason == null }
@@ -132,10 +144,10 @@ private class StyleController(context: Context) : ViewModel() {
                 if (styleId == null) return@launch
                 if (option == null) throw IllegalArgumentException("This citation style is unavailable or unsupported.")
                 val activeHost = host ?: gate.openForStyle(styleId) { CslWebViewHost(app) }?.also { host = it }
-                var result = requireNotNull(activeHost).warmUp(requireNotNull(option.id), language)
+                var result = requireNotNull(activeHost).warmUp(requireNotNull(option.id), language, importsEnabled)
                 if (token != generation) return@launch
                 if (result.isFailure && !language.equals("en-US", true)) {
-                    result = requireNotNull(host).warmUp(requireNotNull(option.id), "en-US")
+                    result = requireNotNull(host).warmUp(requireNotNull(option.id), "en-US", importsEnabled)
                     if (token != generation) return@launch
                     if (result.isSuccess) {
                         if (!explicit) blockedLanguages.add(language.lowercase())
@@ -182,8 +194,8 @@ private class StyleController(context: Context) : ViewModel() {
         operationJob = scope.launch {
             try {
                 val (choices, locales) = withContext(Dispatchers.IO) {
-                    styleChoices(StyleRegistry.load({ app.assets.open(it) }, File(app.filesDir, "styles"))) to
-                        LocaleImportStore(File(app.filesDir, "locales")).list()
+                    styleChoices(StyleRegistry.load({ app.assets.open(it) }, if (importsEnabled) File(app.filesDir, "styles") else null)) to
+                        if (importsEnabled) LocaleImportStore(File(app.filesDir, "locales")).list() else emptyList()
                 }
                 if (gate.enabled) state.value = state.value.copy(choices = choices, locales = locales)
             } catch (e: CancellationException) { throw e }
@@ -191,7 +203,7 @@ private class StyleController(context: Context) : ViewModel() {
         }
     }
     fun importStyle(uri: Uri) {
-        if (!gate.enabled || state.value.importing) return
+        if (!gate.enabled || !importsEnabled || state.value.importing) return
         state.value = state.value.copy(importing = true, message = "Importing style…")
         previewJob = scope.launch {
             try {
@@ -229,7 +241,7 @@ private class StyleController(context: Context) : ViewModel() {
         }
     }
     fun importLocale(uri: Uri) {
-        if (!gate.enabled || state.value.importing) return
+        if (!gate.enabled || !importsEnabled || state.value.importing) return
         state.value = state.value.copy(importing = true, message = "Importing language…")
         operationJob = scope.launch {
             try {
@@ -248,7 +260,7 @@ private class StyleController(context: Context) : ViewModel() {
         }
     }
     fun removeLocale(locale: LocaleMetadata) {
-        if (!gate.enabled || state.value.importing) return
+        if (!gate.enabled || !importsEnabled || state.value.importing) return
         state.value = state.value.copy(importing = true)
         operationJob = scope.launch {
             try {
@@ -274,7 +286,7 @@ private class StyleController(context: Context) : ViewModel() {
     }
     fun removeStyle(choice: StyleChoice) {
         val asset = choice.asset ?: return
-        if (!gate.enabled || choice.source != StyleSource.PRIVATE || state.value.importing) return
+        if (!gate.enabled || !importsEnabled || choice.source != StyleSource.PRIVATE || state.value.importing) return
         state.value = state.value.copy(importing = true)
         operationJob = scope.launch {
             try {
@@ -361,13 +373,13 @@ internal suspend fun renderCitationPreview(context: Context, session: Session, s
 }
 
 @Composable
-internal fun CitationStyleSession(context: Context, session: Session?, enabled: Boolean, active: Boolean, loaded: Boolean, onStyleChange: (String?) -> Boolean, onAutoLanguageChange: (String) -> Boolean) {
+internal fun CitationStyleSession(context: Context, session: Session?, enabled: Boolean, importsEnabled: Boolean, active: Boolean, loaded: Boolean, onStyleChange: (String?) -> Boolean, onAutoLanguageChange: (String) -> Boolean) {
     val vm = controller(context)
     val state by vm.state.collectAsState()
-    SideEffect { vm.setEnabled(enabled && active) }
+    SideEffect { vm.setEnabled(enabled && active, importsEnabled) }
     DisposableEffect(vm) { onDispose { vm.setEnabled(false) } }
-    LaunchedEffect(loaded, enabled, active, session?.sourceName, session?.debugCitationStyleId, session?.debugCitationLanguage, session?.debugCitationLanguageExplicit) {
-        vm.setEnabled(enabled && active)
+    LaunchedEffect(loaded, enabled, importsEnabled, active, session?.sourceName, session?.debugCitationStyleId, session?.debugCitationLanguage, session?.debugCitationLanguageExplicit) {
+        vm.setEnabled(enabled && active, importsEnabled)
         if (loaded) {
             if (enabled && active && session != null) vm.activate(session.sourceName, session.debugCitationStyleId, session.debugCitationLanguage, session.debugCitationLanguageExplicit)
             else vm.leave()
@@ -418,11 +430,11 @@ private fun SettingsFallbackMessage(message: String?, dismiss: () -> Unit) {
     }
 }
 
-internal fun settingsSectionVisible(enabled: Boolean): Boolean = enabled
+internal fun settingsSectionVisible(enabled: Boolean, bundled: Boolean = false): Boolean = citationStylesAvailable(enabled, bundled)
 
 @Composable
 internal fun SettingsExtraSection(settings: Settings, store: SettingsStore, onStatusChange: (String) -> Unit) {
-    if (!settingsSectionVisible(settings.customCitationStyles)) return
+    if (!settingsSectionVisible(settings.customCitationStyles, StyleRegistry.hasBundledStyles)) return
     val activity = LocalContext.current as ComponentActivity
     val vm = remember(activity) {
         ViewModelProvider(activity, StyleController.Factory(activity.applicationContext))
@@ -432,25 +444,25 @@ internal fun SettingsExtraSection(settings: Settings, store: SettingsStore, onSt
     val bindings = OptionalSettingsBindings(settings.styleId, settings.languageTag,
         { value -> scope.launch { store.setStyleId(value) } },
         { value -> scope.launch { store.setLanguageTag(value) } })
-    DisposableEffect(vm) {
-        vm.setEnabled(true)
+    DisposableEffect(vm, settings.customCitationStyles) {
+        vm.setEnabled(true, settings.customCitationStyles)
         onDispose { vm.setEnabled(false) }
     }
-    LaunchedEffect(vm) { vm.refreshInventory() }
+    LaunchedEffect(vm, settings.customCitationStyles) { vm.refreshInventory() }
     SettingsDivider()
     CitationStylePicker(vm, bindings.styleId, bindings.languageTag ?: "en-US", bindings.languageTag != null, true,
         { value -> bindings.chooseStyle(value); true },
         { value -> bindings.chooseLanguage(value); true },
         { bindings.chooseLanguage(null); true }, settings.styleMessage, settings.languageMessage,
         { scope.launch { store.updateOptionalSelection(::dismissStyleMessage) } },
-        { scope.launch { store.updateOptionalSelection(::dismissLanguageMessage) } }, onStatusChange)
+        { scope.launch { store.updateOptionalSelection(::dismissLanguageMessage) } }, onStatusChange, settings.customCitationStyles)
 }
 
 @Composable
 private fun CitationStylePicker(vm: StyleController, styleId: String?, language: String, explicit: Boolean, settingsMode: Boolean,
                                 onStyleChange: (String?) -> Boolean, onLanguageChange: (String) -> Boolean, onUseStyleLanguage: () -> Boolean,
                                 styleMessage: String?, languageMessage: String?, dismissStyle: () -> Unit, dismissLanguage: () -> Unit,
-                                onStatusChange: (String) -> Unit) {
+                                onStatusChange: (String) -> Unit, importsEnabled: Boolean) {
     val state by vm.state.collectAsState()
     LaunchedEffect(state.message) { onStatusChange(state.message) }
     var expanded by remember { mutableStateOf(false) }
@@ -459,14 +471,18 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
     var removingLocale by remember { mutableStateOf<LocaleMetadata?>(null) }
     val localePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importLocale) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importStyle) }
-    val selected = state.choices.firstOrNull { it.id == styleId }?.title
+    val visibleChoices = state.choices.filter { importsEnabled || it.source != StyleSource.PRIVATE }
+    val visibleLocales = if (importsEnabled) state.locales else emptyList()
+    val visibleExplicit = explicit && (importsEnabled || language.equals("en-US", true))
+    val visibleLanguage = if (visibleExplicit || importsEnabled) language else "en-US"
+    val selected = visibleChoices.firstOrNull { it.id == styleId }?.title
         ?: if (settingsMode && styleId != null) "Unavailable style" else "APA 7 (built-in)"
     Column(Modifier.fillMaxWidth()) {
-        val currentChoice = state.choices.firstOrNull { it.id == styleId }
+        val currentChoice = visibleChoices.firstOrNull { it.id == styleId }
         SettingsListRow("Citation style", if (settingsMode) selected else "$selected · ${styleLanguageSummary(styleId, language)}", supporting = {
             SettingsFallbackMessage(styleMessage, dismissStyle)
             if (settingsMode) Text("Applies to citations you insert from now on and to export. Earlier citations in a session are re-rendered at export; citations from older files stay as they are.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            resolveStyleLanguage(currentChoice, language, explicit, state.locales).note?.let {
+            resolveStyleLanguage(currentChoice, visibleLanguage, visibleExplicit, visibleLocales).note?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (state.previewing) {
@@ -479,9 +495,9 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
             }
         }) { expanded = true }
         if (expanded) SettingsPickerSheet("Citation style", { expanded = false }) {
-            state.choices.forEach { choice ->
-                val resolution = resolveStyleLanguage(choice, language, explicit, state.locales)
-                val shownLanguage = if (choice.id == styleId) language else resolution.tag
+            visibleChoices.forEach { choice ->
+                val resolution = resolveStyleLanguage(choice, visibleLanguage, visibleExplicit, visibleLocales)
+                val shownLanguage = if (choice.id == styleId) visibleLanguage else resolution.tag
                 SettingsChoiceRow(choice.title + if (choice.source == StyleSource.PRIVATE) " · Imported" else "",
                     selected = choice.id == styleId,
                     enabled = choice.disabledReason == null && choice.id !in state.failedIds && !state.importing,
@@ -495,25 +511,25 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
                         TextButton(enabled = !state.importing, onClick = { expanded = false; removing = choice }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove") }
                     }) else null)
             }
-            SettingsListRow("Import style (.csl)", enabled = !state.importing) {
+            if (importsEnabled) SettingsListRow("Import style (.csl)", enabled = !state.importing) {
                 expanded = false
                 try { picker.launch(arrayOf("*/*")) } catch (_: Exception) { vm.pickerError() }
             }
         }
         SettingsDivider()
-        SettingsListRow("Citation language", if (settingsMode && !explicit) "Automatic" else if (language.equals("en-US", true)) "English (US), bundled" else language, supporting = {
+        SettingsListRow("Citation language", if (settingsMode && !visibleExplicit) "Automatic" else if (visibleLanguage.equals("en-US", true)) "English (US), bundled" else visibleLanguage, supporting = {
             SettingsFallbackMessage(languageMessage, dismissLanguage)
             if (styleId == null) Text("Language applies to CSL styles; the built-in citation style uses English.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }) { languageExpanded = true }
         if (languageExpanded) SettingsPickerSheet("Citation language", { languageExpanded = false }) {
-            SettingsChoiceRow("Use style language (automatic)", !explicit, enabled = !state.importing, onClick = { languageExpanded = false; onUseStyleLanguage() })
-            SettingsChoiceRow("English (US), bundled", explicit && language.equals("en-US", true), enabled = !state.importing, onClick = { languageExpanded = false; onLanguageChange("en-US") })
-            state.locales.forEach { locale ->
+            SettingsChoiceRow("Use style language (automatic)", !visibleExplicit, enabled = !state.importing, onClick = { languageExpanded = false; onUseStyleLanguage() })
+            SettingsChoiceRow("English (US), bundled", visibleExplicit && visibleLanguage.equals("en-US", true), enabled = !state.importing, onClick = { languageExpanded = false; onLanguageChange("en-US") })
+            visibleLocales.forEach { locale ->
                 SettingsChoiceRow(locale.tag, explicit && language.equals(locale.tag, true), enabled = !state.importing,
                     onClick = { languageExpanded = false; onLanguageChange(locale.tag) },
                     trailing = { TextButton(enabled = !state.importing, onClick = { languageExpanded = false; removingLocale = locale }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove") } })
             }
-            SettingsListRow("Import language (locale .xml)", enabled = !state.importing) {
+            if (importsEnabled) SettingsListRow("Import language (locale .xml)", enabled = !state.importing) {
                 languageExpanded = false
                 try { localePicker.launch(arrayOf("*/*")) } catch (_: Exception) { vm.pickerError() }
             }
@@ -531,7 +547,7 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
                 }
             } }, confirmButton = { TextButton(onClick = vm::closePreview) { Text("Done") } })
     }
-    removingLocale?.let { locale ->
+    if (importsEnabled) removingLocale?.let { locale ->
         AlertDialog(shape = RoundedCornerShape(28.dp), onDismissRequest = { removingLocale = null }, title = { Text("Remove imported language?") },
             text = { Text("Remove ${locale.tag} from this device?") },
             confirmButton = { TextButton(onClick = {
@@ -539,7 +555,7 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
                 vm.removeLocale(locale)
             }) { Text("Remove") } }, dismissButton = { TextButton(onClick = { removingLocale = null }) { Text("Cancel") } })
     }
-    removing?.let { choice ->
+    if (importsEnabled) removing?.let { choice ->
         AlertDialog(shape = RoundedCornerShape(28.dp), onDismissRequest = { removing = null }, title = { Text("Remove imported style?") },
             text = { Text("Remove ${choice.title} from this device?") },
             confirmButton = { TextButton(onClick = {

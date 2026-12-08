@@ -15,6 +15,7 @@ internal data class StyleMetadata(
 /** Debug builds include the test style; release builds use imported styles only. */
 internal object StyleRegistry {
     private val assets = if (org.blaykie.nativeapp.BuildConfig.DEBUG) listOf("csl/apa.csl") else emptyList()
+    val hasBundledStyles: Boolean get() = assets.isNotEmpty()
     private const val CSL_NAMESPACE = "http://purl.org/net/xbiblio/csl"
 
     /** privateDirectory must be a directory under the application's private storage. */

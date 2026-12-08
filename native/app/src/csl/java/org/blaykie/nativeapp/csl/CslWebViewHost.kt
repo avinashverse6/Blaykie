@@ -53,13 +53,13 @@ internal class CslWebViewHost(context: Context) {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    suspend fun warmUp(styleId: String, language: String = "en-US"): Result<Unit> = withContext(Dispatchers.Main.immediate) {
+    suspend fun warmUp(styleId: String, language: String = "en-US", importsEnabled: Boolean = true): Result<Unit> = withContext(Dispatchers.Main.immediate) {
         lock.withLock {
             val token = machine.warmUp(styleId) ?: return@withLock Result.failure(IllegalStateException("Invalid style or host destroyed"))
             closeView()
             try {
                 withTimeout(120_000) {
-                    val styles = StyleRegistry.load({ app.assets.open(it) }, File(app.filesDir, "styles"))
+                    val styles = StyleRegistry.load({ app.assets.open(it) }, if (importsEnabled) File(app.filesDir, "styles") else null)
                     val style = styles.singleOrNull { styleSelectionId(it) == styleId } ?: error("Citation style not found or ambiguous")
                     val resolved = effectiveStyle(style, styles) { metadata ->
                         when (metadata.source) {
@@ -75,6 +75,7 @@ internal class CslWebViewHost(context: Context) {
                         .put("line", element?.hasAttribute("line-spacing") == true).put("entry", element?.hasAttribute("entry-spacing") == true)
                     val fallback = app.assets.open("csl/locales-en-US.xml").use { CslSafeXml.parse(it).first }
                     val primary = if (language.equals("en-US", true)) fallback else {
+                        check(importsEnabled) { "Language unavailable" }
                         val store = LocaleImportStore(File(app.filesDir, "locales"))
                         val metadata = store.list().singleOrNull { it.tag.equals(language, true) } ?: error("Language unavailable")
                         File(app.filesDir, "locales/${metadata.asset}").inputStream().use {

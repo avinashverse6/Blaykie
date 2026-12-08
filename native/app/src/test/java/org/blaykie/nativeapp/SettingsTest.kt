@@ -32,6 +32,14 @@ class SettingsTest {
         assertEquals(true, parseSettings(null, null, true, false).customCitationStyles)
     }
 
+    @Test fun bundledStylesAndImportsIndependentlyEnableCslWithoutChangingTheSwitch() {
+        for (bundled in listOf(false, true)) for (imports in listOf(false, true)) {
+            val settings = parseSettings(null, null, imports, false)
+            assertEquals(imports, settings.customCitationStyles)
+            assertEquals(bundled || imports, citationStylesAvailable(settings.customCitationStyles, bundled))
+        }
+    }
+
     @Test fun selectionsRoundTripAndClearIndependently() {
         val preferences = mutablePreferencesOf()
         assertEquals(null to null, readSelections(preferences))

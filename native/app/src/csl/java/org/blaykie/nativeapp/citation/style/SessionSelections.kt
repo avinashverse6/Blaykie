@@ -1,10 +1,22 @@
 package org.blaykie.nativeapp.citation.style
 
 import org.blaykie.nativeapp.OptionalSelectionState
+import org.blaykie.nativeapp.citationStylesAvailable
 import org.blaykie.nativeapp.csl.LocaleMetadata
 import org.blaykie.nativeapp.csl.StyleChoice
 import org.blaykie.nativeapp.csl.resolveStyleLanguage
 import org.blaykie.nativeapp.session.Session
+
+/** Reconcile using only the inventory allowed by the import switch. */
+internal fun reconcileAvailableSelections(
+    stored: OptionalSelectionState, legacy: Session, importsEnabled: Boolean, bundledStylesAvailable: Boolean,
+    choices: List<StyleChoice>, locales: List<LocaleMetadata>,
+): Session {
+    if (!citationStylesAvailable(importsEnabled, bundledStylesAvailable)) return builtInSession(legacy)
+    val result = reconcileSelections(stored, legacy, false, choices, locales).second
+    // Before bundled CSL was available, switching imports off reset APA and its language.
+    return if (!importsEnabled && result.debugCitationStyleId == null) builtInSession(result) else result
+}
 
 /** The stored selection stays intact on fallback so a re-import can make it usable again. */
 internal fun reconcileSelections(

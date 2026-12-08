@@ -67,7 +67,7 @@ import org.blaykie.nativeapp.citation.CitationSearchController
 import org.blaykie.nativeapp.citation.style.builtInSession
 import org.blaykie.nativeapp.citation.style.CitationStyleBanner
 import org.blaykie.nativeapp.citation.style.CitationStyleSubtitle
-import org.blaykie.nativeapp.citation.style.reconcileSelections
+import org.blaykie.nativeapp.citation.style.reconcileAvailableSelections
 import org.blaykie.nativeapp.citation.style.inventoryRevision
 import org.blaykie.nativeapp.csl.StyleRegistry
 import org.blaykie.nativeapp.csl.LocaleImportStore
@@ -285,22 +285,24 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     var message by remember { mutableStateOf("") }
     var crashText by remember { mutableStateOf("") }
     var inserting by remember { mutableStateOf(false) }
-    val latestCustomStyles by rememberUpdatedState(settings.customCitationStyles)
+    val cslAvailable = citationStylesAvailable(settings.customCitationStyles, StyleRegistry.hasBundledStyles)
+    val latestCustomStyles by rememberUpdatedState(cslAvailable)
+    val latestImportsEnabled by rememberUpdatedState(settings.customCitationStyles)
 
-    suspend fun resolveSelections(value: Session, style: String?, language: String, explicit: Boolean, enabled: Boolean): Session {
-        if (!enabled) return builtInSession(value)
+    suspend fun resolveSelections(value: Session, style: String?, language: String, explicit: Boolean, importsEnabled: Boolean): Session {
+        if (!citationStylesAvailable(importsEnabled, StyleRegistry.hasBundledStyles)) return builtInSession(value)
         val (choices, locales) = withContext(Dispatchers.IO) {
-            val styles = runCatching { StyleRegistry.load({ context.assets.open(it) }, java.io.File(context.filesDir, "styles")) }.getOrDefault(emptyList())
-            val locales = runCatching { LocaleImportStore(java.io.File(context.filesDir, "locales")).list() }.getOrDefault(emptyList())
+            val styles = runCatching { StyleRegistry.load({ context.assets.open(it) }, if (importsEnabled) java.io.File(context.filesDir, "styles") else null) }.getOrDefault(emptyList())
+            val locales = if (importsEnabled) runCatching { LocaleImportStore(java.io.File(context.filesDir, "locales")).list() }.getOrDefault(emptyList()) else emptyList()
             styleChoices(styles) to locales
         }
         val requested = OptionalSelectionState(style, language.takeIf { explicit }, styleInitialized = true)
-        return reconcileSelections(requested, value, false, choices, locales).second
+        return reconcileAvailableSelections(requested, value, importsEnabled, StyleRegistry.hasBundledStyles, choices, locales)
     }
     suspend fun accept(loaded: Loaded, opened: OpenDocument) {
         val saved = opened.state
         val style = saved.citationStyle.takeUnless { it == "apa" }
-        val resolved = resolveSelections(loaded.session, style, saved.citationLanguage, saved.citationLanguageExplicit, latestCustomStyles)
+        val resolved = resolveSelections(loaded.session, style, saved.citationLanguage, saved.citationLanguageExplicit, latestImportsEnabled)
         if (resolved != loaded.session) opened.store.save(resolved)
         activeStore = opened.store
         activeId = opened.id
@@ -587,7 +589,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         finally { selectionSync = false }
     }
     val saveAutomaticCitationLanguage: (String) -> Boolean = { tag -> session?.let { persist(it.copy(debugCitationLanguage = tag)) } ?: false }
-    CitationStyleSession(context, session, settings.customCitationStyles, screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW, Screen.EDITOR, Screen.EXPORT, Screen.BIBLIOGRAPHY), !loading && !selectionSync, useBuiltInForSession, saveAutomaticCitationLanguage)
+    CitationStyleSession(context, session, cslAvailable, settings.customCitationStyles, screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW, Screen.EDITOR, Screen.EXPORT, Screen.BIBLIOGRAPHY), !loading && !selectionSync, useBuiltInForSession, saveAutomaticCitationLanguage)
     if (loading || selectionSync) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
@@ -600,7 +602,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             },
             onOpen = ::openDocument, onRename = ::renameDocument, onDelete = ::deleteDocument,
             textSize = settings.textSize,
-            extraStep = if (settings.customCitationStyles) HomeExtraStep("Choose your citation style", R.drawable.ic_style_format) else null,
+            extraStep = if (cslAvailable) HomeExtraStep("Choose your citation style", R.drawable.ic_style_format) else null,
             libraryController = libraryController, libraryGroupId = settings.libraryGroupId,
             onLibraryChoice = { id -> scope.launch { settingsStore.setLibraryGroupId(id) } },
             onSignIn = { account.openKey(false) }, onAllowEditing = { account.startOAuth(writeAccess = true) },
@@ -628,9 +630,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                     if (current != null) BibliographyMenu(current.bibliography,
                         onChange = { persist(current.copy(bibliography = it)) }, onPreview = { navigate(Screen.BIBLIOGRAPHY) })
                 },
-                extraSubtitle = { CitationStyleSubtitle(context, session, settings.customCitationStyles) },
+                extraSubtitle = { CitationStyleSubtitle(context, session, cslAvailable) },
             )
-            CitationStyleBanner(context, session, settings.customCitationStyles, documentStyle, useBuiltInForCurrentSession)
+            CitationStyleBanner(context, session, cslAvailable, documentStyle, useBuiltInForCurrentSession)
             val legacyCount = p?.legacyCitationCount() ?: 0
             if (legacyCount > 0 || p?.hasBlaykieBibliography() == true) DocumentTonalBanner {
                 Text("$legacyCount earlier marked citation(s). Citation data may be incomplete; text without citation markers is not protected.", style = MaterialTheme.typography.bodySmall)
@@ -638,11 +640,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             if (message.isNotEmpty()) DocumentTonalBanner { AppErrorState(message) }
             if (p != null && current != null && store != null) {
                 val bibliography = if (!current.bibliography.enabled) null else rememberBibliographyView(
-                    p, Triple(current.debugCitationStyleId, current.debugCitationLanguage, settings.customCitationStyles), current.bibliography, revision = mobile.revision, bibliographyOnly = true,
+                    p, Triple(current.debugCitationStyleId, current.debugCitationLanguage, cslAvailable), current.bibliography, revision = mobile.revision, bibliographyOnly = true,
                     prepare = { progress ->
                         preparePreviewReferences(p.copyForBibliographyPreview(), true, accountStore::read, progress)
                     },
-                ) { copy, allowMissing -> org.blaykie.nativeapp.export.previewBibliographyXml(context, copy, current, settings.customCitationStyles, allowMissing) }
+                ) { copy, allowMissing -> org.blaykie.nativeapp.export.previewBibliographyXml(context, copy, current, cslAvailable, allowMissing) }
                 DisposableEffect(p) { EvidenceHook.event("document composed"); onDispose { EvidenceHook.event("document disposed") } }
                 DocumentPresentationTheme {
                     MobileDocumentScreen(p, mobile, bibliography, onViewChanged = { session?.let(::recordDocumentState) }, onParagraph = ::editParagraph,
@@ -693,7 +695,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             }
             if (searchState.open) {
                 CitationSearchScreen(searchState, citationSearch, paragraph = field.text, onCancel = { citationSearch.close() }, onAddKey = { account.openKey(false) },
-                    cslSelected = citationUsesCsl(session, settings.customCitationStyles), restriction = citationOptionRestriction(context, session, searchState, settings.customCitationStyles), inserting = inserting,
+                    cslSelected = citationUsesCsl(session, cslAvailable), restriction = citationOptionRestriction(context, session, searchState, cslAvailable), inserting = inserting,
                     session = session, existingCitations = project?.citations()?.flatMap { it.items }.orEmpty(), onInsert = {
                     val p = project; val s = session; val snapshot = searchState; val chosen = snapshot.selectedItems()
                     if (chosen.isEmpty()) citationSearch.message("Select a reference first.")
@@ -723,21 +725,22 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                                         citationSearch.close(); mobile.changed(snapshot.block); EvidenceHook.event("scroll paragraph=${snapshot.block} caller=saveCitation"); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
                                     }
                                     message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) + when {
-                                        options.needsApa && citationUsesCsl(current, settings.customCitationStyles) -> "\nOptions apply to the built-in APA style only"
+                                        options.needsApa && citationUsesCsl(current, cslAvailable) -> "\nOptions apply to the built-in APA style only"
                                         else -> citationInsertionNote(fallback, preview != null)
                                     }
                                 }
                             } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }
                             catch (_: IllegalArgumentException) { citationSearch.message("Citation could not be inserted.") }
                         }
-                        if (!citationUsesCsl(s, settings.customCitationStyles) || snapshot.savedOptions().needsApa) insert(null, false)
-                        else if (!inserting && citationOptionRestriction(context, s, snapshot, settings.customCitationStyles) == null) {
+                        if (!citationUsesCsl(s, cslAvailable) || snapshot.savedOptions().needsApa) insert(null, false)
+                        else if (!inserting && citationOptionRestriction(context, s, snapshot, cslAvailable) == null) {
                             inserting = true
                             scope.launch {
                                 try {
                                     val existing = p.citations().flatMap { it.items }
+                                    val importsAtStart = latestImportsEnabled
                                     val preview = renderCitationPreview(context, s, snapshot, existing + chosen, latestCustomStyles)
-                                    if (latestCustomStyles) insert(preview, preview == null)
+                                    if (latestCustomStyles && (latestImportsEnabled || !importsAtStart)) insert(preview, preview == null)
                                     else if (citationSearch.state.value.open) citationSearch.message("Custom citation styles are off. Please try again.")
                                 } finally { inserting = false }
                             }
@@ -751,17 +754,17 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             val current = session
             val store = activeStore
             if (p != null && current != null && store != null) BibliographyPreviewScreen(
-                p, Triple(current.debugCitationStyleId, current.debugCitationLanguage, settings.customCitationStyles), current.bibliography,
+                p, Triple(current.debugCitationStyleId, current.debugCitationLanguage, cslAvailable), current.bibliography,
                 onClose = { back() },
                 prepare = { progress ->
                     preparePreviewReferences(store, current.sourceName, current.bibliography.enabled, accountStore::read, progress)
                 },
             ) { copy, allowMissing ->
-                org.blaykie.nativeapp.export.previewBibliographyXml(context, copy, current, settings.customCitationStyles, allowMissing)
+                org.blaykie.nativeapp.export.previewBibliographyXml(context, copy, current, cslAvailable, allowMissing)
             }
         }
         Screen.EXPORT -> project?.let { p ->
-            ExportScreen(p, exportState, exportController, onExport = { session?.let { beginExport(context, exportController, it, settings.customCitationStyles, checkNotNull(activeStore)) } }, onClose = { back() }, onAddKey = { account.openKey(false) }, onShare = { sendExport(false) }, onOpen = { sendExport(true) })
+            ExportScreen(p, exportState, exportController, onExport = { session?.let { beginExport(context, exportController, it, cslAvailable, checkNotNull(activeStore)) } }, onClose = { back() }, onAddKey = { account.openKey(false) }, onShare = { sendExport(false) }, onOpen = { sendExport(true) })
         }
         Screen.SETTINGS -> SettingsScreen(settings, settingsStore, accountState, update = update, oauthAvailable = account.oauthAvailable, onSignIn = { account.startOAuth() }, onBack = { navigate(Screen.HOME) }, onChangeKey = { account.openKey(false) }, onRemoveKey = { account.remove() }, onAbout = { navigate(Screen.ABOUT) }, onCrash = {
             crashText = try { File(context.filesDir, "crash.log").readText() } catch (_: Exception) { "No crash recorded." }

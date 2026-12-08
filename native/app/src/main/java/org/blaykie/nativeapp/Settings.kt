@@ -19,6 +19,9 @@ private val Context.settingsStore by preferencesDataStore(name = "settings")
 enum class ThemeMode { System, Light, Dark }
 enum class TextSize(val scale: Float) { Small(0.85f), Normal(1f), Large(1.15f) }
 
+internal fun citationStylesAvailable(importsEnabled: Boolean, bundledStylesAvailable: Boolean): Boolean =
+    importsEnabled || bundledStylesAvailable
+
 data class Settings(
     val theme: ThemeMode = ThemeMode.System,
     val textSize: TextSize = TextSize.Normal,

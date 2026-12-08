@@ -1,6 +1,13 @@
 package org.blaykie.nativeapp.citation.style
 
 import java.io.File
+import org.blaykie.nativeapp.OptionalSelectionState
+import org.blaykie.nativeapp.csl.LocaleMetadata
+import org.blaykie.nativeapp.csl.StyleMetadata
+import org.blaykie.nativeapp.csl.StyleRegistry
+import org.blaykie.nativeapp.csl.StyleSource
+import org.blaykie.nativeapp.csl.styleChoices
+import org.blaykie.nativeapp.csl.styleSelectionId
 import org.blaykie.nativeapp.docx.DocxProject
 import org.blaykie.nativeapp.export.optionalExportSelection
 import org.blaykie.nativeapp.session.Session
@@ -13,6 +20,52 @@ class CustomStylesGateTest {
     @get:Rule val temp = TemporaryFolder()
     private data class FakeHost(val id: Int)
     private fun selected() = Session("content://source", "source.docx", "source.docx", debugCitationStyleId = "example", debugCitationLanguage = "xx-XX", debugCitationLanguageExplicit = true)
+
+    @Test fun availabilityMatrixOpensHostsOnlyWhenBundledOrImportsArePresent() {
+        for (bundled in listOf(false, true)) for (imports in listOf(false, true)) {
+            var constructions = 0
+            val gate = CustomStylesGate<FakeHost> { }
+            gate.setEnabled(imports, bundled)
+            assertEquals(bundled || imports, gate.enabled)
+            assertEquals(bundled || imports, gate.openForStyle("style") { FakeHost(++constructions) } != null)
+            assertEquals(if (bundled || imports) 1 else 0, constructions)
+        }
+        assertEquals(org.blaykie.nativeapp.BuildConfig.DEBUG, StyleRegistry.hasBundledStyles)
+    }
+
+    @Test fun selectionsRespectBundledAndImportInventoryMatrix() {
+        val bundledStyle = StyleMetadata("bundled.csl", "Bundled", "bundled", "in-text", "author-date", false, StyleSource.BUNDLED)
+        val importedStyle = StyleMetadata("private.csl", "Imported", "imported", "in-text", "author-date", false, StyleSource.PRIVATE)
+        val locale = LocaleMetadata("fr-FR", "fr.xml")
+        val importedId = styleSelectionId(importedStyle)
+        for (bundled in listOf(false, true)) for (imports in listOf(false, true)) {
+            val styles = (if (bundled) listOf(bundledStyle) else emptyList()) +
+                (if (imports) listOf(importedStyle) else emptyList())
+            val choices = styleChoices(styles)
+            val locales = if (imports) listOf(locale) else emptyList()
+            fun effective(id: String): Session = reconcileAvailableSelections(
+                OptionalSelectionState(id, "fr-FR", styleInitialized = true), selected(), imports, bundled, choices, locales)
+            val builtIn = effective("bundled")
+            assertEquals(if (bundled) "bundled" else null, builtIn.debugCitationStyleId)
+            assertEquals(if (imports) "fr-FR" else "en-US", builtIn.debugCitationLanguage)
+            val imported = effective(importedId)
+            assertEquals(if (imports) importedId else null, imported.debugCitationStyleId)
+            assertEquals(if (imports) "fr-FR" else "en-US", imported.debugCitationLanguage)
+            if (!imports) assertFalse(imported.debugCitationLanguageExplicit)
+        }
+    }
+
+    @Test fun switchOffRetainsGateForBundledStylesButClosesHostsWithoutThem() {
+        val destroyed = mutableListOf<Int>()
+        val gate = CustomStylesGate<FakeHost> { destroyed.add(it.id) }
+        gate.setEnabled(true, true)
+        val host = gate.openForStyle("bundled") { FakeHost(1) }
+        gate.setEnabled(false, true)
+        assertEquals(host, gate.retainForStyle(host, "bundled", "bundled"))
+        assertTrue(destroyed.isEmpty())
+        gate.setEnabled(false, false)
+        assertEquals(listOf(1), destroyed)
+    }
 
     @Test fun offDocumentAndExportNeverInvokeHostFactory() {
         val source = File(temp.root, "source.docx").apply {
