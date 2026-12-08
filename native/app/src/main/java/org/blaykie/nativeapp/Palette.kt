@@ -26,7 +26,7 @@ internal val darkPalette = Palette(
     0xFFF2B8B5, 0xFF601410, 0xFF8C1D18, 0xFFF9DEDC,
     0xFF121418, 0xFFECEAE4, 0xFF1A1D24, 0xFFECEAE4,
     0xFF20242C, 0xFFA7ABB6, 0xFF8D939F, 0xFF69717F,
-    cardBorder = 0xFF8D939F,
+    cardBorder = 0xFF2E323C,
 )
 
 // Existing document-list badge colours, retained as named UI tokens.

@@ -17,7 +17,7 @@ class CardBorderTest {
 
     @Test fun decorativeTokenDoesNotReplaceInteractiveBoundaries() {
         assertEquals(0xFFECE9E2, lightPalette.cardBorder)
-        assertEquals(darkPalette.outline, darkPalette.cardBorder)
+        assertEquals(0xFF2E323C, darkPalette.cardBorder)
         assertEquals(0xFF747984, lightPalette.outline)
 
         val citation = source("citation/CitationForm.kt")
