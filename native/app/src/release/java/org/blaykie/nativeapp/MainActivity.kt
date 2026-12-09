@@ -42,6 +42,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -395,6 +397,16 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     }
     LaunchedEffect(accountState.account, searchState.open) {
         if (searchState.open) citationSearch.refreshAccount()
+    }
+    // Part F: the focused paragraph editor's cursor handle floats over the citation sheet;
+    // drop focus and hide the keyboard the moment the sheet opens.
+    val sheetFocusManager = LocalFocusManager.current
+    val sheetKeyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(searchState.open) {
+        if (searchState.open) {
+            sheetFocusManager.clearFocus()
+            sheetKeyboard?.hide()
+        }
     }
     suspend fun activate(opened: OpenDocument, restoring: Boolean) {
         val loaded = Loaded(opened.ready.session, opened.ready.project)
