@@ -16,8 +16,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 
 internal object Space {
@@ -168,6 +170,68 @@ internal fun LineTextField(
 
 @Composable
 internal fun selectedOptionModifier(selected: Boolean): Modifier = Modifier.background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, AppShapes.small)
+
+/**
+ * Search input as a light pill: rounded container with a search icon, no border, 14sp text,
+ * and only heightIn(min = 44.dp) so the placeholder never clips at large text sizes.
+ */
+@Composable
+internal fun SearchPillField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    onSearch: (() -> Unit)? = null,
+    onClear: (() -> Unit)? = null,
+    onFocusChanged: ((Boolean) -> Unit)? = null,
+    searchLabel: String = "Search",
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    Surface(
+        shape = CircleShape,
+        color = colors.surfaceVariant,
+        modifier = modifier.fillMaxWidth().heightIn(min = 44.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (onSearch != null) {
+                IconButton(onClick = onSearch, modifier = Modifier.size(44.dp)) {
+                    Icon(painterResource(R.drawable.ic_search), searchLabel, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                }
+            } else {
+                Icon(painterResource(R.drawable.ic_search), null, Modifier.padding(start = 14.dp).size(20.dp),
+                    tint = colors.onSurfaceVariant)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                    .then(if (onFocusChanged != null) Modifier.onFocusChanged { onFocusChanged(it.isFocused) } else Modifier),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                cursorBrush = SolidColor(colors.primary),
+                interactionSource = interactionSource,
+                singleLine = true,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                decorationBox = { innerTextField ->
+                    Box {
+                        if (value.isEmpty()) {
+                            Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        }
+                        innerTextField()
+                    }
+                },
+            )
+            if (onClear != null && value.isNotEmpty()) {
+                IconButton(onClick = onClear, modifier = Modifier.size(44.dp)) {
+                    Icon(painterResource(R.drawable.ic_close), "Clear search", Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun AppEmptyState(message: String, modifier: Modifier = Modifier) {

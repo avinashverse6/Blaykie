@@ -51,7 +51,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -74,7 +73,7 @@ import androidx.compose.ui.unit.em
 import org.blaykie.nativeapp.AppPrimaryButton
 import org.blaykie.nativeapp.AppTextButton
 import org.blaykie.nativeapp.R
-import org.blaykie.nativeapp.formFieldColors
+import org.blaykie.nativeapp.SearchPillField
 import org.blaykie.nativeapp.docx.CitationFormatting
 import org.blaykie.nativeapp.docx.CitationItem
 import org.blaykie.nativeapp.zotero.ZoteroLibrary
@@ -194,16 +193,15 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                 } else {
                     if (!editing) item { LibrarySelector(state, controller) }
                     if (!editing) item {
-                        OutlinedTextField(value = state.query, onValueChange = controller::query,
-                            placeholder = { Text("Search your Zotero library") }, singleLine = true, shape = CircleShape,
-                            textStyle = MaterialTheme.typography.bodyMedium, colors = formFieldColors(),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).onFocusChanged { EvidenceHook.event("search focus=${it.isFocused}") },
+                        SearchPillField(value = state.query, onValueChange = controller::query,
+                            placeholder = "Search your Zotero library",
+                            modifier = Modifier.fillMaxWidth(),
+                            onSearch = { controller.search() },
+                            onClear = { controller.query("") },
+                            onFocusChanged = { focused -> EvidenceHook.event("search focus=$focused") },
+                            searchLabel = "Search Zotero",
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { EvidenceHook.event("keyboard search"); keyboard?.hide(); controller.search() }),
-                            leadingIcon = { IconButton(onClick = controller::search) { Icon(painterResource(R.drawable.ic_search), "Search Zotero") } },
-                            trailingIcon = if (state.query.isNotEmpty()) {
-                                { IconButton(onClick = { controller.query("") }) { Icon(painterResource(R.drawable.ic_close), "Clear search") } }
-                            } else null)
+                            keyboardActions = KeyboardActions(onSearch = { EvidenceHook.event("keyboard search"); keyboard?.hide(); controller.search() }))
                     }
                     if (state.loading) item { CircularProgressIndicator() }
                     if (state.message.isNotEmpty()) item {

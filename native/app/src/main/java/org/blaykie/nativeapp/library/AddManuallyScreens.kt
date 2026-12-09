@@ -35,7 +35,7 @@ import org.blaykie.nativeapp.BottomSheetShape
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.Space
 import org.blaykie.nativeapp.LineTextField
-import org.blaykie.nativeapp.formFieldColors
+import org.blaykie.nativeapp.SearchPillField
 import org.blaykie.nativeapp.crossref.ItemDraft
 import org.blaykie.nativeapp.zotero.ItemTypeInfo
 import org.blaykie.nativeapp.zotero.SchemaField
@@ -220,10 +220,8 @@ private fun TypeChooserContent(state: LibraryState, form: ManualFormState, onPic
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (manual.usingBasicTypes) item { Text("Showing basic types", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item {
-            OutlinedTextField(value = form.typeQuery, onValueChange = { form.typeQuery = it },
-                placeholder = { Text("Search types") }, singleLine = true, shape = CircleShape,
-                textStyle = MaterialTheme.typography.bodyMedium, colors = formFieldColors(),
-                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) }, modifier = Modifier.fillMaxWidth().height(48.dp))
+            SearchPillField(value = form.typeQuery, onValueChange = { form.typeQuery = it },
+                placeholder = "Search types", modifier = Modifier.fillMaxWidth())
         }
         if (manual.typesLoading && manual.types.isEmpty()) item {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
