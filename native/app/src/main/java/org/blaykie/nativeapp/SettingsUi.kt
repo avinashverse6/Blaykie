@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -49,7 +50,7 @@ internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-internal fun SettingsDivider() = HorizontalDivider(Modifier.padding(start = 56.dp),
+internal fun SettingsDivider(start: Dp = 56.dp) = HorizontalDivider(Modifier.padding(start = start),
     // The existing dark divider used outlineVariant rather than outline; preserve it.
     color = if (MaterialTheme.colorScheme.surface.luminance() < .5f) MaterialTheme.colorScheme.outlineVariant else cardBorder())
 
@@ -116,9 +117,6 @@ internal fun SettingsInfoRow(title: String, value: String = "", tile: Boolean = 
         if (tile) {
             SettingsTile(title)
             Spacer(Modifier.width(12.dp))
-        } else {
-            // Keep text aligned with the rows that still show a tile.
-            Spacer(Modifier.width(52.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)

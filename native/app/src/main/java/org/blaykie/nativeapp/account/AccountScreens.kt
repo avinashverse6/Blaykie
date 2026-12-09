@@ -223,7 +223,7 @@ internal fun AccountScreen(state: AccountState, oauthAvailable: Boolean, onBack:
     Column(Modifier.fillMaxSize()) {
         SettingsTopBar("Account", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 92.dp)) {
-            SettingsCard { AccountSection(state, oauthAvailable, onSignIn, onChange, onRemove) }
+            AccountSection(state, oauthAvailable, onSignIn, onChange, onRemove)
             if (state.account == null) Text("To revoke the key itself, use zotero.org.",
                 Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -234,36 +234,54 @@ internal fun AccountScreen(state: AccountState, oauthAvailable: Boolean, onBack:
 @Composable
 internal fun AccountSection(state: AccountState, oauthAvailable: Boolean, onSignIn: () -> Unit,
                             onChange: () -> Unit, onRemove: () -> Unit) {
-    Column {
-        val account = state.account
-        if (account == null) {
-            SettingsInfoRow("No key saved")
-            accountSignInEntries(account, oauthAvailable).forEach { entry ->
-                SettingsDivider()
-                SettingsListRow(entry, enabled = !state.checking, onClick = if (entry == "Sign in with Zotero") onSignIn else onChange)
+    val account = state.account
+    if (account == null) {
+        SettingsCard {
+            Column {
+                SettingsInfoRow("No key saved")
+                accountSignInEntries(account, oauthAvailable).forEach { entry ->
+                    SettingsDivider()
+                    SettingsListRow(entry, enabled = !state.checking, onClick = if (entry == "Sign in with Zotero") onSignIn else onChange)
+                }
+                AccountSectionFeedback(state)
             }
-        } else {
-            val p = account.permissions
-            val level = if (p.personalWrite) "Library read and write" else "Read only"
-            SettingsInfoRow(accountSupportingLine(account), tile = false)
-            SettingsDivider(); SettingsInfoRow("User ID: ${account.userId}", tile = false)
-            SettingsDivider(); SettingsInfoRow("Permissions: $level", tile = false)
-            state.groupsCount?.let { count ->
-                SettingsDivider()
-                SettingsInfoRow(if (count > 0) "Groups available: $count" else "Groups available: None",
-                    if (count == 0) "Groups need read access on your Zotero key." else "", tile = false)
-            }
-            SettingsDivider(); SettingsInfoRow(if (account.lastFour.isEmpty()) "Key: ••••" else "Key: ••••${account.lastFour}", tile = false)
-            SettingsDivider()
-            SettingsListRow("Change key", enabled = !state.checking, icon = Icons.Filled.Edit, onClick = onChange)
-            SettingsDivider()
-            SettingsListRow("Remove key from this phone", enabled = !state.checking, destructive = true,
-                icon = Icons.Filled.Delete,
-                supporting = { Text("To revoke the key itself, use zotero.org.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                onClick = onRemove)
         }
-        if (state.checking) CircularProgressIndicator(Modifier.padding(12.dp))
-        if (state.message.isNotEmpty()) Text(state.message, Modifier.padding(start = 64.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.onSurface)
-        Box(Modifier.padding(start = 64.dp, end = 12.dp)) { SignInDetails(state.details) }
+    } else {
+        val p = account.permissions
+        val level = if (p.personalWrite) "Library read and write" else "Read only"
+        // Info rows live in their own card and start at the plain left padding (no tile gap).
+        SettingsCard {
+            Column {
+                SettingsInfoRow(accountSupportingLine(account), tile = false)
+                SettingsDivider(start = 12.dp); SettingsInfoRow("User ID: ${account.userId}", tile = false)
+                SettingsDivider(start = 12.dp); SettingsInfoRow("Permissions: $level", tile = false)
+                state.groupsCount?.let { count ->
+                    SettingsDivider(start = 12.dp)
+                    SettingsInfoRow(if (count > 0) "Groups available: $count" else "Groups available: None",
+                        if (count == 0) "Groups need read access on your Zotero key." else "", tile = false)
+                }
+                SettingsDivider(start = 12.dp); SettingsInfoRow(if (account.lastFour.isEmpty()) "Key: ••••" else "Key: ••••${account.lastFour}", tile = false)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        // Key actions keep their Edit/Delete tiles in a second card below.
+        SettingsCard {
+            Column {
+                SettingsListRow("Change key", enabled = !state.checking, icon = Icons.Filled.Edit, onClick = onChange)
+                SettingsDivider()
+                SettingsListRow("Remove key from this phone", enabled = !state.checking, destructive = true,
+                    icon = Icons.Filled.Delete,
+                    supporting = { Text("To revoke the key itself, use zotero.org.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    onClick = onRemove)
+                AccountSectionFeedback(state)
+            }
+        }
     }
+}
+
+@Composable
+private fun AccountSectionFeedback(state: AccountState) {
+    if (state.checking) CircularProgressIndicator(Modifier.padding(12.dp))
+    if (state.message.isNotEmpty()) Text(state.message, Modifier.padding(start = 64.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.onSurface)
+    Box(Modifier.padding(start = 64.dp, end = 12.dp)) { SignInDetails(state.details) }
 }
