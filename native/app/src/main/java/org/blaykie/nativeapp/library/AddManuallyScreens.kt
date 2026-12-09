@@ -343,6 +343,7 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
                     if (form.pasteOpen) PasteSection(form, primaryRole)
                     val visibleCount = if (form.showAllCreators) form.creators.size else minOf(5, form.creators.size)
                     repeat(visibleCount) { index ->
+                        if (index > 0) HorizontalDivider(color = cardBorder())
                         CreatorRowEditor(index, form.creators[index], schema,
                             canMoveUp = index > 0, canMoveDown = index < form.creators.lastIndex,
                             onChange = { updated -> form.creators[index] = updated },
@@ -444,10 +445,9 @@ private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSche
                              onChange: (ManualCreatorRow) -> Unit, onRemove: () -> Unit,
                              onMove: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceVariant.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth().expandMotion()) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Creator ${index + 1}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+    Column(Modifier.fillMaxWidth().expandMotion(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Creator ${index + 1}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
                 IconButton(onClick = { onMove(-1) }, enabled = canMoveUp) { Icon(painterResource(R.drawable.ic_chevron_right), "Move up", Modifier.rotate(-90f)) }
                 IconButton(onClick = { onMove(1) }, enabled = canMoveDown) { Icon(painterResource(R.drawable.ic_chevron_right), "Move down", Modifier.rotate(90f)) }
                 IconButton(onClick = onRemove) { Icon(painterResource(R.drawable.ic_close), "Remove creator") }
@@ -510,6 +510,5 @@ private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSche
                         firstName = listOf(split.second, row.firstName).filter { it.isNotBlank() }.joinToString(" "))) }) { Text("Split") }
                 }
             }
-        }
     }
 }

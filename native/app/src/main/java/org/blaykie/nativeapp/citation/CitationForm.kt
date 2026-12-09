@@ -338,9 +338,9 @@ private fun CitationOptionsToggle(state: SearchState, expanded: Boolean, onToggl
     val colors = MaterialTheme.colorScheme
     val angle by androidx.compose.animation.core.animateFloatAsState(if (expanded) -90f else 90f,
         animationSpec = tween(if (LocalAnimationsEnabled.current) 150 else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "Options")
-    Surface(onClick = onToggle, shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant,
-        modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp)) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).pressFeedback().heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(citationSlidersIcon, null, Modifier.size(22.dp), tint = colors.primary)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -351,6 +351,7 @@ private fun CitationOptionsToggle(state: SearchState, expanded: Boolean, onToggl
             Spacer(Modifier.width(8.dp))
             Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp).rotate(angle), tint = colors.onSurfaceVariant)
         }
+        HorizontalDivider(color = cardBorder(), thickness = 1.dp)
     }
 }
 
