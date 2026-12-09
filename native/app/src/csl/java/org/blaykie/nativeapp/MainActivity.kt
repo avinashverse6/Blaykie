@@ -863,11 +863,6 @@ private fun SettingsScreen(settings: Settings, store: SettingsStore, account: Ac
             }
             SettingsSectionTitle("Citations")
             SettingsCard {
-                SettingsSwitchRow("Custom citation styles (experimental)", "Import styles and languages for citations and references.",
-                    settings.customCitationStyles) { enabled ->
-                    if (!enabled) citationMessage = ""
-                    scope.launch { store.setCustomCitationStyles(enabled) }
-                }
                 SettingsExtraSection(settings, store) { citationMessage = it }
             }
             if (settings.customCitationStyles && citationMessage.isNotEmpty()) Text(citationMessage,

@@ -4,10 +4,25 @@ internal data class StyleChoice(val id: String?, val title: String, val disabled
 
 internal const val DEPENDENT_STYLE_NOTE = "Uses the parent style’s formatting."
 
+/** The debug-only APA entry stays out of every style picker. */
+internal const val HIDDEN_PICKER_STYLE_ID = "http://www.zotero.org/styles/apa"
+
+/**
+ * Short label for a bundled style in settings rows and pickers, so the long CSL titles stay
+ * out of the UI. Unknown (imported) styles keep their full title.
+ */
+internal fun styleDisplayName(choice: StyleChoice): String = when (choice.id) {
+    null -> "APA 7"
+    "http://www.zotero.org/styles/american-sociological-association" -> "ASA"
+    "http://www.zotero.org/styles/chicago-author-date" -> "Chicago (author-date)"
+    "http://www.zotero.org/styles/harvard-cite-them-right" -> "Harvard (Cite Them Right)"
+    else -> choice.title
+}
+
 /** Available dependent styles inherit their independent parent's formatting. */
 internal fun styleChoices(styles: List<StyleMetadata>): List<StyleChoice> {
     val duplicateIds = styles.groupingBy(::styleSelectionId).eachCount().filterValues { it > 1 }.keys
-    return listOf(StyleChoice(null, "APA 7 (built-in)")) + styles.map { style ->
+    return listOf(StyleChoice(null, "APA 7")) + styles.map { style ->
         val parent = if (style.dependent) independentParent(style, styles) else null
         val effective = if (style.dependent) parent else style
         val reason = when {
