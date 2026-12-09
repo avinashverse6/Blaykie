@@ -52,6 +52,7 @@ import org.blaykie.nativeapp.AppPrimaryButton
 import org.blaykie.nativeapp.BottomSheetShape
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.Space
+import org.blaykie.nativeapp.formFieldColors
 import org.blaykie.nativeapp.citation.citationTitleMaxLines
 import org.blaykie.nativeapp.citation.groupsMessage
 import org.blaykie.nativeapp.docx.CitationFormatting
@@ -263,11 +264,10 @@ private fun LibraryRootScreen(state: LibraryState, controller: LibraryController
 
 @Composable
 private fun LibrarySearch(query: String, onQuery: (String) -> Unit, onSearch: () -> Unit, onClear: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
     OutlinedTextField(value = query, onValueChange = onQuery, placeholder = { Text("Search this library") },
         singleLine = true, shape = CircleShape,
-        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.large).heightIn(min = 50.dp),
+        textStyle = MaterialTheme.typography.bodyMedium, colors = formFieldColors(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.large).height(48.dp),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onSearch() }),
         leadingIcon = { IconButton(onClick = onSearch) { Icon(painterResource(R.drawable.ic_search), "Search") } },
         trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = onClear) { Icon(painterResource(R.drawable.ic_close), "Clear search") } } } else null)

@@ -28,6 +28,7 @@ import org.blaykie.nativeapp.AppPrimaryButton
 import org.blaykie.nativeapp.BottomSheetShape
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.Space
+import org.blaykie.nativeapp.formFieldColors
 import org.blaykie.nativeapp.crossref.DraftCreator
 import org.blaykie.nativeapp.crossref.ItemDraft
 import org.blaykie.nativeapp.crossref.supportedItemTypes
@@ -118,10 +119,11 @@ private fun EnterDoiContent(state: LibraryState, controller: LibraryController, 
     val clipboard = LocalClipboardManager.current
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             OutlinedTextField(value = add.doi, onValueChange = controller::setDoi,
                 label = { Text("DOI or doi.org link") }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                textStyle = MaterialTheme.typography.bodyMedium, colors = formFieldColors(),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
                 trailingIcon = if (add.doi.isNotEmpty()) { { IconButton(onClick = { controller.setDoi("") }) {
                     Icon(painterResource(R.drawable.ic_close), "Clear DOI")
                 } } } else null)
@@ -181,7 +183,7 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
         return ItemDraft(itemType, fields, creators.toMutableList(), typeGuessed = false)
     }
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             if (base.typeGuessed) item { Text("Crossref did not give a known type, so this is treated as a journal article. You can change the type below.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item {
@@ -199,7 +201,7 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
                 AddItemSection("Creators") {
                     creators.forEachIndexed { index, creator ->
                         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Creator ${index + 1} (${creator.role})", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)

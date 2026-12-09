@@ -61,6 +61,25 @@ internal fun AppTextField(value: String, onValueChange: (String) -> Unit, label:
         modifier = modifier.heightIn(min = 56.dp), shape = AppShapes.small, singleLine = true)
 }
 
+/**
+ * Shared form-field chrome: surface container, 1dp outline border, primary focus ring,
+ * onSurface text and onSurfaceVariant labels/placeholders. Disabled controls keep the
+ * default greyed-out colors.
+ */
+@Composable
+internal fun formFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = MaterialTheme.colorScheme.surface,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    focusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
 @Composable
 internal fun selectedOptionModifier(selected: Boolean): Modifier = Modifier.background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, AppShapes.small)
 

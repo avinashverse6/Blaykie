@@ -34,6 +34,7 @@ import org.blaykie.nativeapp.AppPrimaryButton
 import org.blaykie.nativeapp.BottomSheetShape
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.Space
+import org.blaykie.nativeapp.formFieldColors
 import org.blaykie.nativeapp.crossref.ItemDraft
 import org.blaykie.nativeapp.zotero.ItemTypeInfo
 import org.blaykie.nativeapp.zotero.SchemaField
@@ -215,12 +216,13 @@ private fun TypeChooserContent(state: LibraryState, form: ManualFormState, onPic
     val moreShown = more.filter { matches(it) }
     val animateItems = LocalAnimationsEnabled.current
     val entrances = rememberListEntrances()
-    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (manual.usingBasicTypes) item { Text("Showing basic types", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item {
             OutlinedTextField(value = form.typeQuery, onValueChange = { form.typeQuery = it },
                 placeholder = { Text("Search types") }, singleLine = true, shape = CircleShape,
-                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp))
+                textStyle = MaterialTheme.typography.bodyMedium, colors = formFieldColors(),
+                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) }, modifier = Modifier.fillMaxWidth().height(48.dp))
         }
         if (manual.typesLoading && manual.types.isEmpty()) item {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -330,7 +332,7 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
         form.pasteRows.clear(); form.pasteRows.addAll(parsed)
     }
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item(key = "basics") {
                 AddItemSection("Basics") {
                     if (titleField != null) ManualFieldEditor(titleField, form)
@@ -407,10 +409,11 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
 @Composable
 private fun PasteSection(form: ManualFormState, primaryRole: String) {
     var showAll by rememberSaveable { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedTextField(value = form.pasteText, onValueChange = { form.pasteText = it },
             label = { Text("One author per line, or separated by semicolons") },
-            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), minLines = 3)
+            shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyMedium, colors = formFieldColors(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), minLines = 3)
         val count = if (showAll) form.pasteRows.size else minOf(5, form.pasteRows.size)
         repeat(count) { index ->
             val row = form.pasteRows[index]
@@ -444,7 +447,7 @@ private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSche
                              onMove: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceVariant.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth().expandMotion()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Creator ${index + 1}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
                 IconButton(onClick = { onMove(-1) }, enabled = canMoveUp) { Icon(painterResource(R.drawable.ic_chevron_right), "Move up", Modifier.rotate(-90f)) }
@@ -454,7 +457,7 @@ private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSche
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 schema.creatorTypes.forEach { info ->
                     FilterChip(selected = row.role == info.type, onClick = { onChange(creatorRoleSelected(row, info.type)) },
-                        label = { Text(info.label) }, modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape,
+                        label = { Text(info.label) }, modifier = Modifier.minimumInteractiveComponentSize().height(36.dp), shape = CircleShape,
                         border = if (row.role == info.type) BorderStroke(1.dp, colors.primary) else BorderStroke(1.dp, colors.outline),
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
                 }
@@ -475,7 +478,8 @@ private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSche
                 Text("Use this for an organisation such as Ministry of Rural Development, or for a person who has only one name.",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 OutlinedTextField(value = row.name, onValueChange = { onChange(row.copy(name = it)) }, label = { Text("Name") },
-                    shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), singleLine = true)
+                    shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyMedium, colors = formFieldColors(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp), singleLine = true)
                 if (looksLikeLastFirst(row.name)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Looks like “Last, First”.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
@@ -490,15 +494,17 @@ private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSche
                     val wide = maxWidth >= 420.dp && LocalDensity.current.fontScale < 1.2f
                     val lastField: @Composable (Modifier) -> Unit = { modifier ->
                         OutlinedTextField(value = row.lastName, onValueChange = { onChange(row.copy(lastName = it)) },
-                            label = { Text("Last name") }, shape = RoundedCornerShape(12.dp), modifier = modifier.heightIn(min = 56.dp), singleLine = true)
+                            label = { Text("Last name") }, shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyMedium,
+                            colors = formFieldColors(), modifier = modifier.height(48.dp), singleLine = true)
                     }
                     val firstField: @Composable (Modifier) -> Unit = { modifier ->
                         OutlinedTextField(value = row.firstName, onValueChange = { onChange(row.copy(firstName = it)) },
-                            label = { Text("First name or initials") }, shape = RoundedCornerShape(12.dp), modifier = modifier.heightIn(min = 56.dp), singleLine = true)
+                            label = { Text("First name or initials") }, shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyMedium,
+                            colors = formFieldColors(), modifier = modifier.height(48.dp), singleLine = true)
                     }
                     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         lastField(Modifier.weight(1f)); firstField(Modifier.weight(1f))
-                    } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    } else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         lastField(Modifier.fillMaxWidth()); firstField(Modifier.fillMaxWidth())
                     }
                 }

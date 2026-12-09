@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.em
 import org.blaykie.nativeapp.AppPrimaryButton
 import org.blaykie.nativeapp.AppTextButton
 import org.blaykie.nativeapp.R
+import org.blaykie.nativeapp.formFieldColors
 import org.blaykie.nativeapp.docx.CitationFormatting
 import org.blaykie.nativeapp.docx.CitationItem
 import org.blaykie.nativeapp.zotero.ZoteroLibrary
@@ -171,8 +172,8 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
           Column(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().imeNestedScroll(), state = listState,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (editing) "Edit citation" else "Add citation", Modifier.weight(1f),
@@ -195,8 +196,8 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     if (!editing) item {
                         OutlinedTextField(value = state.query, onValueChange = controller::query,
                             placeholder = { Text("Search your Zotero library") }, singleLine = true, shape = CircleShape,
-                            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).onFocusChanged { EvidenceHook.event("search focus=${it.isFocused}") },
+                            textStyle = MaterialTheme.typography.bodyMedium, colors = formFieldColors(),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).onFocusChanged { EvidenceHook.event("search focus=${it.isFocused}") },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { EvidenceHook.event("keyboard search"); keyboard?.hide(); controller.search() }),
                             leadingIcon = { IconButton(onClick = controller::search) { Icon(painterResource(R.drawable.ic_search), "Search Zotero") } },
@@ -230,7 +231,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                                 result.citationItem().let { item ->
                                     val name = item.authors.take(2).joinToString(" & ") { it.last }.ifBlank { item.title.ifBlank { "Untitled reference" } }
                                     InputChip(selected = true, onClick = { controller.removeReference(result.key) },
-                                        modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).heightIn(min = 48.dp),
+                                        modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).minimumInteractiveComponentSize().height(36.dp),
                                         label = { Text("$name ${CitationFormatting.displayYear(item)}") },
                                         trailingIcon = { Icon(painterResource(R.drawable.ic_close), "Remove $name", Modifier.size(16.dp)) },
                                         shape = CircleShape, colors = InputChipDefaults.inputChipColors(selectedContainerColor = colors.primaryContainer,
@@ -307,12 +308,12 @@ private fun LibrarySelector(state: SearchState, controller: CitationSearchContro
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = state.library is ZoteroLibrary.Personal,
                 onClick = { controller.selectLibrary(ZoteroLibrary.Personal) }, label = { Text("My Library") },
-                modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape, border = if (state.library is ZoteroLibrary.Personal) BorderStroke(1.dp, colors.primary) else null,
+                modifier = Modifier.minimumInteractiveComponentSize().height(36.dp), shape = CircleShape, border = if (state.library is ZoteroLibrary.Personal) BorderStroke(1.dp, colors.primary) else null,
                 colors = FilterChipDefaults.filterChipColors(containerColor = colors.surfaceVariant, selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
             state.groups.forEach { group ->
                 FilterChip(selected = (state.library as? ZoteroLibrary.Group)?.group?.id == group.id,
                     onClick = { controller.selectLibrary(ZoteroLibrary.Group(group)) }, label = { Text(group.name) },
-                    modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape, border = if ((state.library as? ZoteroLibrary.Group)?.group?.id == group.id) BorderStroke(1.dp, colors.primary) else null,
+                    modifier = Modifier.minimumInteractiveComponentSize().height(36.dp), shape = CircleShape, border = if ((state.library as? ZoteroLibrary.Group)?.group?.id == group.id) BorderStroke(1.dp, colors.primary) else null,
                     colors = FilterChipDefaults.filterChipColors(containerColor = colors.surfaceVariant, selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
             }
         }
@@ -340,8 +341,8 @@ private fun CitationOptionsToggle(state: SearchState, expanded: Boolean, onToggl
     val angle by androidx.compose.animation.core.animateFloatAsState(if (expanded) -90f else 90f,
         animationSpec = tween(if (LocalAnimationsEnabled.current) 150 else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "Options")
     Surface(onClick = onToggle, shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant,
-        modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 56.dp)) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(citationSlidersIcon, null, Modifier.size(22.dp), tint = colors.primary)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -366,7 +367,7 @@ private fun CitationStyleControl(state: SearchState, controller: CitationSearchC
                 val selected = state.style == mode
                 Box(Modifier.weight(1f).height(48.dp)
                     .selectable(selected = selected, role = Role.RadioButton, onClick = { controller.style(mode) })
-                    .padding(3.dp), contentAlignment = Alignment.Center) {
+                    .padding(horizontal = 3.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
                     Crossfade(targetState = selected, modifier = Modifier.fillMaxSize(), animationSpec = tween(if (LocalAnimationsEnabled.current) 150 else 0), label = "Citation style") { active ->
                         Surface(shape = CircleShape, color = if (active) colors.primaryContainer else Color.Transparent,
                             shadowElevation = if (active) 2.dp else 0.dp) {

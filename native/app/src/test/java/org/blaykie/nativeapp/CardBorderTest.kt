@@ -38,7 +38,8 @@ class CardBorderTest {
             section(components, "internal fun AppSecondaryButton", "internal fun AppTextButton"),
         )
         controls.forEach { assertFalse("Interactive controls must not use cardBorder", it.contains("cardBorder()")) }
-        assertTrue(options.contains("unfocusedBorderColor = colors.outline"))
+        assertTrue(options.contains("formFieldColors()"))
+        assertTrue(components.contains("unfocusedBorderColor = MaterialTheme.colorScheme.outline"))
         assertTrue(controls[0].contains("Role.RadioButton"))
         assertTrue(controls[1].contains("if (selected) colors.primary else colors.outline"))
         assertTrue(controls[3].contains("BorderStroke(1.dp, colors.outline)"))

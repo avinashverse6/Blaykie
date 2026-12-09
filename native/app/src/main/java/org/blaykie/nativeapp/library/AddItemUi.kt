@@ -1,6 +1,7 @@
 package org.blaykie.nativeapp.library
 
 import org.blaykie.nativeapp.cardBorder
+import org.blaykie.nativeapp.formFieldColors
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -84,7 +85,7 @@ internal fun AddItemFooter(secondary: String, onSecondary: () -> Unit, primary: 
 internal fun AddItemSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(20.dp), color = colors.surface, border = BorderStroke(1.dp, cardBorder()), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             content()
         }
@@ -96,7 +97,7 @@ internal fun CollapsibleItemSection(title: String, count: Int, expanded: Boolean
                                     content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(20.dp), color = colors.surface, border = BorderStroke(1.dp, cardBorder()), modifier = Modifier.fillMaxWidth().expandMotion()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             TextButton(onClick = onToggle, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text("▾", Modifier.rotate(animatedChevron(expanded)))
@@ -111,7 +112,9 @@ internal fun CollapsibleItemSection(title: String, count: Int, expanded: Boolean
 internal fun AddFormField(value: String, label: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
                           singleLine: Boolean = false, minLines: Int = 1, supportingText: @Composable (() -> Unit)? = null) {
     OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) },
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(12.dp),
+        modifier = modifier.fillMaxWidth().then(
+            if (minLines == 1 && supportingText == null) Modifier.height(48.dp) else Modifier.heightIn(min = 48.dp)),
+        shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyMedium, colors = formFieldColors(),
         singleLine = singleLine, minLines = minLines, supportingText = supportingText)
 }
 
