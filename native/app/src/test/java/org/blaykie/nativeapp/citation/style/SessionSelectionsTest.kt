@@ -61,4 +61,40 @@ class SessionSelectionsTest {
         assertNull(recovered.styleMessage); assertNull(recovered.languageMessage)
         assertEquals("old", restored.debugCitationStyleId); assertEquals("fr-FR", restored.debugCitationLanguage)
     }
+    @Test fun settingsStyleWinsOnOpenReopenAndWhileOpenForBothSwitchStates() {
+        val stored = Session("uri", "paper.docx", "source") // new or previously saved APA document
+        val bundled = listOf(StyleChoice(null, "APA"), StyleChoice("asa", "ASA"), StyleChoice("chicago", "Chicago"))
+        for (imports in listOf(false, true)) {
+            fun effective(settings: String?, fallback: String?, inventory: List<StyleChoice> = bundled): Session {
+                val selected = sessionStyle(settings, fallback, inventory)
+                val resolved = reconcileAvailableSelections(OptionalSelectionState(selected, null, true), stored,
+                    imports, true, inventory, emptyList())
+                return withSessionSelection(stored, resolved)
+            }
+            // Same selection path is used for a new import and an existing APA document.
+            assertEquals("asa", effective("asa", null).debugCitationStyleId)
+            assertEquals("chicago", effective("chicago", null).debugCitationStyleId)
+            assertNull(stored.debugCitationStyleId)
+            assertNull(effective(null, "asa").debugCitationStyleId) // built-in APA remains a real choice
+            assertEquals("chicago", effective("removed", "chicago").debugCitationStyleId)
+            assertNull(effective("removed", null).debugCitationStyleId)
+            assertNull(effective("asa", "chicago", listOf(StyleChoice(null, "APA"))).debugCitationStyleId)
+        }
+    }
+
+    @Test fun privateSettingsStyleRespectsImportSwitchAndDoesNotModifyJournal() {
+        val stored = old.copy(debugCitationStyleId = null)
+        val imported = StyleChoice("private:style", "Imported")
+        for (imports in listOf(false, true)) {
+            val inventory = listOf(StyleChoice(null, "APA"), StyleChoice("bundled", "Bundled")) +
+                if (imports) listOf(imported) else emptyList()
+            val id = sessionStyle(imported.id, "bundled", inventory)
+            val resolved = reconcileAvailableSelections(OptionalSelectionState(id, null, true), stored,
+                imports, true, inventory, emptyList())
+            val effective = withSessionSelection(stored, resolved)
+            assertEquals(if (imports) imported.id else "bundled", effective.debugCitationStyleId)
+            assertNull(stored.debugCitationStyleId)
+        }
+    }
+
 }

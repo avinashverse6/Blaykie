@@ -7,6 +7,18 @@ import org.blaykie.nativeapp.csl.StyleChoice
 import org.blaykie.nativeapp.csl.resolveStyleLanguage
 import org.blaykie.nativeapp.session.Session
 
+/** APA is always available; an unavailable Settings style leaves the document choice intact. */
+internal fun sessionStyle(settingsStyle: String?, documentStyle: String?, choices: List<StyleChoice>): String? =
+    if (settingsStyle == null || choices.singleOrNull { it.id == settingsStyle && it.disabledReason == null } != null)
+        settingsStyle else documentStyle
+
+/** Overlay the transient processor selection without changing the journal session. */
+internal fun withSessionSelection(session: Session, selection: Session): Session = session.copy(
+    debugCitationStyleId = selection.debugCitationStyleId,
+    debugCitationLanguage = selection.debugCitationLanguage,
+    debugCitationLanguageExplicit = selection.debugCitationLanguageExplicit,
+)
+
 /** Reconcile using only the inventory allowed by the import switch. */
 internal fun reconcileAvailableSelections(
     stored: OptionalSelectionState, legacy: Session, importsEnabled: Boolean, bundledStylesAvailable: Boolean,
