@@ -73,6 +73,18 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
     val fonts = remember { mutableMapOf<String, FontFamily?>() }
     val tableScroll = remember(state) { mutableMapOf<Int, ScrollState>() }
     val content = state.page
+    val bodyTypography = MaterialTheme.typography.bodyLarge
+    // References match the body paragraphs' sp size and line height instead of the theme's bodyLarge.
+    val referencesStyle = remember(content, bodyTypography) {
+        val paragraph = content?.items?.asSequence()
+            ?.mapNotNull { (it as? MobilePageItem.Block)?.content as? RenderParagraph }
+            ?.firstOrNull { it.headingLevel == null && it.runs.isNotEmpty() }
+        if (paragraph == null) null else {
+            val defaultSize = paragraph.defaultFontSize(bodyTypography.fontSize.value)
+            val size = paragraph.runs.maxOf { it.format.sizePoints?.coerceIn(6f, 100f) ?: defaultSize }
+            bodyTypography.copy(fontSize = size.sp, lineHeight = paragraph.lineHeightPoints(defaultSize).sp)
+        }
+    }
     val lightPageAvailable = state.view == DocumentView.Print && MaterialTheme.colorScheme.background.luminance() < .5f
     val list = if (state.view == DocumentView.Print) state.printScroll else state.scroll
     var showToggle by remember(state, state.view) { mutableStateOf(true) }
@@ -134,7 +146,7 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                         if (result == null) item { BibliographyStatus(footer, Modifier.padding(vertical = 12.dp)) }
                         else {
                             if (result.end.bibliography.isEmpty() && result.missingCitations.isEmpty()) item { Text("No citations yet.") }
-                            bibliography(result.end.bibliography)
+                            bibliography(result.end.bibliography, referencesStyle)
                             if (footer.lookupAttempted) item { androidx.compose.material3.TextButton(onClick = footer.retry) { Text("Retry") } }
                             result.missingNote?.let { note -> item { Text(note, style = MaterialTheme.typography.titleSmall) } }
                             items(result.missingCitations) { Text(it, style = MaterialTheme.typography.bodyMedium) }

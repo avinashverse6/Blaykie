@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -105,8 +106,8 @@ internal fun BibliographyPreviewScreen(project: DocxProject, styleKey: Any, opti
     }
 }
 
-internal fun LazyListScope.bibliography(paragraphs: List<EndPreviewParagraph>) {
-    items(paragraphs.size) { index -> PreviewParagraph(paragraphs[index], centered = index == 0) }
+internal fun LazyListScope.bibliography(paragraphs: List<EndPreviewParagraph>, bodyStyle: TextStyle? = null) {
+    items(paragraphs.size) { index -> PreviewParagraph(paragraphs[index], centered = index == 0, bodyStyle = bodyStyle) }
 }
 
 @Composable
@@ -125,7 +126,7 @@ internal fun BibliographyStatus(state: BibliographyViewState, modifier: Modifier
 }
 
 @Composable
-internal fun PreviewParagraph(paragraph: EndPreviewParagraph, centered: Boolean = false) {
+internal fun PreviewParagraph(paragraph: EndPreviewParagraph, centered: Boolean = false, bodyStyle: TextStyle? = null) {
     val text = buildAnnotatedString {
         paragraph.runs.forEach { run ->
             withStyle(SpanStyle(
@@ -136,7 +137,7 @@ internal fun PreviewParagraph(paragraph: EndPreviewParagraph, centered: Boolean 
             )) { append(run.text) }
         }
     }
-    Text(text, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge.copy(
+    Text(text, Modifier.fillMaxWidth(), style = (bodyStyle ?: MaterialTheme.typography.bodyLarge).copy(
         textAlign = if (centered) TextAlign.Center else TextAlign.Start,
         textIndent = TextIndent(restLine = (paragraph.hangingTwips / 20f).sp),
     ))
