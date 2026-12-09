@@ -39,7 +39,7 @@ class RemovalReconciliationTest {
         val fake = FakeCoordinator(OptionalSelectionState("selected", "fr-FR", true), before)
         fake.remove(before.copy(choices = listOf(apa, other)))
         assertEquals("selected", fake.settings.styleId)
-        assertEquals("Selected citation style is unavailable; using built-in APA.", fake.settings.styleMessage)
+        assertEquals("Selected citation style is unavailable; using the built-in citation style.", fake.settings.styleMessage)
         assertNull(fake.session.debugCitationStyleId)
         assertEquals(1, fake.signals)
     }

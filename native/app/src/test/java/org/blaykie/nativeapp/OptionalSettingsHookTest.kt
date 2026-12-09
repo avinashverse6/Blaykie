@@ -8,8 +8,9 @@ import org.junit.Test
 
 class OptionalSettingsHookTest {
     @Test fun hookVisibilityRespectsVariantAndSwitch() {
-        assertFalse(settingsSectionVisible(false))
-        assertEquals(BuildConfig.CSL_RUNTIME_INCLUDED, settingsSectionVisible(true))
+        for (bundled in listOf(false, true)) for (imports in listOf(false, true)) {
+            assertEquals(BuildConfig.CSL_RUNTIME_INCLUDED && (bundled || imports), settingsSectionVisible(imports, bundled))
+        }
     }
 
     @Test fun optionalRowsReadSnapshotsAndWriteThroughFakeStore() {
@@ -35,7 +36,7 @@ class OptionalSettingsHookTest {
         val root = listOf(File("../.."), File("."), File("../../.."))
             .first { File(it, "native/app/build.gradle.kts").isFile }
         val stub = File(root, "native/app/src/release/java/org/blaykie/nativeapp/citation/style/SettingsExtraSection.kt").readText()
-        assertTrue(stub.contains("internal fun settingsSectionVisible(enabled: Boolean): Boolean = false"))
+        assertTrue(stub.contains("internal fun settingsSectionVisible(enabled: Boolean, bundled: Boolean = false): Boolean = false"))
         assertTrue(stub.contains("internal fun SettingsExtraSection(settings: Settings, store: SettingsStore) = Unit"))
     }
 }

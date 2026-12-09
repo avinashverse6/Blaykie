@@ -57,7 +57,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.blaykie.nativeapp.account.AccountController
 import org.blaykie.nativeapp.account.AccountGate
-import org.blaykie.nativeapp.account.AccountSection
+import org.blaykie.nativeapp.account.AccountScreen
+import org.blaykie.nativeapp.account.accountSupportingLine
 import org.blaykie.nativeapp.account.AccountState
 import org.blaykie.nativeapp.account.AccountStore
 import org.blaykie.nativeapp.account.AndroidKeyCipher
@@ -66,7 +67,9 @@ import org.blaykie.nativeapp.citation.CitationSearchController
 import org.blaykie.nativeapp.citation.style.builtInSession
 import org.blaykie.nativeapp.citation.style.CitationStyleBanner
 import org.blaykie.nativeapp.citation.style.CitationStyleSubtitle
-import org.blaykie.nativeapp.citation.style.reconcileSelections
+import org.blaykie.nativeapp.citation.style.reconcileAvailableSelections
+import org.blaykie.nativeapp.citation.style.sessionStyle
+import org.blaykie.nativeapp.citation.style.withSessionSelection
 import org.blaykie.nativeapp.citation.style.inventoryRevision
 import org.blaykie.nativeapp.csl.StyleRegistry
 import org.blaykie.nativeapp.csl.LocaleImportStore
@@ -80,6 +83,8 @@ import org.blaykie.nativeapp.citation.CitationSearchScreen
 import org.blaykie.nativeapp.citation.insertionPoint
 import org.blaykie.nativeapp.export.DOCX_MIME
 import org.blaykie.nativeapp.render.BibliographyMenu
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import org.blaykie.nativeapp.render.MobileDocumentScreen
 import org.blaykie.nativeapp.render.MobileDocumentState
 import org.blaykie.nativeapp.export.preparePreviewReferences
@@ -89,6 +94,13 @@ import org.blaykie.nativeapp.export.beginExport
 import org.blaykie.nativeapp.export.ExportScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import org.blaykie.nativeapp.update.UpdateController
+import org.blaykie.nativeapp.update.UpdatePreferences
+import org.blaykie.nativeapp.update.ReleaseInfo
+import org.blaykie.nativeapp.update.UpdatePresentation
+import org.blaykie.nativeapp.update.UpdatesGroup
+import org.blaykie.nativeapp.update.shouldShowVersion
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.blaykie.nativeapp.document.DocumentRepository
 import org.blaykie.nativeapp.document.DocumentsScreen
 import org.blaykie.nativeapp.document.OpenDocument
@@ -120,6 +132,7 @@ class MainActivity : ComponentActivity() {
             ThemeMode.System -> R.style.Theme_Blaykie
         })
         super.onCreate(savedInstanceState)
+        EvidenceHook.event("activity create saved=${savedInstanceState != null}")
         CrashLog.install(filesDir)
         val settingsStore = SettingsStore(applicationContext)
         val sessions = SessionStore(filesDir)
@@ -131,6 +144,8 @@ class MainActivity : ComponentActivity() {
         val exportController = ViewModelProvider(this, ExportController.Factory(applicationContext, sessions, accountStore))[ExportController::class.java]
         setContent {
             val settings by settingsStore.settings.collectAsState(initial = null)
+            // Only changes to open/closed affect the host; search text never invalidates it.
+            val citationOpen by remember(citationSearch) { citationSearch.state.map { it.open }.distinctUntilChanged() }.collectAsState(initial = false)
             val selectedTheme = settings?.theme ?: launchTheme
             val dark = when (selectedTheme) { ThemeMode.System -> isSystemInDarkTheme(); ThemeMode.Light -> false; ThemeMode.Dark -> true }
             LaunchedEffect(settings?.theme) {
@@ -157,12 +172,17 @@ class MainActivity : ComponentActivity() {
             val density = LocalDensity.current
             val textSize = settings?.textSize ?: TextSize.Normal
             val scaled = remember(density, textSize) { Density(density.density, density.fontScale * textSize.scale) }
-            CompositionLocalProvider(LocalDensity provides scaled) {
-                MaterialTheme(colorScheme = visualColors(dark), typography = visualTypography) {
-                    Surface(Modifier.fillMaxSize()) {
-                        // Insets are consumed by systemBarsPadding before imePadding, so the
-                        // navigation bar is not added a second time when the IME is visible.
-                        Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+            val systemAnimations = rememberSystemAnimationsEnabled()
+            CompositionLocalProvider(LocalDensity provides scaled,
+                LocalSystemAnimationsEnabled provides systemAnimations,
+                LocalAnimationsEnabled provides animationsEnabled(settings?.animations ?: true, if (systemAnimations) 1f else 0f),
+                LocalVibrationEnabled provides (settings?.vibration ?: false)) {
+                MaterialTheme(colorScheme = visualColors(dark), typography = visualTypography, shapes = visualShapes) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        // The citation overlay handles its own IME inset. Other screens keep
+                        // the existing root IME behavior, with system bar insets consumed first.
+                        Box(if (citationOpen) Modifier.fillMaxSize().systemBarsPadding()
+                            else Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                             val loadedSettings = settings
                             if (loadedSettings != null) {
                                 AccountGate(this@MainActivity, account) { AppScreens(this@MainActivity, settingsStore, loadedSettings, account, citationSearch, exportController, accountStore) }
@@ -176,7 +196,18 @@ class MainActivity : ComponentActivity() {
 
     private var accountController: AccountController? = null
 
+    override fun onStart() { super.onStart(); EvidenceHook.event("activity start") }
+    override fun onResume() { super.onResume(); EvidenceHook.event("activity resume") }
+    override fun onPause() { EvidenceHook.event("activity pause"); super.onPause() }
+    override fun onStop() { EvidenceHook.event("activity stop"); super.onStop() }
+    override fun onDestroy() { EvidenceHook.event("activity destroy changing=$isChangingConfigurations"); super.onDestroy() }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) { super.onConfigurationChanged(newConfig); EvidenceHook.event("activity configuration") }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); EvidenceHook.event("window focus=$hasFocus") }
+    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); EvidenceHook.event("trim memory=$level") }
+    override fun onLowMemory() { super.onLowMemory(); EvidenceHook.event("low memory") }
+
     override fun onNewIntent(intent: Intent) {
+        EvidenceHook.event("activity new intent")
         super.onNewIntent(intent)
         setIntent(intent)
         accountController?.handleOAuthCallback(intent.data)
@@ -186,12 +217,47 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AppScreens(context: Context, settingsStore: SettingsStore, settings: Settings, account: AccountController, citationSearch: CitationSearchController, exportController: ExportController, accountStore: AccountStore) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val vibrationEnabled = LocalVibrationEnabled.current
     val accountState by account.state.collectAsState()
     val searchState by citationSearch.state.collectAsState()
     val exportState by exportController.state.collectAsState()
     val scope = rememberCoroutineScope()
     var screenName by rememberSaveable { mutableStateOf(Screen.HOME.name) }
     var screen by remember { mutableStateOf(Screen.valueOf(screenName)) }
+    var selectedTab by rememberSaveable(stateSaver = rootTabSaver) { mutableStateOf(RootTab.DOCUMENTS) }
+    val rootHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val libraryModel = remember(context, accountStore) {
+        ViewModelProvider(context as ComponentActivity, LibraryNavigationModel.Factory(accountStore))[LibraryNavigationModel::class.java]
+    }
+    libraryModel.accountChanged(accountState.account)
+    val libraryController = libraryModel.controller
+    val updateController = remember(context, settingsStore) {
+        ViewModelProvider(context as ComponentActivity, UpdateController.Factory(settingsStore))[UpdateController::class.java]
+    }
+    val updatePreferences by settingsStore.updatePreferences.collectAsState(initial = UpdatePreferences())
+    val updateStatus by updateController.status.collectAsState()
+    val debugFlow = remember { UpdateDebugHook.extension?.overrideRelease ?: MutableStateFlow<ReleaseInfo?>(null) }
+    val debugRelease by debugFlow.collectAsState()
+    val debugSkipped by updateController.debugSkipped.collectAsState()
+    val debugLater by updateController.debugLater.collectAsState()
+    LaunchedEffect(debugRelease) { if (debugRelease == null) updateController.resetDebug() }
+    val candidate = debugRelease ?: updatePreferences.version?.let { ReleaseInfo(it, updatePreferences.url.orEmpty(), "", "") }
+    val available = candidate?.takeIf {
+        shouldShowVersion(it.version, BuildConfig.VERSION_NAME, if (debugRelease != null) null else updatePreferences.skippedVersion) &&
+            (debugRelease == null || !debugSkipped)
+    }
+    val update = UpdatePresentation(updatePreferences, updateController,
+        if (debugRelease != null) "Update available: ${debugRelease!!.version}" else updateStatus,
+        available, available != null && if (debugRelease != null) !debugLater else updatePreferences.laterAt == 0L,
+        debugRelease != null, debugRelease)
+    val updateLifecycle = (context as ComponentActivity).lifecycle
+    var updateResumed by remember(updateLifecycle) { mutableStateOf(updateLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(updateLifecycle) {
+        val observer = LifecycleEventObserver { _, _ -> updateResumed = updateLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+        updateLifecycle.addObserver(observer)
+        onDispose { updateLifecycle.removeObserver(observer) }
+    }
     val documents = remember(context) { DocumentRepository(context) }
     var documentRows by remember { mutableStateOf<List<StoredDocument>>(emptyList()) }
     var activeId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -208,37 +274,54 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     var selectionEnd by rememberSaveable { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var selectionSync by remember { mutableStateOf(false) }
+    val updateSafe = updateResumed && !loading && !selectionSync && screen == Screen.HOME && selectedTab != RootTab.LIBRARY
+    DisposableEffect(updateSafe) { onDispose { if (updateSafe) updateController.cancelAll() } }
+    LaunchedEffect(updateSafe, updatePreferences.automatic, debugRelease) {
+        if (updateSafe && updatePreferences.automatic && debugRelease == null) updateController.checkAutomatic()
+        else updateController.cancelAutomatic()
+    }
     var documentStyle by remember { mutableStateOf<String?>(null) }
+    var configuredStyle by remember { mutableStateOf<String?>(null) }
+    var sessionSelection by remember { mutableStateOf<Session?>(null) }
     var documentLanguage by remember { mutableStateOf("en-US") }
     var documentLanguageExplicit by remember { mutableStateOf(false) }
     var observedSettingsSelection by remember { mutableStateOf(settings.styleId to settings.languageTag) }
     var message by remember { mutableStateOf("") }
     var crashText by remember { mutableStateOf("") }
     var inserting by remember { mutableStateOf(false) }
-    val latestCustomStyles by rememberUpdatedState(settings.customCitationStyles)
+    val cslAvailable = citationStylesAvailable(settings.customCitationStyles, StyleRegistry.hasBundledStyles)
+    val latestCustomStyles by rememberUpdatedState(cslAvailable)
+    val latestImportsEnabled by rememberUpdatedState(settings.customCitationStyles)
+    val latestSettings by rememberUpdatedState(settings)
 
-    suspend fun resolveSelections(value: Session, style: String?, language: String, explicit: Boolean, enabled: Boolean): Session {
-        if (!enabled) return builtInSession(value)
+    suspend fun resolveSelections(value: Session, style: String?, language: String, explicit: Boolean, importsEnabled: Boolean,
+                                  settingsStyle: String? = style): Pair<String?, Session> {
+        if (!citationStylesAvailable(importsEnabled, StyleRegistry.hasBundledStyles)) return style to builtInSession(value)
         val (choices, locales) = withContext(Dispatchers.IO) {
-            val styles = runCatching { StyleRegistry.load({ context.assets.open(it) }, java.io.File(context.filesDir, "styles")) }.getOrDefault(emptyList())
-            val locales = runCatching { LocaleImportStore(java.io.File(context.filesDir, "locales")).list() }.getOrDefault(emptyList())
+            val styles = runCatching { StyleRegistry.load({ context.assets.open(it) }, if (importsEnabled) java.io.File(context.filesDir, "styles") else null) }.getOrDefault(emptyList())
+            val locales = if (importsEnabled) runCatching { LocaleImportStore(java.io.File(context.filesDir, "locales")).list() }.getOrDefault(emptyList()) else emptyList()
             styleChoices(styles) to locales
         }
-        val requested = OptionalSelectionState(style, language.takeIf { explicit }, styleInitialized = true)
-        return reconcileSelections(requested, value, false, choices, locales).second
+        val selected = sessionStyle(settingsStyle, style, choices)
+        val requested = OptionalSelectionState(selected, language.takeIf { explicit }, styleInitialized = true)
+        return selected to reconcileAvailableSelections(requested, value, importsEnabled, StyleRegistry.hasBundledStyles, choices, locales)
     }
     suspend fun accept(loaded: Loaded, opened: OpenDocument) {
         val saved = opened.state
         val style = saved.citationStyle.takeUnless { it == "apa" }
-        val resolved = resolveSelections(loaded.session, style, saved.citationLanguage, saved.citationLanguageExplicit, latestCustomStyles)
-        if (resolved != loaded.session) opened.store.save(resolved)
+        // Keep the journal's existing reconciliation and document choice unchanged.
+        val (_, stored) = resolveSelections(loaded.session, style, saved.citationLanguage, saved.citationLanguageExplicit, latestImportsEnabled)
+        if (stored != loaded.session) opened.store.save(stored)
+        val (selected, effective) = resolveSelections(stored, style, saved.citationLanguage, saved.citationLanguageExplicit, latestImportsEnabled, latestSettings.styleId)
         activeStore = opened.store
         activeId = opened.id
         documentStyle = style
         documentLanguage = saved.citationLanguage
         documentLanguageExplicit = saved.citationLanguageExplicit
-        session = resolved; project = loaded.project
-        val draft = resolved.draft
+        configuredStyle = selected
+        sessionSelection = effective
+        session = stored; project = loaded.project
+        val draft = stored.draft
         if (draft != null) {
             val restoreSelection = screen == Screen.EDITOR && selectionBlock == draft.block
             val start = if (restoreSelection) selectionStart.coerceIn(0, draft.text.length) else 0
@@ -256,6 +339,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         }
     }
     fun navigate(target: Screen) {
+        EvidenceHook.event("route ${target.name}")
         if (screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW) && target != screen) session?.let(::recordDocumentState)
         screen = target; screenName = target.name
     }
@@ -322,6 +406,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         if (persist(current.copy(draft = draft))) {
             field = TextFieldValue(draft.text)
             selectionBlock = block; selectionStart = 0; selectionEnd = 0
+            EvidenceHook.event("scroll paragraph=$block caller=editParagraph")
             mobile.focusParagraph(block)
             message = ""
             navigate(Screen.EDITOR)
@@ -352,11 +437,15 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             Screen.DOCUMENT, Screen.MOBILE_VIEW -> navigate(Screen.HOME)
             Screen.EXPORT -> if (exportState.phase in setOf(ExportPhase.IDLE, ExportPhase.DONE)) { exportController.reset(); navigate(Screen.DOCUMENT) } else if (exportState.phase == ExportPhase.PREPARING) exportController.cancelLookup()
             Screen.SETTINGS -> navigate(Screen.HOME)
-            Screen.ABOUT, Screen.LAST_CRASH -> navigate(Screen.SETTINGS)
+            Screen.ABOUT, Screen.LAST_CRASH -> navigate(Screen.HOME)
             Screen.HOME -> Unit
         }
     }
-    BackHandler(enabled = screen != Screen.HOME) { if (searchState.open) citationSearch.close() else back() }
+    BackHandler(enabled = screen != Screen.HOME || selectedTab != RootTab.DOCUMENTS) {
+        if (searchState.open) { EvidenceHook.event("overlay dismiss=back"); citationSearch.close() }
+        else if (screen != Screen.HOME) back()
+        else selectedTab = RootTab.DOCUMENTS
+    }
     LaunchedEffect(accountState.account, searchState.open) {
         if (searchState.open) citationSearch.refreshAccount()
     }
@@ -444,8 +533,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 }
                 activate(opened, restoring = false)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) {
-                message = "This file could not be opened as a Word document."
+            catch (e: Exception) {
+                message = if (e is org.blaykie.nativeapp.docx.UnsafeDocxException) e.message.orEmpty() else "This file could not be opened as a Word document."
                 documentRows = withContext(Dispatchers.IO) { documents.list() }
             } finally { loading = false }
         }
@@ -468,67 +557,80 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         catch (_: Exception) { exportController.message(if (open) "Could not open the document." else "Could not open the share sheet.") }
     }
     val useBuiltInForSession: (String?) -> Boolean = { id ->
-        // Host fallback changes the effective processor, not the document's saved choice.
-        session?.let { persist(it.copy(debugCitationStyleId = id)) } ?: false
+        // Host fallback changes only the effective processor, not the journal or document choice.
+        val selection = sessionSelection
+        if (selection == null) false else { sessionSelection = selection.copy(debugCitationStyleId = id); true }
     }
     val useBuiltInForCurrentSession: () -> Boolean = {
-        val previous = documentStyle
-        documentStyle = null
-        val saved = useBuiltInForSession(null)
-        if (!saved) documentStyle = previous
-        saved
+        if (useBuiltInForSession(null)) { configuredStyle = null; true } else false
     }
     val removalRevision by inventoryRevision.collectAsState()
-    LaunchedEffect(settings.styleId, settings.languageTag, settings.customCitationStyles, removalRevision) {
+    LaunchedEffect(settings.styleId, settings.languageTag, settings.customCitationStyles, removalRevision, activeId) {
         val selection = settings.styleId to settings.languageTag
         val previous = observedSettingsSelection
         observedSettingsSelection = selection
         if (!settings.customCitationStyles) exportController.disableOptionalExport()
         val current = session ?: return@LaunchedEffect
-        val style = if (selection.first != previous.first) selection.first else documentStyle
         val languageChanged = selection.second != previous.second
         val language = if (languageChanged) selection.second ?: "en-US" else documentLanguage
         val explicit = if (languageChanged) selection.second != null else documentLanguageExplicit
         selectionSync = true
         try {
-            val resolved = resolveSelections(current, style, language, explicit, settings.customCitationStyles)
+            val (selected, resolved) = resolveSelections(current, documentStyle, language, explicit, settings.customCitationStyles, selection.first)
             val latest = session
             if (latest != null && latest.sourceName == current.sourceName) {
-                val updated = latest.copy(debugCitationStyleId = resolved.debugCitationStyleId,
-                    debugCitationLanguage = resolved.debugCitationLanguage,
-                    debugCitationLanguageExplicit = resolved.debugCitationLanguageExplicit)
-                val previousChoice = Triple(documentStyle, documentLanguage, documentLanguageExplicit)
-                documentStyle = style; documentLanguage = language; documentLanguageExplicit = explicit
-                if (updated == latest) recordDocumentState(latest)
-                else if (!persist(updated)) {
-                    documentStyle = previousChoice.first
-                    documentLanguage = previousChoice.second
-                    documentLanguageExplicit = previousChoice.third
+                // Language settings retain their existing per-document behavior; style is transient.
+                if (languageChanged) {
+                    val (_, stored) = resolveSelections(latest, documentStyle, language, explicit, settings.customCitationStyles)
+                    val previousLanguage = documentLanguage to documentLanguageExplicit
+                    documentLanguage = language; documentLanguageExplicit = explicit
+                    if (!persist(stored)) {
+                        documentLanguage = previousLanguage.first; documentLanguageExplicit = previousLanguage.second
+                        return@LaunchedEffect
+                    }
                 }
+                configuredStyle = selected
+                sessionSelection = resolved
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { message = "Could not load the session settings." }
         finally { selectionSync = false }
     }
-    val saveAutomaticCitationLanguage: (String) -> Boolean = { tag -> session?.let { persist(it.copy(debugCitationLanguage = tag)) } ?: false }
-    CitationStyleSession(context, session, settings.customCitationStyles, screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW, Screen.EDITOR, Screen.EXPORT, Screen.BIBLIOGRAPHY), !loading && !selectionSync, useBuiltInForSession, saveAutomaticCitationLanguage)
+    val effectiveSession = session?.let { current -> sessionSelection?.let { withSessionSelection(current, it) } ?: current }
+    val saveAutomaticCitationLanguage: (String) -> Boolean = { tag ->
+        val selection = sessionSelection
+        if (selection == null) false else { sessionSelection = selection.copy(debugCitationLanguage = tag); true }
+    }
+    CitationStyleSession(context, effectiveSession, cslAvailable, settings.customCitationStyles, screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW, Screen.EDITOR, Screen.EXPORT, Screen.BIBLIOGRAPHY), !loading && !selectionSync, useBuiltInForSession, saveAutomaticCitationLanguage)
     if (loading || selectionSync) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
     when (screen) {
-        Screen.HOME -> HomeScreen(documentRows, message,
+        Screen.HOME -> rootHolder.SaveableStateProvider("home") { HomeScreen(documentRows, message,
             onAdd = {
                 try { picker.launch(arrayOf(DOCX_MIME)) }
                 catch (_: Exception) { message = "Could not open the file picker." }
             },
-            onOpen = ::openDocument, onRename = ::renameDocument, onDelete = ::deleteDocument, onSettings = { navigate(Screen.SETTINGS) },
+            onOpen = ::openDocument, onRename = ::renameDocument, onDelete = ::deleteDocument,
             textSize = settings.textSize,
-            extraStep = if (settings.customCitationStyles) HomeExtraStep("Choose your citation style", R.drawable.ic_style_format) else null,
-            accountStore = accountStore, libraryGroupId = settings.libraryGroupId,
+            extraStep = if (cslAvailable) HomeExtraStep("Choose your citation style", R.drawable.ic_style_format) else null,
+            libraryController = libraryController, libraryGroupId = settings.libraryGroupId,
             onLibraryChoice = { id -> scope.launch { settingsStore.setLibraryGroupId(id) } },
             onSignIn = { account.openKey(false) }, onAllowEditing = { account.startOAuth(writeAccess = true) },
-        )
+            selectedTab = selectedTab, screenName = screen.name, update = update,
+            onSelectTab = { tab ->
+                val (next, reselected) = rootTabSelection(selectedTab, tab)
+                if (reselected && tab == RootTab.LIBRARY) libraryController.resetToLibraries()
+                selectedTab = next
+            },
+            settingsContent = {
+                SettingsScreen(settings, settingsStore, accountState, update = update, oauthAvailable = account.oauthAvailable, onSignIn = { account.startOAuth() }, onBack = { selectedTab = RootTab.DOCUMENTS }, onChangeKey = { account.openKey(false) }, onRemoveKey = { account.remove() }, onAbout = { navigate(Screen.ABOUT) }, onCrash = {
+                    crashText = try { File(context.filesDir, "crash.log").readText() } catch (_: Exception) { "No crash recorded." }
+                    navigate(Screen.LAST_CRASH)
+                }, root = true)
+            },
+        ) }
         Screen.DOCUMENT, Screen.MOBILE_VIEW -> Column(Modifier.fillMaxSize()) {
             val p = project
             val current = session
@@ -540,9 +642,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                     if (current != null) BibliographyMenu(current.bibliography,
                         onChange = { persist(current.copy(bibliography = it)) }, onPreview = { navigate(Screen.BIBLIOGRAPHY) })
                 },
-                extraSubtitle = { CitationStyleSubtitle(context, session, settings.customCitationStyles) },
+                extraSubtitle = { CitationStyleSubtitle(context, effectiveSession, cslAvailable) },
             )
-            CitationStyleBanner(context, session, settings.customCitationStyles, documentStyle, useBuiltInForCurrentSession)
+            CitationStyleBanner(context, effectiveSession, cslAvailable, configuredStyle, useBuiltInForCurrentSession)
             val legacyCount = p?.legacyCitationCount() ?: 0
             if (legacyCount > 0 || p?.hasBlaykieBibliography() == true) DocumentTonalBanner {
                 Text("$legacyCount earlier marked citation(s). Citation data may be incomplete; text without citation markers is not protected.", style = MaterialTheme.typography.bodySmall)
@@ -550,13 +652,16 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             if (message.isNotEmpty()) DocumentTonalBanner { AppErrorState(message) }
             if (p != null && current != null && store != null) {
                 val bibliography = if (!current.bibliography.enabled) null else rememberBibliographyView(
-                    p, Triple(current.debugCitationStyleId, current.debugCitationLanguage, settings.customCitationStyles), current.bibliography, revision = mobile.revision, bibliographyOnly = true,
+                    p, Triple(effectiveSession?.debugCitationStyleId, effectiveSession?.debugCitationLanguage, cslAvailable), current.bibliography, revision = mobile.revision, bibliographyOnly = true,
                     prepare = { progress ->
                         preparePreviewReferences(p.copyForBibliographyPreview(), true, accountStore::read, progress)
                     },
-                ) { copy, allowMissing -> org.blaykie.nativeapp.export.previewBibliographyXml(context, copy, current, settings.customCitationStyles, allowMissing) }
-                MobileDocumentScreen(p, mobile, bibliography, onViewChanged = { session?.let(::recordDocumentState) }, onParagraph = ::editParagraph,
-                    onCitation = { block, number -> selectedCitation = block to number })
+                ) { copy, allowMissing -> org.blaykie.nativeapp.export.previewBibliographyXml(context, copy, effectiveSession ?: current, cslAvailable, allowMissing) }
+                DisposableEffect(p) { EvidenceHook.event("document composed"); onDispose { EvidenceHook.event("document disposed") } }
+                DocumentPresentationTheme {
+                    MobileDocumentScreen(p, mobile, bibliography, onViewChanged = { session?.let(::recordDocumentState) }, onParagraph = ::editParagraph,
+                        onCitation = { block, number -> selectedCitation = block to number })
+                }
                 selectedCitation?.let { (block, number) ->
                     val editable = p.citations().any { it.block == block && it.number == number }
                     AlertDialog(onDismissRequest = { selectedCitation = null }, title = { Text("Citation") },
@@ -573,108 +678,117 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 }
             }
         }
-        Screen.EDITOR -> if (searchState.open) {
-            CitationSearchScreen(searchState, citationSearch, paragraph = field.text, onCancel = { citationSearch.close() }, onAddKey = { account.openKey(false) },
-                cslSelected = citationUsesCsl(session, settings.customCitationStyles), restriction = citationOptionRestriction(context, session, searchState, settings.customCitationStyles), inserting = inserting, onInsert = {
-                val p = project; val s = session; val snapshot = searchState; val chosen = snapshot.selectedItems()
-                if (chosen.isEmpty()) citationSearch.message("Select a reference first.")
-                else if (p != null && s != null) {
-                    fun insert(preview: String?, fallback: Boolean) {
-                        val current = session
-                        if (current == null || current.sourceName != s.sourceName || project !== p || citationSearch.state.value != snapshot) {
-                            if (citationSearch.state.value.open) citationSearch.message("Selection changed. Please try again.")
-                            return
-                        }
-                        try {
-                            val edit = snapshot.editNumber
-                            val page = snapshot.page.trim(); val prefix = snapshot.prefix.trim()
-                            val options = snapshot.savedOptions()
-                            val citation = if (edit != null) p.editCitation(snapshot.block, edit, snapshot.style, page, prefix, options, preview)
-                                else {
-                                    p.insertCitation(snapshot.block, snapshot.position, snapshot.position, chosen, snapshot.style, page, prefix, preview, options)
-                                    p.citations().last().text
-                                }
-                            val operation = EditOperation(block = snapshot.block, type = if (edit == null) "citation" else "editCitation",
-                                position = edit ?: snapshot.position, items = if (edit == null) chosen else emptyList(), itemLibraries = if (edit == null) snapshot.itemLibraries() else emptyList(),
-                                style = snapshot.style, page = page, prefix = prefix, previewText = preview, citationOptions = options)
-                            if (!persist(current.copy(edits = current.edits + operation, draft = null))) p.undo()
-                            else {
-                                citationSearch.close(); mobile.changed(snapshot.block); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
-                                message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) + when {
-                                    options.needsApa && citationUsesCsl(current, settings.customCitationStyles) -> "\nOptions apply to the built-in APA style only"
-                                    else -> citationInsertionNote(fallback, preview != null)
-                                }
+        Screen.EDITOR -> Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                ParagraphEditorTopBar(session?.draft?.block) { if (finishEditor()) navigate(Screen.DOCUMENT) }
+                if (message.isNotEmpty()) DocumentTonalBanner { AppErrorState(message) }
+                ParagraphTextField(value = field, onValueChange = { next ->
+                    // Normalize only newly inserted line breaks and tabs, not existing document content.
+                    val old = field.text; val fresh = next.text
+                    var prefix = 0
+                    while (prefix < old.length && prefix < fresh.length && old[prefix] == fresh[prefix]) prefix++
+                    var suffix = 0
+                    while (suffix < old.length - prefix && suffix < fresh.length - prefix && old[old.lastIndex - suffix] == fresh[fresh.lastIndex - suffix]) suffix++
+                    val inserted = fresh.substring(prefix, fresh.length - suffix).replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
+                    val text = fresh.substring(0, prefix) + inserted + fresh.substring(fresh.length - suffix)
+                    field = if (fresh == text) next else next.copy(text = text, selection = androidx.compose.ui.text.TextRange(next.selection.start.coerceAtMost(text.length), next.selection.end.coerceAtMost(text.length)), composition = null)
+                    selectionBlock = session?.draft?.block ?: -1
+                    selectionStart = field.selection.start; selectionEnd = field.selection.end
+                    if (text != old) session?.draft?.let { draft -> session?.let { persist(it.copy(draft = draft.copy(text = text))) } }
+                }, modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp))
+                ParagraphEditorActions(onInsert = {
+                    val draft = session?.draft
+                    val position = insertionPoint(field.selection.start, field.selection.end, field.text.length)
+                    if (draft != null && syncEditor(true)) citationSearch.open(draft.block, position, activeId?.let { documents.load(it)?.state?.citationLibraryGroupId } ?: 0L)
+                }, onUndo = {
+                    val currentBlock = session?.draft?.block
+                    if (currentBlock != null && syncEditor(true)) undoSession(currentBlock)
+                })
+            }
+            if (searchState.open) {
+                CitationSearchScreen(searchState, citationSearch, paragraph = field.text, onCancel = { citationSearch.close() }, onAddKey = { account.openKey(false) },
+                    cslSelected = citationUsesCsl(effectiveSession, cslAvailable), restriction = citationOptionRestriction(context, effectiveSession, searchState, cslAvailable), inserting = inserting,
+                    session = effectiveSession, existingCitations = project?.citations()?.flatMap { it.items }.orEmpty(), onInsert = {
+                    val p = project; val s = effectiveSession; val snapshot = searchState; val chosen = snapshot.selectedItems()
+                    if (chosen.isEmpty()) citationSearch.message("Select a reference first.")
+                    else if (p != null && s != null) {
+                        fun insert(preview: String?, fallback: Boolean) {
+                            val current = session
+                            if (current == null || current.sourceName != s.sourceName || project !== p || citationSearch.state.value != snapshot) {
+                                if (citationSearch.state.value.open) citationSearch.message("Selection changed. Please try again.")
+                                return
                             }
-                        } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }
-                        catch (_: IllegalArgumentException) { citationSearch.message("Citation could not be inserted.") }
-                    }
-                    if (!citationUsesCsl(s, settings.customCitationStyles) || snapshot.savedOptions().needsApa) insert(null, false)
-                    else if (!inserting && citationOptionRestriction(context, s, snapshot, settings.customCitationStyles) == null) {
-                        inserting = true
-                        scope.launch {
                             try {
-                                val existing = p.citations().flatMap { it.items }
-                                val preview = renderCitationPreview(context, s, snapshot, existing + chosen, latestCustomStyles)
-                                if (latestCustomStyles) insert(preview, preview == null)
-                                else if (citationSearch.state.value.open) citationSearch.message("Custom citation styles are off. Please try again.")
-                            } finally { inserting = false }
+                                val edit = snapshot.editNumber
+                                val page = snapshot.page.trim(); val prefix = snapshot.prefix.trim()
+                                val options = snapshot.savedOptions()
+                                val citation = if (edit != null) p.editCitation(snapshot.block, edit, snapshot.style, page, prefix, options, preview)
+                                    else {
+                                        p.insertCitation(snapshot.block, snapshot.position, snapshot.position, chosen, snapshot.style, page, prefix, preview, options)
+                                        p.citations().last().text
+                                    }
+                                val operation = EditOperation(block = snapshot.block, type = if (edit == null) "citation" else "editCitation",
+                                    position = edit ?: snapshot.position, items = if (edit == null) chosen else emptyList(), itemLibraries = if (edit == null) snapshot.itemLibraries() else emptyList(),
+                                    style = snapshot.style, page = page, prefix = prefix, previewText = preview, citationOptions = options)
+                                if (!persist(current.copy(edits = current.edits + operation, draft = null))) p.undo()
+                                else {
+                                    successHaptic(haptic, vibrationEnabled, HapticEvent.CITATION_SAVED)
+                                    EvidenceHook.event("overlay dismiss=save"); citationSearch.requestExit {
+                                        citationSearch.close(); mobile.changed(snapshot.block); EvidenceHook.event("scroll paragraph=${snapshot.block} caller=saveCitation"); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
+                                    }
+                                    message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) + when {
+                                        options.needsApa && citationUsesCsl(s, cslAvailable) -> "\nOptions apply to the built-in APA style only"
+                                        else -> citationInsertionNote(fallback, preview != null)
+                                    }
+                                }
+                            } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }
+                            catch (_: IllegalArgumentException) { citationSearch.message("Citation could not be inserted.") }
+                        }
+                        if (!citationUsesCsl(s, cslAvailable)) insert(null, false)
+                        else if (snapshot.savedOptions().needsApa) citationSearch.message("Remove APA-only options before using this citation style.")
+                        else if (!inserting && citationOptionRestriction(context, s, snapshot, cslAvailable) == null) {
+                            inserting = true
+                            scope.launch {
+                                try {
+                                    val existing = p.citations().flatMap { it.items }
+                                    val importsAtStart = latestImportsEnabled
+                                    val preview = renderCitationPreview(context, s, snapshot, existing + chosen, latestCustomStyles)
+                                    if (latestCustomStyles && (latestImportsEnabled || !importsAtStart)) insert(preview, preview == null)
+                                    else if (citationSearch.state.value.open) citationSearch.message("Custom citation styles are off. Please try again.")
+                                } finally { inserting = false }
+                            }
                         }
                     }
-                }
-            })
-        } else Column(Modifier.fillMaxSize()) {
-            ParagraphEditorTopBar(session?.draft?.block) { if (finishEditor()) navigate(Screen.DOCUMENT) }
-            if (message.isNotEmpty()) DocumentTonalBanner { AppErrorState(message) }
-            ParagraphTextField(value = field, onValueChange = { next ->
-                // Normalize only newly inserted line breaks and tabs, not existing document content.
-                val old = field.text; val fresh = next.text
-                var prefix = 0
-                while (prefix < old.length && prefix < fresh.length && old[prefix] == fresh[prefix]) prefix++
-                var suffix = 0
-                while (suffix < old.length - prefix && suffix < fresh.length - prefix && old[old.lastIndex - suffix] == fresh[fresh.lastIndex - suffix]) suffix++
-                val inserted = fresh.substring(prefix, fresh.length - suffix).replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
-                val text = fresh.substring(0, prefix) + inserted + fresh.substring(fresh.length - suffix)
-                field = if (fresh == text) next else next.copy(text = text, selection = androidx.compose.ui.text.TextRange(next.selection.start.coerceAtMost(text.length), next.selection.end.coerceAtMost(text.length)), composition = null)
-                selectionBlock = session?.draft?.block ?: -1
-                selectionStart = field.selection.start; selectionEnd = field.selection.end
-                if (text != old) session?.draft?.let { draft -> session?.let { persist(it.copy(draft = draft.copy(text = text))) } }
-            }, modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp))
-            ParagraphEditorActions(onInsert = {
-                val draft = session?.draft
-                val position = insertionPoint(field.selection.start, field.selection.end, field.text.length)
-                if (draft != null && syncEditor(true)) citationSearch.open(draft.block, position, activeId?.let { documents.load(it)?.state?.citationLibraryGroupId } ?: 0L)
-            }, onUndo = {
-                val currentBlock = session?.draft?.block
-                if (currentBlock != null && syncEditor(true)) undoSession(currentBlock)
-            })
+                })
+            }
         }
         Screen.BIBLIOGRAPHY -> {
             val p = project
             val current = session
             val store = activeStore
             if (p != null && current != null && store != null) BibliographyPreviewScreen(
-                p, Triple(current.debugCitationStyleId, current.debugCitationLanguage, settings.customCitationStyles), current.bibliography,
+                p, Triple(effectiveSession?.debugCitationStyleId, effectiveSession?.debugCitationLanguage, cslAvailable), current.bibliography,
                 onClose = { back() },
                 prepare = { progress ->
                     preparePreviewReferences(store, current.sourceName, current.bibliography.enabled, accountStore::read, progress)
                 },
             ) { copy, allowMissing ->
-                org.blaykie.nativeapp.export.previewBibliographyXml(context, copy, current, settings.customCitationStyles, allowMissing)
+                org.blaykie.nativeapp.export.previewBibliographyXml(context, copy, effectiveSession ?: current, cslAvailable, allowMissing)
             }
         }
         Screen.EXPORT -> project?.let { p ->
-            ExportScreen(p, exportState, exportController, onExport = { session?.let { beginExport(context, exportController, it, settings.customCitationStyles, checkNotNull(activeStore)) } }, onClose = { back() }, onAddKey = { account.openKey(false) }, onShare = { sendExport(false) }, onOpen = { sendExport(true) })
+            ExportScreen(p, exportState, exportController, onExport = { effectiveSession?.let { beginExport(context, exportController, it, cslAvailable, checkNotNull(activeStore)) } }, onClose = { back() }, onAddKey = { account.openKey(false) }, onShare = { sendExport(false) }, onOpen = { sendExport(true) })
         }
-        Screen.SETTINGS -> SettingsScreen(settings, settingsStore, accountState, onBack = { navigate(Screen.HOME) }, onChangeKey = { account.openKey(false) }, onRemoveKey = { account.remove() }, onAbout = { navigate(Screen.ABOUT) }, onCrash = {
+        Screen.SETTINGS -> SettingsScreen(settings, settingsStore, accountState, update = update, oauthAvailable = account.oauthAvailable, onSignIn = { account.startOAuth() }, onBack = { navigate(Screen.HOME) }, onChangeKey = { account.openKey(false) }, onRemoveKey = { account.remove() }, onAbout = { navigate(Screen.ABOUT) }, onCrash = {
             crashText = try { File(context.filesDir, "crash.log").readText() } catch (_: Exception) { "No crash recorded." }
             navigate(Screen.LAST_CRASH)
         })
-        Screen.ABOUT -> AboutScreen(onBack = { navigate(Screen.SETTINGS) })
+        Screen.ABOUT -> Box(Modifier.fillMaxSize().navigationEntrance()) { AboutScreen(onBack = { navigate(Screen.HOME) }, update = update) }
         Screen.LAST_CRASH -> Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text("Last crash", style = MaterialTheme.typography.headlineMedium)
-            TextButton(onClick = { navigate(Screen.SETTINGS) }) { Text("Back") }
+            TextButton(onClick = { navigate(Screen.HOME) }) { Text("Back") }
             TextButton(onClick = { (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Last crash", crashText)) }) { Text("Copy") }
-            Text(crashText, modifier = Modifier.verticalScroll(rememberScrollState()))
+            Text(crashText, modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 92.dp))
         }
     }
 }
@@ -716,53 +830,61 @@ private fun ParagraphTextField(value: TextFieldValue, onValueChange: (TextFieldV
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen(settings: Settings, store: SettingsStore, account: AccountState, onBack: () -> Unit, onChangeKey: () -> Unit, onRemoveKey: () -> Unit, onAbout: () -> Unit, onCrash: () -> Unit) {
+private fun SettingsScreen(settings: Settings, store: SettingsStore, account: AccountState, update: UpdatePresentation, oauthAvailable: Boolean, onSignIn: () -> Unit, onBack: () -> Unit, onChangeKey: () -> Unit, onRemoveKey: () -> Unit, onAbout: () -> Unit, onCrash: () -> Unit, root: Boolean = false) {
     val scope = rememberCoroutineScope()
     var dialog by rememberSaveable { mutableStateOf("") }
-    Column(Modifier.fillMaxSize()) {
-        SettingsTopBar("Settings", onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    var accountOpen by rememberSaveable { mutableStateOf(false) }
+    var citationMessage by remember { mutableStateOf("") }
+    BackHandler(enabled = accountOpen) { accountOpen = false }
+    if (accountOpen) {
+        Box(Modifier.fillMaxSize().navigationEntrance()) {
+            AccountScreen(account, oauthAvailable, onBack = { accountOpen = false }, onSignIn = onSignIn, onChange = onChangeKey, onRemove = onRemoveKey)
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize().navigationEntrance()) {
+        if (root) Text("Settings", Modifier.padding(horizontal = 20.dp, vertical = 16.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+        else SettingsTopBar("Settings", onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 92.dp)) {
             SettingsSectionTitle("Account")
-            AccountSection(account, onChange = onChangeKey, onRemove = onRemoveKey)
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            SettingsCard { SettingsListRow("Account", accountSupportingLine(account.account)) { accountOpen = true } }
             SettingsSectionTitle("Appearance")
-            SettingsListRow("Theme", settings.theme.name) { dialog = "theme" }
-            SettingsListRow("Text size", settings.textSize.name) { dialog = "size" }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Custom citation styles (experimental)", style = MaterialTheme.typography.bodyLarge)
-                    Text("Import styles and languages for citations and references.", style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(checked = settings.customCitationStyles, onCheckedChange = { enabled -> scope.launch { store.setCustomCitationStyles(enabled) } })
+            SettingsCard {
+                SettingsListRow("Theme", settings.theme.name) { dialog = "theme" }
+                SettingsDivider()
+                SettingsListRow("Text size", settings.textSize.name) { dialog = "size" }
+                SettingsDivider()
+                val systemAnimations = LocalSystemAnimationsEnabled.current
+                SettingsSwitchRow("Animations", if (systemAnimations) "Small movements when screens and lists change. Sheets follow your phone's animation setting." else "Off because animations are turned off on your phone",
+                    checked = settings.animations && systemAnimations, enabled = systemAnimations) { enabled -> scope.launch { store.setAnimations(enabled) } }
+                SettingsDivider()
+                SettingsSwitchRow("Vibration", "A soft tap when a citation is inserted or an item is saved", settings.vibration) { enabled -> scope.launch { store.setVibration(enabled) } }
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            SettingsExtraSection(settings, store)
+            SettingsSectionTitle("Citations")
+            SettingsCard {
+                SettingsSwitchRow("Custom citation styles (experimental)", "Import styles and languages for citations and references.",
+                    settings.customCitationStyles) { enabled ->
+                    if (!enabled) citationMessage = ""
+                    scope.launch { store.setCustomCitationStyles(enabled) }
+                }
+                SettingsExtraSection(settings, store) { citationMessage = it }
+            }
+            if (settings.customCitationStyles && citationMessage.isNotEmpty()) Text(citationMessage,
+                Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            UpdatesGroup(update.preferences, update.controller, update.status, update.release, update.debugOverride)
             SettingsSectionTitle("About")
-            SettingsListRow("About Blaykie") { onAbout() }
-            SettingsListRow("Last crash") { onCrash() }
-            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                Text("App version", style = MaterialTheme.typography.bodyLarge)
+            SettingsCard {
+                SettingsListRow("About Blaykie") { onAbout() }
+                SettingsDivider()
+                SettingsListRow("Last crash") { onCrash() }
+                SettingsDivider()
                 val context = androidx.compose.ui.platform.LocalContext.current
                 val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
-                Text(version, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SettingsInfoRow("App version", version)
             }
         }
     }
-    if (dialog.isNotEmpty()) AlertDialog(onDismissRequest = { dialog = "" }, title = { Text(if (dialog == "theme") "Theme" else "Text size") }, text = {
-        Column(Modifier.selectableGroup()) {
-            val labels = if (dialog == "theme") ThemeMode.entries.map { it.name } else TextSize.entries.map { it.name }
-            labels.forEach { label ->
-                val selected = if (dialog == "theme") settings.theme.name == label else settings.textSize.name == label
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(selectedOptionModifier(selected)).selectable(selected, role = Role.RadioButton, onClick = {
-                    if (dialog == "theme") scope.launch { store.setTheme(ThemeMode.valueOf(label)) } else scope.launch { store.setTextSize(TextSize.valueOf(label)) }
-                    dialog = ""
-                }), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selected, onClick = null); Text(label, Modifier.padding(start = 8.dp))
-                }
-            }
-        }
-    }, confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } })
+    if (dialog.isNotEmpty()) SettingsAppearancePicker(dialog, settings, store) { dialog = "" }
 }

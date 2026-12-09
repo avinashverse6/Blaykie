@@ -8,12 +8,19 @@ sys.excepthook = report_error
 apk, baseline, aapt = sys.argv[1:]
 expected_assets = {
     'assets/csl/citeproc.js', 'assets/csl/locales-en-US.xml',
+    'assets/csl/american-sociological-association.csl', 'assets/csl/chicago-author-date.csl',
+    'assets/csl/harvard-cite-them-right.csl',
     'assets/licenses/AGPL-3.0', 'assets/licenses/Apache-2.0',
     'assets/dexopt/baseline.prof', 'assets/dexopt/baseline.profm',
 }
 sources = open('app/src/debug/assets/csl/SOURCES.md').read()
 hashes = {name: re.search(r'\| ' + re.escape(name) + r' \|[^\n]*?\| ([0-9a-f]{64}) \|', sources).group(1)
           for name in ('citeproc.js', 'locales-en-US.xml')}
+hashes.update({
+    'american-sociological-association.csl': 'da8f401c2af2c405a1b58836089a7fe287311207028dd569070ed3f035521f1f',
+    'chicago-author-date.csl': '002fade78d7e4fe9d42936a16b43a8066b097013f6255df40b1bfba6631eff9b',
+    'harvard-cite-them-right.csl': '0ca3d2c7c881cd98cdd81098b5349f5921edf430498aa9a5a41918621cf7cc45',
+})
 
 def manifest(path):
     text = subprocess.check_output([aapt, 'dump', 'xmltree', path, 'AndroidManifest.xml'], text=True)
@@ -66,7 +73,7 @@ with zipfile.ZipFile(apk) as z:
     assert set(assets) == expected_assets, assets
     for name, expected in hashes.items():
         assert hashlib.sha256(z.read('assets/csl/' + name)).hexdigest() == expected, name
-    assert not any(n.lower().endswith('.csl') or any(x in n.lower() for x in ('fixture', 'comparison', 'phone-fixture')) for n in names)
+    assert not any((n.lower().endswith('.csl') and n not in expected_assets) or any(x in n.lower() for x in ('fixture', 'comparison', 'phone-fixture')) for n in names)
     all_classes = sorted({c for n in names if n.endswith('.dex') for c in classes(z.read(n))})
     assert not any(c.startswith('Lorg/mozilla/javascript/') for c in all_classes)
     # Check every top-level class declared in debug-only source files, including nested classes.

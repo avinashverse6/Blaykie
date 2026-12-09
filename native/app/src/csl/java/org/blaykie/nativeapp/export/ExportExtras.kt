@@ -22,13 +22,21 @@ internal suspend fun buildCslBibliography(input: CitationExportInput, processor:
     if (input.items.isEmpty()) BibliographyResult(emptyList(), BibliographyLayout(), emptyList())
     else processor.bibliography(input.items, input.clusters)
 
+/** Existing APA-only options must not silently produce APA text in a CSL export. */
+internal fun requireCslCompatibleCitations(project: DocxProject) {
+    require(project.citations().none { it.options.needsApa }) { "Remove APA-only citation options or export with APA 7." }
+}
+
 internal suspend fun previewBibliographyXml(context: Context, project: DocxProject, session: Session, enabled: Boolean, allowMissing: Boolean): String {
     val options = session.bibliography
     val selection = bibliographySelection(context, session, enabled)
     if (selection == null || project.presentKeys().isEmpty()) {
         return withContext(Dispatchers.Default) { project.buildXml(allowMissing = allowMissing, options = options) }
     }
-    val input = withContext(Dispatchers.Default) { project.citationExportInput(allowMissing || !options.enabled) }
+    val input = withContext(Dispatchers.Default) {
+        requireCslCompatibleCitations(project)
+        project.citationExportInput(allowMissing || !options.enabled)
+    }
     val result = buildCslBibliography(input, requireNotNull(selection.processor))
     return withContext(Dispatchers.Default) {
         project.buildXmlWithProcessor("match", allowMissing, result, options)
@@ -39,6 +47,7 @@ internal suspend fun previewBibliographyXml(context: Context, project: DocxProje
 internal suspend fun prepareCslExport(project: DocxProject, file: File, line: String, allowMissing: Boolean, style: ExportCslStyle?, options: BibliographyOptions = BibliographyOptions()): Int {
     try {
         val selected = requireNotNull(style) { "Citation style is not ready" }
+        requireCslCompatibleCitations(project)
         val input = project.citationExportInput(allowMissing)
         val result = buildCslBibliography(input, selected.processor)
         project.exportWithProcessor(file, line, allowMissing, result, options)
@@ -67,7 +76,7 @@ internal fun beginExport(context: Context, controller: ExportController, session
 /** Explicit transitions keep a failed preparation from implicitly choosing a fallback. */
 internal fun preparationFailed(state: ExportState): ExportState = state.copy(
     phase = ExportPhase.FALLBACK,
-    message = "CSL export could not be prepared. No destination was written. Choose built-in APA or cancel.",
+    message = "CSL export could not be prepared. No destination was written. Choose the built-in style or cancel.",
 )
 internal fun chooseBuiltIn(state: ExportState, omitted: Int): ExportState {
     require(state.phase == ExportPhase.FALLBACK)

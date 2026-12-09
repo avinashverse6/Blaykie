@@ -1,6 +1,7 @@
 package org.blaykie.nativeapp.citation.style
 
 import org.blaykie.nativeapp.session.Session
+import org.blaykie.nativeapp.citationStylesAvailable
 
 /** Tracks every session and preview host so disabling closes all of them. Main-thread use only. */
 internal class CustomStylesGate<H>(private val destroy: (H) -> Unit) {
@@ -8,9 +9,9 @@ internal class CustomStylesGate<H>(private val destroy: (H) -> Unit) {
         private set
     private val hosts = mutableSetOf<H>()
 
-    fun setEnabled(value: Boolean) {
-        enabled = value
-        if (!value) closeAll()
+    fun setEnabled(importsEnabled: Boolean, bundledStylesAvailable: Boolean = false) {
+        enabled = citationStylesAvailable(importsEnabled, bundledStylesAvailable)
+        if (!enabled) closeAll()
     }
     fun open(factory: () -> H): H? {
         if (!enabled) return null

@@ -257,7 +257,8 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
             citationOperations = preview.citationOperations.toMutableList()
             nextCitation = preview.nextCitation; nextBookmark = preview.nextBookmark
         } else {
-            val bytes = ZipFile(source).use { zip -> zip.getInputStream(zip.getEntry("word/document.xml") ?: throw IllegalArgumentException("Missing document.xml")).use { it.readBytes() } }
+            DocxSafety.checkArchive(source)
+            val bytes = ZipFile(source).use { zip -> DocxSafety.readDocument(zip) }
             bom = bytes.size >= 3 && bytes[0] == 0xef.toByte() && bytes[1] == 0xbb.toByte() && bytes[2] == 0xbf.toByte()
             val xml = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
             originalXml = xml

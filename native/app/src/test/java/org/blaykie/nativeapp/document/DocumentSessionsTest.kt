@@ -4,6 +4,18 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import org.blaykie.nativeapp.docx.BibliographyOptions
+import org.blaykie.nativeapp.OptionalSelectionState
+import org.blaykie.nativeapp.citation.style.reconcileAvailableSelections
+import org.blaykie.nativeapp.citation.style.sessionStyle
+import org.blaykie.nativeapp.citation.style.withSessionSelection
+import org.blaykie.nativeapp.csl.StyleChoice
+import org.blaykie.nativeapp.export.ExportCslStyle
+import org.blaykie.nativeapp.export.optionalExportSelection
+import org.blaykie.nativeapp.export.prepareCslExport
+import org.blaykie.nativeapp.citation.processor.BuiltInApaProcessor
+import org.blaykie.nativeapp.session.Session
+import org.blaykie.nativeapp.session.SessionRead
+import kotlinx.coroutines.runBlocking
 import org.blaykie.nativeapp.docx.CitationAuthor
 import org.blaykie.nativeapp.docx.CitationItem
 import org.blaykie.nativeapp.session.UndoResult
@@ -109,6 +121,92 @@ class DocumentSessionsTest {
         assertTrue(restarted.list().isEmpty())
         assertFalse(restarted.delete(document.id))
         assertArrayEquals(original, source.readBytes())
+    }
+
+    private val asa = "http://www.zotero.org/styles/american-sociological-association"
+    private val inventory = listOf(StyleChoice(null, "APA"), StyleChoice(asa, "ASA"))
+
+    private fun settingsSelection(journal: Session, documentStyle: String?, settingsStyle: String?, imports: Boolean): Session {
+        val selected = sessionStyle(settingsStyle, documentStyle, inventory)
+        return reconcileAvailableSelections(OptionalSelectionState(selected, null, true), journal,
+            imports, true, inventory, emptyList())
+    }
+
+    @Test fun openingSavingAndExportingWithSettingsStyleDoesNotChangeExistingApaRecord() = runBlocking {
+        for (imports in listOf(false, true)) {
+            val original = temp.newFile("original-$imports.docx").apply { writeBytes(docx("First text").readBytes()) }
+            val sourceBytes = original.readBytes()
+            val repository = DocumentRepository(temp.newFolder(), now = { 123L })
+            val imported = original.inputStream().use { repository.importDocument("content://docs/existing", original.name, it) }
+            val folder = checkNotNull(repository.load(imported.id)).workingDocx.parentFile!!
+            val stateFile = File(folder, "state.json")
+            val journalFile = File(folder, "session.json")
+            val beforeState = stateFile.readBytes()
+            val beforeJournal = journalFile.readBytes()
+            val opened = checkNotNull(repository.openDocument(imported.id))
+            val selection = settingsSelection(opened.ready.session, null, asa, imports)
+            val effective = withSessionSelection(opened.ready.session, selection)
+            assertEquals(asa, effective.debugCitationStyleId)
+            assertNull(opened.ready.session.debugCitationStyleId)
+            // Normal session save and record, but never save the effective overlay.
+            opened.store.save(opened.ready.session)
+            repository.recordSession(opened.id, opened.ready.session, opened.state.citationStyle,
+                opened.state.citationLanguage, opened.state.position, opened.state.citationLanguageExplicit,
+                opened.ready.project.citations(), opened.state.view, opened.state.lightPrintPage, opened.state.citationLibraryGroupId)
+            val exportSelection = optionalExportSelection(true, effective) { ExportCslStyle("ASA", BuiltInApaProcessor) }
+            assertNotNull(exportSelection)
+            val output = File(temp.root, "export-$imports.docx")
+            prepareCslExport(opened.ready.project, output, "match", false, ExportCslStyle("ASA", BuiltInApaProcessor))
+            assertTrue(opened.store.recordExport(opened.ready.session))
+            assertArrayEquals(beforeState, stateFile.readBytes())
+            assertArrayEquals(beforeJournal, journalFile.readBytes())
+            assertArrayEquals(sourceBytes, original.readBytes())
+            assertArrayEquals(sourceBytes, checkNotNull(repository.load(opened.id)).workingDocx.readBytes())
+        }
+    }
+
+    @Test fun insertUndoAndInsertAgainKeepSettingsTransientAndHistoryCorrect() {
+        for (imports in listOf(false, true)) {
+            val repository = DocumentRepository(temp.newFolder(), now = { 123L })
+            val opened = docx("First text").use { repository.importDocument("content://docs/new", "New.docx", it) }
+            val originalBytes = checkNotNull(repository.load(opened.id)).workingDocx.readBytes()
+            val initialRecord = checkNotNull(repository.load(opened.id)).state
+            val item = CitationItem("ABCD1234", "Sample title", listOf(CitationAuthor("Ada", "Lovelace")), "2020")
+            val selection = settingsSelection(opened.ready.session, null, asa, imports)
+            var journal = opened.ready.session
+            var project = opened.ready.project
+            val base = project.blockText(0)
+            val preview = "(Lovelace 2020)"
+            fun checkStored(expectedEdits: Int, expectedText: String, expectedCitations: Int) {
+                val replay = opened.store.read() as SessionRead.Ready
+                assertEquals(expectedEdits, replay.session.edits.size)
+                assertEquals(journal.edits, replay.session.edits)
+                assertEquals(expectedText, project.blockText(0))
+                assertEquals(expectedText, replay.project.blockText(0))
+                val citations = if (expectedCitations == 0) emptyList() else listOf(InsertedCitation(0, base.length, listOf("ABCD1234")))
+                assertEquals(initialRecord.copy(citations = citations), checkNotNull(repository.load(opened.id)).state)
+                assertNull(replay.session.debugCitationStyleId)
+                assertEquals(asa, withSessionSelection(replay.session, selection).debugCitationStyleId)
+                assertArrayEquals(originalBytes, checkNotNull(repository.load(opened.id)).workingDocx.readBytes())
+            }
+            fun insert() {
+                val position = project.blockText(0).length
+                project.insertCitation(0, position, position, listOf(item), previewText = preview)
+                journal = journal.copy(edits = journal.edits + EditOperation(0, type = "citation", position = position,
+                    items = listOf(item), previewText = preview))
+                opened.store.save(journal)
+                repository.recordSession(opened.id, journal, "apa", "en-US", DocumentPosition(), activeCitations = project.citations())
+            }
+            checkStored(0, base, 0)
+            insert()
+            checkStored(1, base + " " + preview, 1)
+            val undone = opened.store.undo(journal) as UndoResult.Success
+            journal = undone.session; project = undone.project
+            repository.recordSession(opened.id, journal, "apa", "en-US", DocumentPosition(), activeCitations = project.citations())
+            checkStored(0, base, 0)
+            insert()
+            checkStored(1, base + " " + preview, 1)
+        }
     }
 
     private fun docx(vararg text: String): ByteArrayInputStream {

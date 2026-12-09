@@ -33,7 +33,7 @@ class StyleDependentTest {
     }
 
     @Test fun bundledParentIsUsedByRhinoAndChildMetadataIsRetained() {
-        val bundled = StyleRegistry.load({ name -> bytes(name).inputStream() }).single()
+        val bundled = StyleRegistry.load({ name -> bytes(name).inputStream() }).single { it.asset == "csl/apa.csl" }
         val dir = File(temp.root, "styles")
         val importer = StyleImportStore(dir, available = { listOf(bundled) })
         val dependent = importer.import(child(apaId).byteInputStream())

@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import org.blaykie.nativeapp.docx.BibliographyOptions
+import org.blaykie.nativeapp.docx.DocxSafety
 
 private const val DOCUMENT_SCHEMA_VERSION = 1
 
@@ -66,7 +67,8 @@ internal class DocumentRepository(filesDir: File, private val now: () -> Long = 
         if (!staging.mkdir()) throw IOException("Could not stage document import")
         try {
             val docx = File(staging, DOCX)
-            atomicWrite(docx) { source.copyTo(it) }
+            atomicWrite(docx) { DocxSafety.copyInput(source, it) }
+            DocxSafety.checkArchive(docx)
             ZipFile(docx).use {
                 val part = it.getEntry("word/document.xml")
                 if (part == null || part.isDirectory) throw IOException("Not a DOCX document")

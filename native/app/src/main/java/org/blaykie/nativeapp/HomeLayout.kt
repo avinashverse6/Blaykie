@@ -1,11 +1,9 @@
 package org.blaykie.nativeapp
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -26,19 +24,18 @@ internal fun BrandChip(label: String) {
     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
         Text(label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp))
+            style = MaterialTheme.typography.labelMedium)
     }
 }
 
 @Composable
-internal fun BrandLogo(size: Int = 48) {
-    Image(painterResource(R.drawable.home_logo), contentDescription = null,
-        modifier = Modifier.size(size.dp).clip(RoundedCornerShape(14.dp)))
+internal fun BrandLogo(size: Int = 36) {
+    BlaykieLogo(size.dp)
 }
 
 @Composable
 internal fun BrandPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = R.drawable.ic_document_plus) {
-    Button(onClick = onClick, modifier = modifier.heightIn(min = 64.dp), shape = CircleShape) {
+    Button(onClick = onClick, modifier = modifier.pressFeedback().heightIn(min = 64.dp), shape = CircleShape) {
         if (icon != null) {
             Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(Space.small))
@@ -67,12 +64,12 @@ internal fun HomeLayout(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.large, vertical = Space.medium)) {
         HomeHeader(onSettings)
         Spacer(Modifier.height(40.dp))
-        BrandChip("APA 7 · ZOTERO")
+        BrandChip("CITATIONS · ZOTERO")
         Spacer(Modifier.height(Space.medium))
         Text("Cite smarter. Write with confidence.",
             style = MaterialTheme.typography.headlineLarge.copy(fontSize = 40.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold))
         Spacer(Modifier.height(Space.medium))
-        Text("Insert APA 7 citations from your Zotero library into your own Word file.", style = MaterialTheme.typography.bodyLarge)
+        Text("Insert citations from your Zotero library into your own Word file.", style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(Space.large))
         BrandPrimaryButton("Open a Word document", onOpen, Modifier.fillMaxWidth())
         if (message.isNotEmpty()) {
@@ -117,7 +114,7 @@ private fun HorizontalSteps(steps: List<HomeStep>) {
             Column(Modifier.weight(1f)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     HomeIconBadge(step.icon)
-                    if (index < steps.lastIndex) HorizontalDivider(Modifier.weight(1f).padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.outline)
+                    if (index < steps.lastIndex) HorizontalDivider(Modifier.weight(1f).padding(horizontal = 8.dp), color = cardBorder())
                 }
                 Spacer(Modifier.height(Space.small))
                 Text(step.number, style = MaterialTheme.typography.titleMedium)
@@ -128,7 +125,7 @@ private fun HorizontalSteps(steps: List<HomeStep>) {
 }
 
 @Composable
-private fun VerticalSteps(steps: List<HomeStep>) {
+internal fun VerticalSteps(steps: List<HomeStep>) {
     Column {
         steps.forEachIndexed { index, step ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -139,7 +136,7 @@ private fun VerticalSteps(steps: List<HomeStep>) {
                     Text(step.label, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (index < steps.lastIndex) VerticalDivider(Modifier.padding(start = 19.dp).height(16.dp), color = MaterialTheme.colorScheme.outline)
+            if (index < steps.lastIndex) VerticalDivider(Modifier.padding(start = 19.dp).height(16.dp), color = cardBorder())
         }
     }
 }

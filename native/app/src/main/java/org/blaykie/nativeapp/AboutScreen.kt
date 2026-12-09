@@ -6,6 +6,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,15 +17,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.blaykie.nativeapp.update.UpdatePresentation
+import org.blaykie.nativeapp.update.openRelease
 
 data class AboutLibrary(val name: String, val license: String, val url: String)
 internal object AboutInfo {
     const val appName = "Blaykie"
     const val license = "Licensed under AGPL-3.0-or-later"
     const val source = "https://github.com/avinashverse6/Blaykie"
-    const val privacy = "Your Zotero key is stored encrypted on this phone. Blaykie has no analytics and contacts only api.zotero.org."
+    const val privacy = "Your Zotero key is stored encrypted on this phone. Blaykie has no analytics."
     const val fontCredit = "Lora — SIL Open Font License 1.1"
     const val fontSource = "https://fonts.google.com/specimen/Lora"
+    const val jakartaFontCredit = "Plus Jakarta Sans — SIL Open Font License 1.1"
+    const val jakartaFontSource = "https://github.com/tokotype/PlusJakartaSans"
     const val timesFontCredit = "Tinos — SIL Open Font License 1.1"
     const val timesFontSource = "https://github.com/googlefonts/tinos"
     const val apacheLicense = "https://www.apache.org/licenses/LICENSE-2.0"
@@ -45,7 +51,7 @@ internal object AboutInfo {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-internal fun AboutScreen(onBack: () -> Unit) {
+internal fun AboutScreen(onBack: () -> Unit, update: UpdatePresentation) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val scroll = rememberScrollState()
@@ -54,56 +60,75 @@ internal fun AboutScreen(onBack: () -> Unit) {
     var showApache by rememberSaveable { mutableStateOf(false) }
     var showFontLicense by rememberSaveable { mutableStateOf(false) }
     var showTimesFontLicense by rememberSaveable { mutableStateOf(false) }
+    var showJakartaFontLicense by rememberSaveable { mutableStateOf(false) }
     val apacheText = remember { runCatching { context.assets.open(AboutInfo.apacheLicenseAsset).bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrElse { "Apache-2.0 license text could not be loaded." } }
     val fontLicenseText = remember { runCatching { context.resources.openRawResource(R.raw.lora_ofl).bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrElse { "Font license text could not be loaded." } }
+    val jakartaFontLicenseText = remember { runCatching { context.resources.openRawResource(R.raw.plus_jakarta_sans_ofl).bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrElse { "Font license text could not be loaded." } }
     val timesFontLicenseText = remember { runCatching { context.resources.openRawResource(R.raw.tinos_ofl).bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrElse { "Font license text could not be loaded." } }
     val licenseText = remember { runCatching { context.assets.open(AboutInfo.licenseAsset).bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrElse { "License text could not be loaded." } }
     Column(Modifier.fillMaxSize()) {
         SettingsTopBar("About", onBack)
-        Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                BrandLogo(size = 56)
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(AboutInfo.appName, style = MaterialTheme.typography.headlineSmall)
-                    Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 92.dp)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                BlaykieLogo(96.dp)
+                Spacer(Modifier.height(12.dp))
+                Text("Blaykie Citation Manager", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                val debug = UpdateDebugHook.extension
+                if (debug != null) debug.VersionSection()
+                else Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                update.release?.let { release ->
+                    TextButton(onClick = { openRelease(context, release.url) }) { Text("Update available: ${release.version}") }
                 }
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             SettingsSectionTitle("Licence")
-            Text(AboutInfo.license, style = MaterialTheme.typography.bodyLarge)
-            TextButton(onClick = { scope.launch { licenseRequester.bringIntoView() } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Read full licence text") }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            SettingsCard {
+                SelectionContainer { SettingsInfoRow(AboutInfo.license) }
+                SettingsDivider()
+                SettingsListRow("Read full licence text") { scope.launch { licenseRequester.bringIntoView() } }
+            }
             SettingsSectionTitle("Source")
-            TextButton(onClick = { runCatching { uri.openUri(AboutInfo.source) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Source: ${AboutInfo.source}") }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            SettingsCard { SettingsListRow("Source: ${AboutInfo.source}") { runCatching { uri.openUri(AboutInfo.source) } } }
             SettingsSectionTitle("Privacy")
-            Text(AboutInfo.privacy, style = MaterialTheme.typography.bodyMedium)
-            Text("The app sends network requests only to api.zotero.org. Links open in your browser.", style = MaterialTheme.typography.bodyMedium)
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            SettingsCard {
+                SelectionContainer { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(AboutInfo.privacy, style = MaterialTheme.typography.bodyMedium)
+                    Text("Your key is sent only to Zotero over HTTPS. Library data comes from api.zotero.org; sign-in uses www.zotero.org. Sign-in asks for read-only access. Allow editing requests write access to add items; a key you add yourself can have broader access.\n\nWhen you add a reference by DOI, only the DOI is sent as reference data to api.crossref.org. Update checks use api.github.com; automatic checks can be turned off in Settings.\n\nDocuments are processed on your phone. Sharing or saving through another app or cloud provider may send them elsewhere. Links open in your browser.", style = MaterialTheme.typography.bodyMedium)
+                } }
+            }
             AboutExtraCredits()
             SettingsSectionTitle("Fonts")
-            Text(AboutInfo.fontCredit, style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { runCatching { uri.openUri(AboutInfo.fontSource) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text(AboutInfo.fontSource, style = MaterialTheme.typography.bodyMedium) }
-            TextButton(onClick = { showFontLicense = !showFontLicense }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (showFontLicense) "Hide font license text" else "Read font license text") }
-            if (showFontLicense) Text(fontLicenseText, style = MaterialTheme.typography.bodyMedium)
-            Text(AboutInfo.timesFontCredit, style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { runCatching { uri.openUri(AboutInfo.timesFontSource) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text(AboutInfo.timesFontSource, style = MaterialTheme.typography.bodyMedium) }
-            TextButton(onClick = { showTimesFontLicense = !showTimesFontLicense }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (showTimesFontLicense) "Hide Tinos license text" else "Read Tinos license text") }
-            if (showTimesFontLicense) Text(timesFontLicenseText, style = MaterialTheme.typography.bodyMedium)
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            SettingsSectionTitle("Third-party libraries and artwork")
-            AboutInfo.libraries.forEach { library ->
-                Text("${library.name} — ${library.license}", style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { runCatching { uri.openUri(library.url) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text(library.url, style = MaterialTheme.typography.bodySmall) }
+            SettingsCard {
+                SelectionContainer { SettingsInfoRow(AboutInfo.jakartaFontCredit) }
+                SettingsListRow(AboutInfo.jakartaFontSource) { runCatching { uri.openUri(AboutInfo.jakartaFontSource) } }
+                SettingsListRow(if (showJakartaFontLicense) "Hide Plus Jakarta Sans license text" else "Read Plus Jakarta Sans license text") { showJakartaFontLicense = !showJakartaFontLicense }
+                if (showJakartaFontLicense) SelectionContainer { Text(jakartaFontLicenseText, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
+                SettingsDivider()
+                SelectionContainer { SettingsInfoRow(AboutInfo.fontCredit) }
+                SettingsListRow(AboutInfo.fontSource) { runCatching { uri.openUri(AboutInfo.fontSource) } }
+                SettingsListRow(if (showFontLicense) "Hide font license text" else "Read font license text") { showFontLicense = !showFontLicense }
+                if (showFontLicense) SelectionContainer { Text(fontLicenseText, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
+                SettingsDivider()
+                SelectionContainer { SettingsInfoRow(AboutInfo.timesFontCredit) }
+                SettingsListRow(AboutInfo.timesFontSource) { runCatching { uri.openUri(AboutInfo.timesFontSource) } }
+                SettingsListRow(if (showTimesFontLicense) "Hide Tinos license text" else "Read Tinos license text") { showTimesFontLicense = !showTimesFontLicense }
+                if (showTimesFontLicense) SelectionContainer { Text(timesFontLicenseText, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
             }
-            Text("Other transitive components and their notices require a distribution-specific audit.", style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { showApache = !showApache }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (showApache) "Hide Apache-2.0 license text" else "Read Apache-2.0 license text") }
-            if (showApache) Text(apacheText, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { runCatching { uri.openUri(AboutInfo.apacheLicense) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Apache-2.0 license (upstream)") }
-            HorizontalDivider()
-            Text("GNU Affero General Public License", modifier = Modifier.bringIntoViewRequester(licenseRequester), style = MaterialTheme.typography.titleMedium)
-            Text(licenseText, style = MaterialTheme.typography.bodySmall)
+            SettingsSectionTitle("Third-party libraries and artwork")
+            SettingsCard {
+                AboutInfo.libraries.forEach { library ->
+                    SelectionContainer { SettingsInfoRow("${library.name} — ${library.license}") }
+                    SettingsListRow(library.url) { runCatching { uri.openUri(library.url) } }
+                    SettingsDivider()
+                }
+                SelectionContainer { Text("Other transitive components and their notices require a distribution-specific audit.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
+                SettingsListRow(if (showApache) "Hide Apache-2.0 license text" else "Read Apache-2.0 license text") { showApache = !showApache }
+                if (showApache) SelectionContainer { Text(apacheText, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
+                SettingsListRow("Apache-2.0 license (upstream)") { runCatching { uri.openUri(AboutInfo.apacheLicense) } }
+            }
+            SettingsSectionTitle("GNU Affero General Public License")
+            SettingsCard {
+                SelectionContainer { Text(licenseText, modifier = Modifier.bringIntoViewRequester(licenseRequester).padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
+            }
         }
     }
 }

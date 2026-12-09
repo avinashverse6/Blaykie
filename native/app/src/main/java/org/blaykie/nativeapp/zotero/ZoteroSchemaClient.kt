@@ -54,7 +54,8 @@ class ZoteroSchemaClient private constructor(
     private val overallTimeoutMs: Long = 20_000,
 ) {
     constructor() : this(
-        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build(),
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(false).followSslRedirects(false).build(),
         "https://api.zotero.org/",
     )
 

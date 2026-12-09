@@ -1,10 +1,34 @@
 package org.blaykie.nativeapp.citation.style
 
 import org.blaykie.nativeapp.OptionalSelectionState
+import org.blaykie.nativeapp.citationStylesAvailable
 import org.blaykie.nativeapp.csl.LocaleMetadata
 import org.blaykie.nativeapp.csl.StyleChoice
 import org.blaykie.nativeapp.csl.resolveStyleLanguage
 import org.blaykie.nativeapp.session.Session
+
+/** APA is always available; an unavailable Settings style leaves the document choice intact. */
+internal fun sessionStyle(settingsStyle: String?, documentStyle: String?, choices: List<StyleChoice>): String? =
+    if (settingsStyle == null || choices.singleOrNull { it.id == settingsStyle && it.disabledReason == null } != null)
+        settingsStyle else documentStyle
+
+/** Overlay the transient processor selection without changing the journal session. */
+internal fun withSessionSelection(session: Session, selection: Session): Session = session.copy(
+    debugCitationStyleId = selection.debugCitationStyleId,
+    debugCitationLanguage = selection.debugCitationLanguage,
+    debugCitationLanguageExplicit = selection.debugCitationLanguageExplicit,
+)
+
+/** Reconcile using only the inventory allowed by the import switch. */
+internal fun reconcileAvailableSelections(
+    stored: OptionalSelectionState, legacy: Session, importsEnabled: Boolean, bundledStylesAvailable: Boolean,
+    choices: List<StyleChoice>, locales: List<LocaleMetadata>,
+): Session {
+    if (!citationStylesAvailable(importsEnabled, bundledStylesAvailable)) return builtInSession(legacy)
+    val result = reconcileSelections(stored, legacy, false, choices, locales).second
+    // Before bundled CSL was available, switching imports off reset APA and its language.
+    return if (!importsEnabled && result.debugCitationStyleId == null) builtInSession(result) else result
+}
 
 /** The stored selection stays intact on fallback so a re-import can make it usable again. */
 internal fun reconcileSelections(
@@ -31,7 +55,7 @@ internal fun reconcileSelections(
         debugCitationLanguageExplicit = effectiveLanguage != null,
     )
     return selection.copy(
-        styleMessage = if (missingStyle && selection.styleMessageDismissedFor != selection.styleId) "Selected citation style is unavailable; using built-in APA." else null,
+        styleMessage = if (missingStyle && selection.styleMessageDismissedFor != selection.styleId) "Selected citation style is unavailable; using the built-in citation style." else null,
         languageMessage = if (missingLanguage && !selection.languageMessageDismissedFor.equals(selection.languageTag, ignoreCase = true)) "Selected citation language is unavailable; using automatic language." else null,
         styleMessageDismissedFor = selection.styleMessageDismissedFor.takeIf { missingStyle && it == selection.styleId },
         languageMessageDismissedFor = selection.languageMessageDismissedFor.takeIf { missingLanguage && it.equals(selection.languageTag, ignoreCase = true) },

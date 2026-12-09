@@ -3,7 +3,6 @@ package org.blaykie.nativeapp.account
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,10 +24,16 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import org.blaykie.nativeapp.AppErrorState
-import org.blaykie.nativeapp.BrandLogo
+import org.blaykie.nativeapp.pressFeedback
+import org.blaykie.nativeapp.appearMotion
+import org.blaykie.nativeapp.BlaykieLogo
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.Space
 import org.blaykie.nativeapp.SettingsListRow
+import org.blaykie.nativeapp.SettingsInfoRow
+import org.blaykie.nativeapp.SettingsDivider
+import org.blaykie.nativeapp.SettingsCard
+import org.blaykie.nativeapp.SettingsTopBar
 
 internal fun canConnectKey(key: String, checking: Boolean, warning: Boolean): Boolean =
     key.isNotBlank() && !checking && !warning
@@ -39,13 +44,6 @@ internal fun nextKeyVisibility(visible: Boolean): Boolean = !visible
 internal fun AccountGate(activity: Activity, controller: AccountController, content: @Composable () -> Unit) {
     val state by controller.state.collectAsState()
     val holder = rememberSaveableStateHolder()
-    DisposableEffect(activity, state.route) {
-        if (state.route == AccountRoute.KEY || state.route == AccountRoute.FIRST_RUN) {
-            val wasSecure = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
-            activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            onDispose { if (!wasSecure) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-        } else onDispose { }
-    }
     val openBrowser = {
         try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.zotero.org/settings/keys/new"))) } catch (_: Exception) { }
     }
@@ -99,7 +97,7 @@ private fun SignInScreen(state: AccountState, onSignIn: () -> Unit, onAdvanced: 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
         .padding(horizontal = Space.large, vertical = Space.large), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BrandLogo(size = 40)
+            BlaykieLogo(64.dp)
             Spacer(Modifier.width(Space.medium))
             Text("Blaykie", style = MaterialTheme.typography.headlineSmall)
         }
@@ -109,7 +107,7 @@ private fun SignInScreen(state: AccountState, onSignIn: () -> Unit, onAdvanced: 
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(Space.small))
         Button(onClick = onSignIn, enabled = !state.checking,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = CircleShape) {
+            modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp), shape = CircleShape) {
             if (state.checking) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(Space.small))
@@ -120,7 +118,7 @@ private fun SignInScreen(state: AccountState, onSignIn: () -> Unit, onAdvanced: 
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Stored encrypted on this phone", modifier = Modifier.align(Alignment.CenterHorizontally),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (state.message.isNotEmpty()) AppErrorState(state.message)
+        if (state.message.isNotEmpty()) AppErrorState(state.message, Modifier.appearMotion())
         SignInDetails(state.details)
         TextButton(onClick = onAdvanced, enabled = !state.checking,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Use an API key instead (Advanced)") }
@@ -139,7 +137,7 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
     var visible by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { key = "" } }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
-        .padding(horizontal = Space.large, vertical = Space.large), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
+        .padding(horizontal = Space.large, vertical = Space.large).padding(bottom = if (firstRun) 0.dp else 92.dp), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (!firstRun) {
                 IconButton(onClick = { key = ""; onCancel() }, enabled = !state.checking, modifier = Modifier.size(48.dp)) {
@@ -147,8 +145,10 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
                 }
                 Spacer(Modifier.width(Space.small))
             }
-            BrandLogo(size = 40)
-            Spacer(Modifier.width(Space.medium))
+            if (firstRun) {
+                BlaykieLogo(96.dp)
+                Spacer(Modifier.width(Space.medium))
+            }
             Text("Blaykie", style = MaterialTheme.typography.headlineSmall)
         }
         Spacer(Modifier.height(Space.medium))
@@ -167,7 +167,7 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
                 }
             }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp))
         Button(onClick = { onSave(key) }, enabled = canConnectKey(key, state.checking, state.warning),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = CircleShape) {
+            modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp), shape = CircleShape) {
             if (state.checking) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(Space.small))
@@ -176,7 +176,7 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
         }
         Text("Stored encrypted on this phone", modifier = Modifier.align(Alignment.CenterHorizontally),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (state.message.isNotEmpty()) AppErrorState(state.message)
+        if (state.message.isNotEmpty()) AppErrorState(state.message, Modifier.appearMotion())
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             HorizontalDivider(Modifier.weight(1f))
             Text("or", Modifier.padding(horizontal = Space.medium), style = MaterialTheme.typography.bodySmall,
@@ -184,7 +184,7 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
             HorizontalDivider(Modifier.weight(1f))
         }
         OutlinedButton(onClick = onOpenBrowser, enabled = !state.checking && !state.warning,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = CircleShape) { Text("Get a key on zotero.org") }
+            modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp), shape = CircleShape) { Text("Get a key on zotero.org") }
         if (firstRun) {
             TextButton(onClick = { key = ""; onSkip() }, enabled = !state.checking && !state.warning,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Skip for now") }
@@ -193,6 +193,7 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
         }
     }
     if (state.warning) AlertDialog(
+        shape = RoundedCornerShape(28.dp),
         onDismissRequest = { key = ""; onCancel() },
         title = { Text("This key has broader access") },
         text = { Text("This key can write to a library or access groups. For a read-only key, create a new key on zotero.org with access only to your personal library and no write access.") },
@@ -201,35 +202,64 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
     )
 }
 
+internal fun accountSupportingLine(account: AccountSummary?): String = when {
+    account == null -> "Not signed in"
+    account.username.isNullOrBlank() -> "Using an API key"
+    else -> "Signed in as ${account.username}"
+}
+
+internal fun accountSignInEntries(account: AccountSummary?, oauthAvailable: Boolean): List<String> = when {
+    account != null -> emptyList()
+    oauthAvailable -> listOf("Sign in with Zotero", "Use an API key instead (Advanced)", "Add key")
+    else -> listOf("Add key")
+}
+
 @Composable
-internal fun AccountSection(state: AccountState, onChange: () -> Unit, onRemove: () -> Unit) {
+internal fun AccountScreen(state: AccountState, oauthAvailable: Boolean, onBack: () -> Unit,
+                           onSignIn: () -> Unit, onChange: () -> Unit, onRemove: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        SettingsTopBar("Account", onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 92.dp)) {
+            SettingsCard { AccountSection(state, oauthAvailable, onSignIn, onChange, onRemove) }
+            if (state.account == null) Text("To revoke the key itself, use zotero.org.",
+                Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+internal fun AccountSection(state: AccountState, oauthAvailable: Boolean, onSignIn: () -> Unit,
+                            onChange: () -> Unit, onRemove: () -> Unit) {
     Column {
         val account = state.account
         if (account == null) {
-            Text("No key saved", modifier = Modifier.padding(vertical = 12.dp))
+            SettingsInfoRow("No key saved")
+            accountSignInEntries(account, oauthAvailable).forEach { entry ->
+                SettingsDivider()
+                SettingsListRow(entry, enabled = !state.checking, onClick = if (entry == "Sign in with Zotero") onSignIn else onChange)
+            }
         } else {
             val p = account.permissions
             val level = if (p.personalWrite) "Library read and write" else "Read only"
-            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                Text(if (account.username.isNullOrBlank()) "Using an API key" else "Signed in as ${account.username}",
-                    style = MaterialTheme.typography.bodyLarge)
-                Text("User ID: ${account.userId}", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Permissions: $level", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                state.groupsCount?.let { count ->
-                    Text(if (count > 0) "Groups available: $count" else "Groups available: None",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (count == 0) Text("Groups need read access on your Zotero key.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            SettingsInfoRow(accountSupportingLine(account))
+            SettingsDivider(); SettingsInfoRow("User ID: ${account.userId}")
+            SettingsDivider(); SettingsInfoRow("Permissions: $level")
+            state.groupsCount?.let { count ->
+                SettingsDivider()
+                SettingsInfoRow(if (count > 0) "Groups available: $count" else "Groups available: None",
+                    if (count == 0) "Groups need read access on your Zotero key." else "")
             }
-            Text(if (account.lastFour.isEmpty()) "Key: ••••" else "Key: ••••${account.lastFour}", modifier = Modifier.padding(vertical = 12.dp))
+            SettingsDivider(); SettingsInfoRow(if (account.lastFour.isEmpty()) "Key: ••••" else "Key: ••••${account.lastFour}")
+            SettingsDivider()
+            SettingsListRow("Change key", enabled = !state.checking, onClick = onChange)
+            SettingsDivider()
+            SettingsListRow("Remove key from this phone", enabled = !state.checking, destructive = true,
+                supporting = { Text("To revoke the key itself, use zotero.org.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                onClick = onRemove)
         }
-        SettingsListRow(if (account == null) "Add key" else "Change key", enabled = !state.checking, onClick = onChange)
-        if (account != null) SettingsListRow("Remove key from this phone", enabled = !state.checking, destructive = true, onClick = onRemove)
-        Text("To revoke the key itself, use zotero.org.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (state.checking) CircularProgressIndicator()
-        if (state.message.isNotEmpty()) Text(state.message, color = MaterialTheme.colorScheme.onSurface)
-        SignInDetails(state.details)
+        if (state.checking) CircularProgressIndicator(Modifier.padding(12.dp))
+        if (state.message.isNotEmpty()) Text(state.message, Modifier.padding(start = 64.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.onSurface)
+        Box(Modifier.padding(start = 64.dp, end = 12.dp)) { SignInDetails(state.details) }
     }
 }

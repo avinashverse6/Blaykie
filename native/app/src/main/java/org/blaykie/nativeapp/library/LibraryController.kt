@@ -207,6 +207,10 @@ internal class LibraryController(private val accounts: AccountStore,
     fun start(initialGroupId: Long) {
         if (mutable.value.started) return
         mutable.value = mutable.value.copy(started = true)
+        refreshAccount()
+    }
+
+    fun refreshAccount() {
         scope.launch {
             val present = withContext(Dispatchers.IO) { accounts.read() is AccountRead.Present }
             mutable.value = mutable.value.copy(signedIn = present)
@@ -275,6 +279,10 @@ internal class LibraryController(private val accounts: AccountStore,
         return true
     }
 
+    fun resetToLibraries() {
+        while (back()) { /* Pop the Library stack to its tab root. */ }
+    }
+
     fun toggleExpanded(key: String) {
         val expanded = mutable.value.expandedCollections
         mutable.value = mutable.value.copy(expandedCollections = if (key in expanded) expanded - key else expanded + key)
@@ -334,10 +342,10 @@ internal class LibraryController(private val accounts: AccountStore,
     fun setTag(tag: String?) { mutable.value = mutable.value.copy(tag = tag); loadFirstPage() }
 
     private fun queryKey(state: LibraryState): String = listOf(state.library?.journalValue ?: "?", state.node?.cacheKey ?: "?",
-        state.query.trim(), state.everything, state.tag ?: "", state.sort.name, state.descending).joinToString("|")
+        libraryQueryForRequest(state.query), state.everything, state.tag ?: "", state.sort.name, state.descending).joinToString("|")
 
     private fun currentQuery(state: LibraryState, start: Int) = BrowseQuery(state.node ?: BrowseNode.All,
-        state.query.trim(), state.everything, state.tag, state.sort, state.descending, start)
+        libraryQueryForRequest(state.query), state.everything, state.tag, state.sort, state.descending, start)
 
     fun loadFirstPage() {
         val route = mutable.value.route as? LibraryRoute.Node ?: return
@@ -550,12 +558,24 @@ internal class LibraryController(private val accounts: AccountStore,
         if (mutable.value.add.saving) return
         val token = writeToken ?: newWriteToken().also { writeToken = it }
         val collectionKey = if (inCollection) mutable.value.add.collectionKey else null
+        val originalType = mutable.value.add.draft?.itemType
         mutable.value = mutable.value.copy(add = mutable.value.add.copy(saving = true, error = null))
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) { saveOnce(draft, collectionKey, token) }
+            val outgoing = if (originalType != null && originalType != draft.itemType) {
+                val schema = try { withContext(Dispatchers.IO) { schemaClient.typeSchema(draft.itemType) } }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { SchemaResult.Failed("schema") }
+                if (schema !is SchemaResult.Success) {
+                    mutable.value = mutable.value.copy(add = mutable.value.add.copy(saving = false, error = "Could not save. Check your connection."))
+                    return@launch
+                }
+                val allowed = schema.value.fields.map { it.name }.toSet()
+                draft.copy(fields = LinkedHashMap(draft.fields.filterKeys { it in allowed }))
+            } else draft
+            val outcome = withContext(Dispatchers.IO) { saveOnce(outgoing, collectionKey, token) }
             when (outcome) {
                 is SaveOutcome.Saved -> {
-                    val item = savedItemFor(draft, inCollection, mutable.value.add.collectionKey, outcome.key)
+                    val item = savedItemFor(outgoing, inCollection, mutable.value.add.collectionKey, outcome.key)
                     cache.clear()
                     mutable.value = mutable.value.copy(add = mutable.value.add.copy(
                         saving = false, savedKey = outcome.key, savedItem = item, duplicateTitle = null))

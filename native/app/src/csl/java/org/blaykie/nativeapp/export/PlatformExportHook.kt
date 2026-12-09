@@ -28,7 +28,7 @@ internal object PlatformExportHook : ExportHook {
     @Composable override fun Fallback(state: ExportState, onConfirm: () -> Unit, onCancel: () -> Unit) {
         if (state.phase == ExportPhase.FALLBACK) AlertDialog(onDismissRequest = onCancel,
             title = { Text("Could not export with the selected citation style") }, text = { Text(state.message) },
-            confirmButton = { TextButton(onClick = onConfirm) { Text("Export with built-in APA") } },
+            confirmButton = { TextButton(onClick = onConfirm) { Text("Export with built-in style") } },
             dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } })
     }
 }
