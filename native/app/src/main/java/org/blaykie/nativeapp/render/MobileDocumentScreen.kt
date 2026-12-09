@@ -74,7 +74,8 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
     val tableScroll = remember(state) { mutableMapOf<Int, ScrollState>() }
     val content = state.page
     val bodyTypography = MaterialTheme.typography.bodyLarge
-    // References match the body paragraphs' sp size and line height instead of the theme's bodyLarge.
+    // References match the body paragraphs' sp size, line height and font family instead of
+    // the theme's bodyLarge (which would render Lora at 18sp/26sp).
     val referencesStyle = remember(content, bodyTypography) {
         val paragraph = content?.items?.asSequence()
             ?.mapNotNull { (it as? MobilePageItem.Block)?.content as? RenderParagraph }
@@ -82,7 +83,11 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
         if (paragraph == null) null else {
             val defaultSize = paragraph.defaultFontSize(bodyTypography.fontSize.value)
             val size = paragraph.runs.maxOf { it.format.sizePoints?.coerceIn(6f, 100f) ?: defaultSize }
-            bodyTypography.copy(fontSize = size.sp, lineHeight = paragraph.lineHeightPoints(defaultSize).sp)
+            bodyTypography.copy(
+                fontFamily = FontFamily.SansSerif,
+                fontSize = size.sp,
+                lineHeight = paragraph.lineHeightPoints(defaultSize).sp,
+            )
         }
     }
     val lightPageAvailable = state.view == DocumentView.Print && MaterialTheme.colorScheme.background.luminance() < .5f

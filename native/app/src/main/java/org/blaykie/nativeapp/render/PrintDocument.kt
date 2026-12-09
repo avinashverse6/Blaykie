@@ -108,6 +108,24 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
         PrintMeasure(measurer, typography.bodyLarge.fontSize.value, fontScale, state.printMeasurements, ink)
     }
     val result = footer?.content
+    // Part G: References entries match the body paragraphs' sp size, line height and font
+    // family instead of the theme's bodyLarge; hanging indent and italics stay per entry.
+    val referencesStyle = remember(document, typography) {
+        val paragraph = document.items.asSequence()
+            .mapNotNull { (it as? MobilePageItem.Block)?.content as? RenderParagraph }
+            .firstOrNull { it.headingLevel == null && it.runs.isNotEmpty() }
+        if (paragraph == null) null else {
+            val defaultSize = paragraph.defaultFontSize(typography.bodyLarge.fontSize.value)
+            val size = paragraph.runs.maxOf { it.format.sizePoints?.coerceIn(6f, 100f) ?: defaultSize }
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontSize = size.sp,
+                lineHeight = paragraph.lineHeightPoints(defaultSize).sp,
+            )
+        }
+    }
+    val referenceSize = referencesStyle?.fontSize?.value ?: typography.bodyLarge.fontSize.value
+    val referenceLine = referencesStyle?.lineHeight?.value ?: typography.bodyLarge.fontSize.value * 1.45f
     val renderedRevision = state.renderedRevision
     val pagination by produceState<PrintPagination?>(null, document, result, typography, measurer, fontScale, renderedRevision, ink) {
         value = withContext(Dispatchers.Default) {
@@ -141,7 +159,8 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
             val end = document.items.lastOrNull()?.blockIndex ?: 0
             for (row in printBibliographyRows(end, result?.end?.bibliography.orEmpty())) {
                 ensureActive()
-                val height = estimate.reference(checkNotNull(row.reference), setup.contentWidthPoints)
+                val height = estimate.reference(checkNotNull(row.reference), setup.contentWidthPoints,
+                    referenceSize, referenceLine)
                 atomic(row, height, pageBreak = row.title)
             }
             result?.missingNote?.let { atomic(PrintRow(end, 0f, label = it), 24f) }
@@ -203,7 +222,8 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
                                                 previousAfter = if (row.lines != null && row.firstLine + row.lineCount < row.lines.count) 0
                                                     else part?.afterTwips ?: 0
                                             }
-                                            row.reference != null -> PreviewParagraph(row.reference, row.title)
+                                            row.reference != null -> PreviewParagraph(row.reference, row.title,
+                                                bodyStyle = referencesStyle)
                                             row.label != null -> Text(row.label)
                                         }
                                     }
@@ -516,9 +536,10 @@ internal class PrintMeasure(private val measurer: TextMeasurer, private val body
         return total
     }
 
-    fun reference(entry: EndPreviewParagraph, width: Float): Float = measure(
+    fun reference(entry: EndPreviewParagraph, width: Float,
+                  size: Float = bodySize, line: Float = bodySize * 1.45f): Float = measure(
         AnnotatedString(entry.runs.joinToString("") { it.text }),
-        TextStyle(fontSize = bodySize.sp, lineHeight = (bodySize * 1.45f).sp,
+        TextStyle(fontSize = size.sp, lineHeight = line.sp,
             textIndent = TextIndent(restLine = (entry.hangingTwips / 20f).sp)), width)
 
     fun height(item: MobilePageItem, width: Float): Float = when (item) {
