@@ -38,7 +38,12 @@ class CardBorderTest {
             section(components, "internal fun AppSecondaryButton", "internal fun AppTextButton"),
         )
         controls.forEach { assertFalse("Interactive controls must not use cardBorder", it.contains("cardBorder()")) }
-        assertTrue(options.contains("formFieldColors()"))
+        // Restyled citation fields: line fields (outline underline, primary when focused) replace OutlinedTextField.
+        assertTrue(options.contains("LineTextField("))
+        val lineField = section(components, "internal fun LineTextField", "internal fun selectedOptionModifier")
+        assertTrue(lineField.contains("heightIn(min = 48.dp)"))
+        assertTrue(lineField.contains("else -> colors.outline"))
+        assertTrue(lineField.contains("focused -> colors.primary"))
         assertTrue(components.contains("unfocusedBorderColor = MaterialTheme.colorScheme.outline"))
         assertTrue(controls[0].contains("Role.RadioButton"))
         assertTrue(controls[1].contains("if (selected) colors.primary else colors.outline"))

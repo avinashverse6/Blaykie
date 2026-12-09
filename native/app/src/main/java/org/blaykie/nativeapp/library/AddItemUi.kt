@@ -1,7 +1,7 @@
 package org.blaykie.nativeapp.library
 
 import org.blaykie.nativeapp.cardBorder
-import org.blaykie.nativeapp.formFieldColors
+import org.blaykie.nativeapp.LineTextField
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -110,12 +110,9 @@ internal fun CollapsibleItemSection(title: String, count: Int, expanded: Boolean
 
 @Composable
 internal fun AddFormField(value: String, label: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
-                          singleLine: Boolean = false, minLines: Int = 1, supportingText: @Composable (() -> Unit)? = null) {
-    OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) },
-        modifier = modifier.fillMaxWidth().then(
-            if (minLines == 1 && supportingText == null) Modifier.height(48.dp) else Modifier.heightIn(min = 48.dp)),
-        shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyMedium, colors = formFieldColors(),
-        singleLine = singleLine, minLines = minLines, supportingText = supportingText)
+                          singleLine: Boolean = false, minLines: Int = 1, supportingText: String? = null) {
+    LineTextField(value = value, onValueChange = onChange, label = label, modifier = modifier.fillMaxWidth(),
+        supportingText = supportingText, singleLine = singleLine, minLines = minLines)
 }
 
 @Composable

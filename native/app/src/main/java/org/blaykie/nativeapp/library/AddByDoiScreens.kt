@@ -28,7 +28,7 @@ import org.blaykie.nativeapp.AppPrimaryButton
 import org.blaykie.nativeapp.BottomSheetShape
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.Space
-import org.blaykie.nativeapp.formFieldColors
+import org.blaykie.nativeapp.LineTextField
 import org.blaykie.nativeapp.crossref.DraftCreator
 import org.blaykie.nativeapp.crossref.ItemDraft
 import org.blaykie.nativeapp.crossref.supportedItemTypes
@@ -120,10 +120,8 @@ private fun EnterDoiContent(state: LibraryState, controller: LibraryController, 
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            OutlinedTextField(value = add.doi, onValueChange = controller::setDoi,
-                label = { Text("DOI or doi.org link") }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                textStyle = MaterialTheme.typography.bodyMedium, colors = formFieldColors(),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+            LineTextField(value = add.doi, onValueChange = controller::setDoi,
+                label = "DOI or doi.org link", singleLine = true, modifier = Modifier.fillMaxWidth(),
                 trailingIcon = if (add.doi.isNotEmpty()) { { IconButton(onClick = { controller.setDoi("") }) {
                     Icon(painterResource(R.drawable.ic_close), "Clear DOI")
                 } } } else null)

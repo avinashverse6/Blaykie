@@ -1,13 +1,23 @@
 package org.blaykie.nativeapp
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 
 internal object Space {
@@ -79,6 +89,82 @@ internal fun formFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colo
     focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
     unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
 )
+
+/**
+ * Zotero-like line field: a static 12sp label above a 14sp value with one 1dp underline
+ * (2dp primary when focused, error colour and message on error, greyed when disabled).
+ * No box and no fixed height — the field keeps a 48dp minimum touch target and grows
+ * with the text size instead of clipping.
+ */
+@Composable
+internal fun LineTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    isError: Boolean = false,
+    supportingText: String? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val lineColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> colors.outline.copy(alpha = 0.38f)
+            isError -> colors.error
+            focused -> colors.primary
+            else -> colors.outline
+        },
+        label = "LineFieldIndicator",
+    )
+    val lineThickness by animateDpAsState(if (focused) 2.dp else 1.dp, label = "LineFieldThickness")
+    val labelColor = when {
+        !enabled -> colors.onSurface.copy(alpha = 0.38f)
+        isError -> colors.error
+        focused -> colors.primary
+        else -> colors.onSurfaceVariant
+    }
+    val valueColor = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)
+    Column(modifier = modifier.heightIn(min = 48.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = labelColor)
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            enabled = enabled,
+            readOnly = readOnly,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = valueColor),
+            cursorBrush = SolidColor(if (isError) colors.error else colors.primary),
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            interactionSource = interactionSource,
+            singleLine = singleLine,
+            minLines = minLines,
+            decorationBox = { innerTextField ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { innerTextField() }
+                    trailingIcon?.invoke()
+                }
+            },
+        )
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(lineThickness).background(lineColor))
+        if (supportingText != null) {
+            Text(
+                supportingText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isError) colors.error else colors.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
 
 @Composable
 internal fun selectedOptionModifier(selected: Boolean): Modifier = Modifier.background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, AppShapes.small)

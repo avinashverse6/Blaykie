@@ -5,24 +5,21 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import org.blaykie.nativeapp.LineTextField
 import org.blaykie.nativeapp.docx.LocatorLabel
-import org.blaykie.nativeapp.formFieldColors
 
 internal val citationLocatorLabels = listOf(LocatorLabel.Page, LocatorLabel.Chapter, LocatorLabel.Paragraph, LocatorLabel.Section)
 
 @Composable
 internal fun CitationOptionFields(state: SearchState, controller: CitationSearchController, cslSelected: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    val fieldColors = formFieldColors()
-    val fieldShape = RoundedCornerShape(14.dp)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (cslSelected) Text("Chapter, section, paragraph, suffix and omit author are available only with APA 7.",
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -33,19 +30,15 @@ internal fun CitationOptionFields(state: SearchState, controller: CitationSearch
                         selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
             }
         }
-        OutlinedTextField(value = state.page, onValueChange = controller::page,
-            label = { Text("Locator") }, singleLine = true, shape = fieldShape, colors = fieldColors,
-            textStyle = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.fillMaxWidth().height(48.dp))
+        LineTextField(value = state.page, onValueChange = controller::page,
+            label = "Locator", singleLine = true, modifier = Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value = state.prefix, onValueChange = controller::prefix,
-                label = { Text("Prefix") }, singleLine = true, shape = fieldShape, colors = fieldColors,
-                textStyle = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).height(48.dp))
-            OutlinedTextField(value = state.options.suffix, onValueChange = { value ->
+            LineTextField(value = state.prefix, onValueChange = controller::prefix,
+                label = "Prefix", singleLine = true, modifier = Modifier.weight(1f))
+            LineTextField(value = state.options.suffix, onValueChange = { value ->
                 if (!cslSelected || (state.options.suffix.isNotEmpty() && value.length < state.options.suffix.length)) controller.suffix(value)
             }, enabled = !cslSelected || state.options.suffix.isNotEmpty(),
-                label = { Text("Suffix") }, singleLine = true, shape = fieldShape, colors = fieldColors,
-                textStyle = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).height(48.dp))
+                label = "Suffix", singleLine = true, modifier = Modifier.weight(1f))
         }
         // Narrative citations never use omit-author; preserve the existing rule.
         if (state.style == "parenthetical") Column {
