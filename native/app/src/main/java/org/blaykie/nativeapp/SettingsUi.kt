@@ -81,23 +81,24 @@ private fun settingsIconFor(title: String) = when {
 }
 
 @Composable
-private fun SettingsTile(title: String, destructive: Boolean = false) {
+private fun SettingsTile(title: String, destructive: Boolean = false, icon: ImageVector? = null) {
     val colors = MaterialTheme.colorScheme
     val index = settingsIconFor(title)
     val tint = if (destructive) colors.errorContainer else when (index % 3) { 0 -> colors.primaryContainer; 1 -> colors.secondaryContainer; else -> colors.tertiaryContainer }
     Surface(Modifier.size(40.dp), shape = RoundedCornerShape(12.dp), color = tint) {
-        Box(contentAlignment = Alignment.Center) { Icon(settingsIcons[index], null, Modifier.size(22.dp), tint = if (destructive) colors.onErrorContainer else colors.onSurface) }
+        Box(contentAlignment = Alignment.Center) { Icon(icon ?: settingsIcons[index], null, Modifier.size(22.dp), tint = if (destructive) colors.onErrorContainer else colors.onSurface) }
     }
 }
 
 @Composable
 internal fun SettingsListRow(title: String, value: String = "", enabled: Boolean = true,
-                             destructive: Boolean = false, supporting: @Composable ColumnScope.() -> Unit = {}, onClick: () -> Unit) {
+                             destructive: Boolean = false, icon: ImageVector? = null,
+                             supporting: @Composable ColumnScope.() -> Unit = {}, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val titleColor = if (destructive) colors.error else colors.onSurface
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .pressFeedback().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        SettingsTile(title, destructive)
+        SettingsTile(title, destructive, icon)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
@@ -110,9 +111,15 @@ internal fun SettingsListRow(title: String, value: String = "", enabled: Boolean
 }
 
 @Composable
-internal fun SettingsInfoRow(title: String, value: String = "") {
+internal fun SettingsInfoRow(title: String, value: String = "", tile: Boolean = true) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        SettingsTile(title); Spacer(Modifier.width(12.dp))
+        if (tile) {
+            SettingsTile(title)
+            Spacer(Modifier.width(12.dp))
+        } else {
+            // Keep text aligned with the rows that still show a tile.
+            Spacer(Modifier.width(52.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             if (value.isNotEmpty()) Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -10,6 +10,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -242,19 +245,20 @@ internal fun AccountSection(state: AccountState, oauthAvailable: Boolean, onSign
         } else {
             val p = account.permissions
             val level = if (p.personalWrite) "Library read and write" else "Read only"
-            SettingsInfoRow(accountSupportingLine(account))
-            SettingsDivider(); SettingsInfoRow("User ID: ${account.userId}")
-            SettingsDivider(); SettingsInfoRow("Permissions: $level")
+            SettingsInfoRow(accountSupportingLine(account), tile = false)
+            SettingsDivider(); SettingsInfoRow("User ID: ${account.userId}", tile = false)
+            SettingsDivider(); SettingsInfoRow("Permissions: $level", tile = false)
             state.groupsCount?.let { count ->
                 SettingsDivider()
                 SettingsInfoRow(if (count > 0) "Groups available: $count" else "Groups available: None",
-                    if (count == 0) "Groups need read access on your Zotero key." else "")
+                    if (count == 0) "Groups need read access on your Zotero key." else "", tile = false)
             }
-            SettingsDivider(); SettingsInfoRow(if (account.lastFour.isEmpty()) "Key: ••••" else "Key: ••••${account.lastFour}")
+            SettingsDivider(); SettingsInfoRow(if (account.lastFour.isEmpty()) "Key: ••••" else "Key: ••••${account.lastFour}", tile = false)
             SettingsDivider()
-            SettingsListRow("Change key", enabled = !state.checking, onClick = onChange)
+            SettingsListRow("Change key", enabled = !state.checking, icon = Icons.Filled.Edit, onClick = onChange)
             SettingsDivider()
             SettingsListRow("Remove key from this phone", enabled = !state.checking, destructive = true,
+                icon = Icons.Filled.Delete,
                 supporting = { Text("To revoke the key itself, use zotero.org.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 onClick = onRemove)
         }
