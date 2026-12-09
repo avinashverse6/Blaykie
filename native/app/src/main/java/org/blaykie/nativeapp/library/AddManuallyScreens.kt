@@ -10,6 +10,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,7 +25,10 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -460,17 +466,25 @@ private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSche
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
                 }
             }
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val segmentWidth = maxOf(maxWidth, (360 * LocalDensity.current.fontScale).dp)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    SingleChoiceSegmentedButtonRow(Modifier.widthIn(min = segmentWidth).heightIn(min = 48.dp)) {
-                        val segmentColors = SegmentedButtonDefaults.colors(activeContainerColor = colors.primaryContainer, activeContentColor = colors.onPrimaryContainer)
-                        SegmentedButton(selected = !row.singleField, onClick = { onChange(creatorNameModeSelected(row, false)) },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2, RoundedCornerShape(12.dp)), colors = segmentColors) { Text("Person") }
-                        SegmentedButton(selected = row.singleField, onClick = { onChange(creatorNameModeSelected(row, true)) },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2, RoundedCornerShape(12.dp)), colors = segmentColors) { Text("Single name or organisation") }
-                    }
-                }
+            // Custom two-option selector: one rounded container, equal halves, radio semantics.
+            // The fixed container height (not IntrinsicSize.Min) is what keeps both options equal.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, colors.outline, RoundedCornerShape(12.dp)),
+            ) {
+                CreatorNameModeOption(
+                    label = "Person", selected = !row.singleField,
+                    onClick = { onChange(creatorNameModeSelected(row, false)) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                CreatorNameModeOption(
+                    label = "Single name or organisation", selected = row.singleField,
+                    onClick = { onChange(creatorNameModeSelected(row, true)) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
             }
             if (row.singleField) {
                 Text("Use this for an organisation such as Ministry of Rural Development, or for a person who has only one name.",
@@ -510,5 +524,22 @@ private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSche
                         firstName = listOf(split.second, row.firstName).filter { it.isNotBlank() }.joinToString(" "))) }) { Text("Split") }
                 }
             }
+    }
+}
+
+@Composable
+private fun CreatorNameModeOption(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .background(if (selected) colors.primaryContainer else Color.Transparent)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selected) Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = colors.onPrimaryContainer)
+        Text(label, style = MaterialTheme.typography.labelMedium,
+            color = if (selected) colors.onPrimaryContainer else colors.onSurface)
     }
 }
