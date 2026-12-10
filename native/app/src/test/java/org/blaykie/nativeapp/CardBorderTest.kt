@@ -46,7 +46,12 @@ class CardBorderTest {
         assertTrue(lineField.contains("focused -> colors.primary"))
         assertTrue(components.contains("unfocusedBorderColor = MaterialTheme.colorScheme.outline"))
         assertTrue(controls[0].contains("Role.RadioButton"))
-        assertTrue(controls[1].contains("if (selected) colors.primary else colors.outline"))
+        // Reference results are plain rows: no card border or grey fill — a leading check and
+        // a light primary tint mark the selection instead of the radio circle.
+        assertFalse(controls[1].contains("OutlinedCard"))
+        assertFalse(controls[1].contains("BorderStroke"))
+        assertTrue(controls[1].contains("colors.primary.copy(alpha = 0.08f)"))
+        assertTrue(controls[1].contains("Icons.Filled.Check"))
         // Creators are plain rows now: a role dialog replaces the bordered FilterChip role row
         // and the Person/Single name selector.
         assertTrue(controls[3].contains("CreatorRoleDialog("))

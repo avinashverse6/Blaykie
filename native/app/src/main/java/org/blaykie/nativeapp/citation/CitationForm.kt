@@ -45,6 +45,8 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -387,24 +389,26 @@ private fun CitationStyleControl(state: SearchState, controller: CitationSearchC
 private fun ReferenceCard(item: CitationItem, checked: Boolean, onClick: (() -> Unit)?, groupName: String? = null, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Crossfade(targetState = checked, modifier = modifier.fillMaxWidth(), animationSpec = tween(if (LocalAnimationsEnabled.current) 150 else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "Reference selection") { selected ->
-        val shape = RoundedCornerShape(20.dp)
-        val content: @Composable ColumnScope.() -> Unit = {
-            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(26.dp).background(if (selected) colors.primary else colors.surface, CircleShape)
-                    .border(2.dp, if (selected) colors.primary else colors.onSurfaceVariant, CircleShape), contentAlignment = Alignment.Center) {
-                    if (selected) Text("✓", color = colors.onPrimary, style = MaterialTheme.typography.labelLarge)
+        // Plain result row: no card border and no grey fill — a leading check and a light
+        // primary tint mark the selection, a hairline divides the rows.
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth()
+                .background(if (selected) colors.primary.copy(alpha = 0.08f) else Color.Transparent)
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick).pressFeedback() else Modifier)
+                .semantics { this.selected = checked }
+                .heightIn(min = 48.dp)
+                .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    if (selected) Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = colors.primary)
                 }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     ReferenceText(item)
                     if (!groupName.isNullOrBlank()) Text(groupName, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
+            HorizontalDivider(color = colors.outline.copy(alpha = 0.35f), thickness = 1.dp)
         }
-        val cardColors = CardDefaults.outlinedCardColors(containerColor = if (selected) colors.primaryContainer else colors.surfaceVariant)
-        val stroke = BorderStroke(2.dp, if (selected) colors.primary else colors.outline)
-        if (onClick != null) OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().pressFeedback().semantics { this.selected = checked },
-            shape = shape, colors = cardColors, border = stroke, content = content)
-        else OutlinedCard(modifier = Modifier.fillMaxWidth(), shape = shape, colors = cardColors, border = stroke, content = content)
     }
 }
 
