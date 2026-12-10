@@ -7,6 +7,7 @@ import org.blaykie.nativeapp.rememberListEntrances
 import org.blaykie.nativeapp.listEntrance
 import org.blaykie.nativeapp.expandMotion
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -178,7 +180,7 @@ internal fun AddManuallySheet(state: LibraryState, controller: LibraryController
 
     ModalBottomSheet(onDismissRequest = { requestClose() }, shape = BottomSheetShape,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+        containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f).imePadding()) {
             val heading = if (manual.savedKey != null) "Added to My Library" else if (form.itemType == null) "Add manually"
                 else "New ${schema?.label ?: form.typeLabel.ifBlank { humaniseSchemaName(form.itemType.orEmpty()) }}"
@@ -193,7 +195,8 @@ internal fun AddManuallySheet(state: LibraryState, controller: LibraryController
                     HorizontalDivider(color = cardBorder())
                     TextButton(onClick = { requestClose() }, modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp)) { Text("Cancel") }
                 }
-                else -> ManualFormContent(state, controller, form, schema, onCancel = { requestClose() })
+                else -> ManualFormContent(state, controller, form, schema, onCancel = { requestClose() },
+                    onChangeType = { requestChangeType() })
             }
         }
     }
@@ -272,12 +275,12 @@ private fun isDateLike(field: SchemaField): Boolean =
 
 @Composable
 private fun ManualFormContent(state: LibraryState, controller: LibraryController, form: ManualFormState,
-                              schema: TypeSchema?, onCancel: () -> Unit) {
+                              schema: TypeSchema?, onCancel: () -> Unit, onChangeType: () -> Unit) {
     val manual = state.manual
     val type = form.itemType ?: return
     val label = schema?.label ?: form.typeLabel.ifBlank { humaniseSchemaName(type) }
     when {
-        schema != null -> ManualFieldsForm(state, controller, form, schema, onCancel)
+        schema != null -> ManualFieldsForm(state, controller, form, schema, onCancel, onChangeType)
         manual.schemaLoadingType == type -> Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             AddItemFooter("Cancel", onCancel, "Save to Zotero", {}, false)
@@ -313,16 +316,20 @@ private fun SchemaLoadFailed(controller: LibraryController, manual: ManualState,
 @Composable
 private fun ManualFieldEditor(field: SchemaField, form: ManualFormState) {
     val isAbstract = field.name == "abstractNote"
+    // Long fields keep the label above the value; everything else is a label-left row.
+    val longField = field.name == "title" || isAbstract || field.name == "extra"
     AddFormField(value = form.fields[field.name] ?: "", onChange = { form.fields[field.name] = it }, label = field.label,
         supportingText = if (isDateLike(field)) "Formats: 2021, 2021-05, 2021-05-14, May 2021, n.d." else null,
-        singleLine = !isAbstract, minLines = if (isAbstract) 3 else 1)
+        singleLine = !isAbstract, minLines = if (isAbstract) 3 else 1, labelAbove = longField)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
-                             form: ManualFormState, schema: TypeSchema, onCancel: () -> Unit) {
+                             form: ManualFormState, schema: TypeSchema, onCancel: () -> Unit,
+                             onChangeType: () -> Unit) {
     val manual = state.manual
+    val colors = MaterialTheme.colorScheme
     val ordered = remember(schema) { orderedFormFields(schema) }
     val titleField = remember(schema) { titleFieldOf(schema) }
     val restFields = remember(ordered, titleField) { ordered.main.filter { titleField == null || it.name != titleField.name } }
@@ -338,9 +345,10 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
         form.pasteRows.clear(); form.pasteRows.addAll(parsed)
     }
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item(key = "basics") {
                 AddItemSection("Basics") {
+                    FormRow("Item Type", schema.label, onClick = onChangeType)
                     if (titleField != null) ManualFieldEditor(titleField, form)
                 }
             }
@@ -350,9 +358,10 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
                     if (form.pasteOpen) PasteSection(form, primaryRole)
                     val visibleCount = if (form.showAllCreators) form.creators.size else minOf(5, form.creators.size)
                     repeat(visibleCount) { index ->
-                        if (index > 0) HorizontalDivider(color = cardBorder())
+                        if (index > 0) HorizontalDivider(color = colors.outline.copy(alpha = 0.35f))
                         CreatorRowEditor(index, form.creators[index], schema,
                             canMoveUp = index > 0, canMoveDown = index < form.creators.lastIndex,
+                            reorderable = form.creators.size > 1,
                             onChange = { updated -> form.creators[index] = updated },
                             onRemove = { form.creators.removeAt(index) },
                             onMove = { delta ->
@@ -363,11 +372,15 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
                             })
                     }
                     if (form.creators.size > 5 && !form.showAllCreators) TextButton(onClick = { form.showAllCreators = true }) { Text("Show all ${form.creators.size}") }
-                    OutlinedButton(onClick = { form.creators += ManualCreatorRow(role = primaryRole) }, shape = CircleShape, modifier = Modifier.pressFeedback().heightIn(min = 48.dp)) {
-                        Text("+", style = MaterialTheme.typography.titleMedium); Spacer(Modifier.width(8.dp)); Text("Add creator")
+                    TextButton(onClick = { form.creators += ManualCreatorRow(role = primaryRole) },
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("+", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add creator")
                     }
                     if (noCreators) Text("The built-in citation style uses the title in place of an author; you can add an author later in Zotero.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }
             if (restFields.isNotEmpty()) item(key = "details") {
@@ -419,7 +432,7 @@ private fun PasteSection(form: ManualFormState, primaryRole: String) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LineTextField(value = form.pasteText, onValueChange = { form.pasteText = it },
             label = "One author per line, or separated by semicolons",
-            modifier = Modifier.fillMaxWidth(), singleLine = false, minLines = 3)
+            modifier = Modifier.fillMaxWidth(), singleLine = false, minLines = 3, labelAbove = true)
         val count = if (showAll) form.pasteRows.size else minOf(5, form.pasteRows.size)
         repeat(count) { index ->
             val row = form.pasteRows[index]
@@ -445,102 +458,99 @@ private fun PasteSection(form: ManualFormState, primaryRole: String) {
     }
 }
 
+/** Radio-list dialog of the creator roles (type to label) valid for this item type. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+internal fun CreatorRoleDialog(current: String, roles: List<Pair<String, String>>,
+                               onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    AlertDialog(onDismissRequest = onDismiss, shape = RoundedCornerShape(28.dp),
+        title = { Text("Creator type", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                roles.forEach { (type, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(type) }.heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = current == type, onClick = { onPick(type) })
+                        Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close") } })
+}
+
+/**
+ * One creator is one Zotero-style row: the role label on the left opens a radio list of the
+ * roles valid for this item type, the name fields sit to the right (stacking below 360dp),
+ * a blue link under the row switches between single-field and two-field names, and the move
+ * controls appear only while there is more than one creator. No fixed heights.
+ */
+@Composable
 private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSchema,
-                             canMoveUp: Boolean, canMoveDown: Boolean,
+                             canMoveUp: Boolean, canMoveDown: Boolean, reorderable: Boolean,
                              onChange: (ManualCreatorRow) -> Unit, onRemove: () -> Unit,
                              onMove: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().expandMotion(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Creator ${index + 1}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-                IconButton(onClick = { onMove(-1) }, enabled = canMoveUp) { Icon(painterResource(R.drawable.ic_chevron_right), "Move up", Modifier.rotate(-90f)) }
-                IconButton(onClick = { onMove(1) }, enabled = canMoveDown) { Icon(painterResource(R.drawable.ic_chevron_right), "Move down", Modifier.rotate(90f)) }
+    var rolePicker by rememberSaveable { mutableStateOf(false) }
+    val roleLabel = schema.creatorTypes.firstOrNull { it.type == row.role }?.label ?: row.role
+    Column(Modifier.fillMaxWidth().expandMotion()) {
+        Box(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clickable { rolePicker = true }.padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(roleLabel, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(painterResource(R.drawable.ic_chevron_right), "Change creator type",
+                        Modifier.size(18.dp).rotate(90f), tint = colors.onSurfaceVariant)
+                }
+                if (reorderable) {
+                    IconButton(onClick = { onMove(-1) }, enabled = canMoveUp) {
+                        Icon(painterResource(R.drawable.ic_chevron_right), "Move up", Modifier.rotate(-90f))
+                    }
+                    IconButton(onClick = { onMove(1) }, enabled = canMoveDown) {
+                        Icon(painterResource(R.drawable.ic_chevron_right), "Move down", Modifier.rotate(90f))
+                    }
+                }
                 IconButton(onClick = onRemove) { Icon(painterResource(R.drawable.ic_close), "Remove creator") }
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                schema.creatorTypes.forEach { info ->
-                    FilterChip(selected = row.role == info.type, onClick = { onChange(creatorRoleSelected(row, info.type)) },
-                        label = { Text(info.label) }, modifier = Modifier.minimumInteractiveComponentSize().height(36.dp), shape = CircleShape,
-                        border = if (row.role == info.type) BorderStroke(1.dp, colors.primary) else BorderStroke(1.dp, colors.outline),
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
-                }
+            if (rolePicker) CreatorRoleDialog(row.role, schema.creatorTypes.map { it.type to it.label },
+                onPick = { role -> onChange(creatorRoleSelected(row, role)); rolePicker = false },
+                onDismiss = { rolePicker = false })
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val inline = maxWidth >= 360.dp
+            val lastField: @Composable (Modifier) -> Unit = { fieldModifier ->
+                LineTextField(value = row.lastName, onValueChange = { onChange(row.copy(lastName = it)) },
+                    label = "Last name", modifier = fieldModifier, singleLine = true, labelAbove = true)
             }
-            // Custom two-option selector: one rounded container, equal halves, radio semantics.
-            // The fixed container height (not IntrinsicSize.Min) is what keeps both options equal.
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.dp, colors.outline, RoundedCornerShape(12.dp)),
-            ) {
-                CreatorNameModeOption(
-                    label = "Person", selected = !row.singleField,
-                    onClick = { onChange(creatorNameModeSelected(row, false)) },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-                CreatorNameModeOption(
-                    label = "Single name or organisation", selected = row.singleField,
-                    onClick = { onChange(creatorNameModeSelected(row, true)) },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
+            val firstField: @Composable (Modifier) -> Unit = { fieldModifier ->
+                LineTextField(value = row.firstName, onValueChange = { onChange(row.copy(firstName = it)) },
+                    label = "First name or initials", modifier = fieldModifier, singleLine = true, labelAbove = true)
             }
-            if (row.singleField) {
-                Text("Use this for an organisation such as Ministry of Rural Development, or for a person who has only one name.",
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                LineTextField(value = row.name, onValueChange = { onChange(row.copy(name = it)) }, label = "Name",
-                    modifier = Modifier.fillMaxWidth(), singleLine = true)
-                if (looksLikeLastFirst(row.name)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Looks like “Last, First”.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        TextButton(onClick = {
-                            val split = splitLastFirst(row.name)
-                            if (split != null) onChange(row.copy(singleField = false, lastName = split.first, firstName = split.second, name = ""))
-                        }) { Text("Switch to Person") }
-                    }
-                }
-            } else {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val wide = maxWidth >= 420.dp && LocalDensity.current.fontScale < 1.2f
-                    val lastField: @Composable (Modifier) -> Unit = { modifier ->
-                        LineTextField(value = row.lastName, onValueChange = { onChange(row.copy(lastName = it)) },
-                            label = "Last name", modifier = modifier, singleLine = true)
-                    }
-                    val firstField: @Composable (Modifier) -> Unit = { modifier ->
-                        LineTextField(value = row.firstName, onValueChange = { onChange(row.copy(firstName = it)) },
-                            label = "First name or initials", modifier = modifier, singleLine = true)
-                    }
-                    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        lastField(Modifier.weight(1f)); firstField(Modifier.weight(1f))
-                    } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        lastField(Modifier.fillMaxWidth()); firstField(Modifier.fillMaxWidth())
-                    }
-                }
-                val split = splitLastFirst(row.lastName)
-                if (split != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Split into last name and first name?", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { onChange(row.copy(lastName = split.first,
-                        firstName = listOf(split.second, row.firstName).filter { it.isNotBlank() }.joinToString(" "))) }) { Text("Split") }
-                }
+            if (inline) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                lastField(Modifier.weight(1f)); firstField(Modifier.weight(1f))
+            } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                lastField(Modifier.fillMaxWidth()); firstField(Modifier.fillMaxWidth())
             }
-    }
-}
-
-@Composable
-private fun CreatorNameModeOption(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = modifier
-            .background(if (selected) colors.primaryContainer else Color.Transparent)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (selected) Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = colors.onPrimaryContainer)
-        Text(label, style = MaterialTheme.typography.labelMedium,
-            color = if (selected) colors.onPrimaryContainer else colors.onSurface)
+        }
+        if (row.singleField) {
+            Text("Use this for an organisation such as Ministry of Rural Development, or for a person who has only one name.",
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            LineTextField(value = row.name, onValueChange = { onChange(row.copy(name = it)) }, label = "Name",
+                modifier = Modifier.fillMaxWidth(), singleLine = true, labelAbove = true)
+        } else {
+            val split = splitLastFirst(row.lastName)
+            if (split != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Split into last name and first name?", style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+                TextButton(onClick = { onChange(row.copy(lastName = split.first,
+                    firstName = listOf(split.second, row.firstName).filter { it.isNotBlank() }.joinToString(" "))) }) { Text("Split") }
+            }
+        }
+        TextButton(onClick = { onChange(creatorNameModeSelected(row, !row.singleField)) },
+            contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(if (row.singleField) "Switch to two fields" else "Switch to single field")
+        }
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 internal object Space {
@@ -94,10 +95,13 @@ internal fun formFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colo
 )
 
 /**
- * Zotero-like line field: a static 12sp label above a 14sp value with one 1dp underline
- * (2dp primary when focused, error colour and message on error, greyed when disabled).
- * No box and no fixed height — the field keeps a 48dp minimum touch target and grows
- * with the text size instead of clipping.
+ * Zotero-like line field: one 1dp underline (2dp primary when focused, error colour and
+ * message on error, greyed when disabled). No box and no fixed height — the field keeps a
+ * 48dp minimum touch target and grows with the text size instead of clipping.
+ *
+ * Two layouts: [labelAbove] keeps the static label on top (long fields such as Title,
+ * Abstract, Extra and Paste); the default is the Zotero row — grey label on the left about
+ * 35% of the width, 14sp value on the right, hairline under the row.
  */
 @Composable
 internal fun LineTextField(
@@ -114,6 +118,7 @@ internal fun LineTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     singleLine: Boolean = true,
     minLines: Int = 1,
+    labelAbove: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
@@ -135,12 +140,11 @@ internal fun LineTextField(
         else -> colors.onSurfaceVariant
     }
     val valueColor = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)
-    Column(modifier = modifier.heightIn(min = 48.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = labelColor)
+    val field: @Composable (Modifier) -> Unit = { fieldModifier ->
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = fieldModifier,
             enabled = enabled,
             readOnly = readOnly,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = valueColor),
@@ -157,7 +161,22 @@ internal fun LineTextField(
                 }
             },
         )
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(lineThickness).background(lineColor))
+    }
+    Column(modifier = modifier.heightIn(min = 48.dp)) {
+        if (labelAbove) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = labelColor)
+            field(Modifier.fillMaxWidth().padding(top = 8.dp))
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(lineThickness).background(lineColor))
+        } else {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top) {
+                Text(label, Modifier.fillMaxWidth(0.35f).padding(end = 8.dp, top = if (singleLine) 0.dp else 2.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = labelColor,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.weight(1f)) { field(Modifier.fillMaxWidth()) }
+            }
+            Box(Modifier.fillMaxWidth().height(lineThickness).background(lineColor))
+        }
         if (supportingText != null) {
             Text(
                 supportingText,

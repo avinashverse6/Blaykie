@@ -47,7 +47,12 @@ class CardBorderTest {
         assertTrue(components.contains("unfocusedBorderColor = MaterialTheme.colorScheme.outline"))
         assertTrue(controls[0].contains("Role.RadioButton"))
         assertTrue(controls[1].contains("if (selected) colors.primary else colors.outline"))
-        assertTrue(controls[3].contains("BorderStroke(1.dp, colors.outline)"))
+        // Creators are plain rows now: a role dialog replaces the bordered FilterChip role row
+        // and the Person/Single name selector.
+        assertTrue(controls[3].contains("CreatorRoleDialog("))
+        assertTrue(controls[3].contains("creatorRoleSelected(row, role)"))
+        assertFalse(controls[3].contains("FilterChip"))
+        assertFalse(controls[3].contains("BorderStroke("))
         assertTrue(controls[4].contains("BorderStroke(1.dp, colors.outline)"))
         assertTrue(controls[7].contains("OutlinedButton(onClick = onClick"))
         assertTrue(section(settings, "internal fun SettingsDivider", "private val settingsIcons")

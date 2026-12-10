@@ -1,6 +1,7 @@
 package org.blaykie.nativeapp.library
 
 import org.blaykie.nativeapp.cardBorder
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +20,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.blaykie.nativeapp.pressFeedback
 import org.blaykie.nativeapp.expandMotion
@@ -101,7 +103,7 @@ internal fun AddByDoiSheet(state: LibraryState, controller: LibraryController, o
     fun close() { if (!add.saving && !add.fetching) onDismiss() }
     ModalBottomSheet(onDismissRequest = { close() }, shape = BottomSheetShape,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+        containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f).imePadding()) {
             AddItemHeader(when { add.savedKey != null -> "Added to My Library"; add.draft != null -> "Review and save"; else -> "Add by DOI" }, { close() })
             when {
@@ -147,8 +149,15 @@ private val reviewCreatorsSaver = listSaver<List<DraftCreator>, String>(
 
 @Composable
 private fun ReviewField(value: String, label: String, minLines: Int = 1, onChange: (String) -> Unit) {
-    AddFormField(value, label, onChange, minLines = minLines)
+    // Long fields keep the label above; the rest are label-left rows.
+    val longField = label == "Title" || label == "Abstract"
+    AddFormField(value, label, onChange, minLines = minLines, labelAbove = longField)
 }
+
+private fun draftRoleLabel(role: String): String =
+    if (role.isBlank()) "Author" else role.replaceFirstChar { it.uppercaseChar() }
+
+private val draftCreatorRoles = listOf("author" to "Author", "editor" to "Editor")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -169,6 +178,7 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
     var abstract by rememberSaveable(base) { mutableStateOf(f["abstractNote"].orEmpty()) }
     var abstractOpen by rememberSaveable(base) { mutableStateOf(false) }
     var typeMenu by remember { mutableStateOf(false) }
+    var rolePicker by rememberSaveable { mutableStateOf(-1) }
     var creators by rememberSaveable(base, stateSaver = reviewCreatorsSaver) { mutableStateOf(base.creators.toList()) }
     var inCollection by rememberSaveable(base) { mutableStateOf(true) }
     val collectionAvailable = add.collectionKey != null
@@ -181,13 +191,13 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
         return ItemDraft(itemType, fields, creators.toMutableList(), typeGuessed = false)
     }
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (base.typeGuessed) item { Text("Crossref did not give a known type, so this is treated as a journal article. You can change the type below.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item {
                 AddItemSection("Basics") {
-                    Box {
-                        OutlinedButton(onClick = { typeMenu = true }, shape = CircleShape, modifier = Modifier.pressFeedback().heightIn(min = 48.dp)) { Text(typeLabel(itemType)) }
+                    Box(Modifier.fillMaxWidth()) {
+                        FormRow("Item Type", typeLabel(itemType), onClick = { typeMenu = true })
                         DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
                             supportedItemTypes.forEach { type -> DropdownMenuItem(text = { Text(typeLabel(type)) }, onClick = { itemType = type; typeMenu = false }) }
                         }
@@ -198,24 +208,41 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
             item {
                 AddItemSection("Creators") {
                     creators.forEachIndexed { index, creator ->
-                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Creator ${index + 1} (${creator.role})", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    IconButton(onClick = { creators = creators.toMutableList().apply { removeAt(index) } }) {
-                                        Icon(painterResource(R.drawable.ic_close), "Remove creator")
-                                    }
+                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        Box(Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.weight(1f).clickable { rolePicker = index }.padding(end = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(draftRoleLabel(creator.role), Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Icon(painterResource(R.drawable.ic_chevron_right), "Change creator type",
+                                        Modifier.size(18.dp).rotate(90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                AddFormField(creator.displayName(), "Creator ${index + 1} (${creator.role})", { value ->
-                                    creators = creators.toMutableList().apply { this[index] = creator.copy(firstName = "", lastName = "", name = value) }
-                                })
+                                IconButton(onClick = { creators = creators.toMutableList().apply { removeAt(index) } }) {
+                                    Icon(painterResource(R.drawable.ic_close), "Remove creator")
+                                }
                             }
+                            if (rolePicker == index) CreatorRoleDialog(creator.role, draftCreatorRoles,
+                                onPick = { role ->
+                                    creators = creators.toMutableList().apply { this[index] = creator.copy(role = role) }
+                                    rolePicker = -1
+                                },
+                                onDismiss = { rolePicker = -1 })
                         }
+                        LineTextField(value = creator.displayName(), label = "Name",
+                            onValueChange = { value ->
+                                creators = creators.toMutableList().apply { this[index] = creator.copy(firstName = "", lastName = "", name = value) }
+                            },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true, labelAbove = true)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { creators = creators + DraftCreator(role = "author") }, shape = CircleShape, modifier = Modifier.pressFeedback()) { Text("Add author") }
-                        OutlinedButton(onClick = { creators = creators + DraftCreator(role = "editor") }, shape = CircleShape, modifier = Modifier.pressFeedback()) { Text("Add editor") }
+                    TextButton(onClick = { creators = creators + DraftCreator(role = "author") },
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("+", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add creator")
                     }
                 }
             }

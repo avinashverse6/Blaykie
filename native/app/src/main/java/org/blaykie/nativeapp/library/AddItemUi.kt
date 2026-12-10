@@ -2,7 +2,7 @@ package org.blaykie.nativeapp.library
 
 import org.blaykie.nativeapp.cardBorder
 import org.blaykie.nativeapp.LineTextField
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -81,10 +81,15 @@ internal fun AddItemFooter(secondary: String, onSecondary: () -> Unit, primary: 
     }
 }
 
+/**
+ * Plain white section block for the Zotero-style form: no border, no rounded card, just a
+ * white area on the sheet's light-grey page with a 12dp gap to the next section. Rows inside
+ * carry their own hairlines.
+ */
 @Composable
 internal fun AddItemSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(20.dp), color = colors.surface, border = BorderStroke(1.dp, cardBorder()), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = colors.surface, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             content()
@@ -96,7 +101,7 @@ internal fun AddItemSection(title: String, content: @Composable ColumnScope.() -
 internal fun CollapsibleItemSection(title: String, count: Int, expanded: Boolean, onToggle: () -> Unit,
                                     content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(20.dp), color = colors.surface, border = BorderStroke(1.dp, cardBorder()), modifier = Modifier.fillMaxWidth().expandMotion()) {
+    Surface(color = colors.surface, modifier = Modifier.fillMaxWidth().expandMotion()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             TextButton(onClick = onToggle, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -110,9 +115,29 @@ internal fun CollapsibleItemSection(title: String, count: Int, expanded: Boolean
 
 @Composable
 internal fun AddFormField(value: String, label: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
-                          singleLine: Boolean = false, minLines: Int = 1, supportingText: String? = null) {
+                          singleLine: Boolean = false, minLines: Int = 1, supportingText: String? = null,
+                          labelAbove: Boolean = false) {
     LineTextField(value = value, onValueChange = onChange, label = label, modifier = modifier.fillMaxWidth(),
-        supportingText = supportingText, singleLine = singleLine, minLines = minLines)
+        supportingText = supportingText, singleLine = singleLine, minLines = minLines, labelAbove = labelAbove)
+}
+
+/**
+ * A tappable value row in the Zotero form style: grey label on the left about 35% wide, the
+ * current value on the right with a chevron, 48dp minimum height and a hairline under it.
+ */
+@Composable
+internal fun FormRow(label: String, value: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Row(modifier.fillMaxWidth().clickable(onClick = onClick).pressFeedback().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.fillMaxWidth(0.35f).padding(end = 8.dp),
+            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+    }
+    HorizontalDivider(color = colors.outline.copy(alpha = 0.35f), thickness = 1.dp)
 }
 
 @Composable
