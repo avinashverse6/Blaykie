@@ -75,16 +75,21 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
     val content = state.page
     val bodyTypography = MaterialTheme.typography.bodyLarge
     // References match the body paragraphs' sp size, line height and font family instead of
-    // the theme's bodyLarge (which would render Lora at 18sp/26sp).
-    val referencesStyle = remember(content, bodyTypography) {
+    // the theme's bodyLarge (which would render Lora at 18sp/26sp). The bibliography runs
+    // carry no font of their own, so they take the exact family the body runs resolve to —
+    // the device face for Times-like names, otherwise the metric-compatible fallback (Tinos).
+    val referencesStyle = remember(content, bodyTypography, fonts) {
         val paragraph = content?.items?.asSequence()
             ?.mapNotNull { (it as? MobilePageItem.Block)?.content as? RenderParagraph }
             ?.firstOrNull { it.headingLevel == null && it.runs.isNotEmpty() }
         if (paragraph == null) null else {
             val defaultSize = paragraph.defaultFontSize(bodyTypography.fontSize.value)
             val size = paragraph.runs.maxOf { it.format.sizePoints?.coerceIn(6f, 100f) ?: defaultSize }
+            val family = paragraph.runs.firstOrNull { it.format.font != null }?.format?.font
+                ?.let { name -> if (fonts.containsKey(name)) fonts[name] else availableFont(name).also { fonts[name] = it } }
+                ?: FontFamily.SansSerif
             bodyTypography.copy(
-                fontFamily = FontFamily.SansSerif,
+                fontFamily = family,
                 fontSize = size.sp,
                 lineHeight = paragraph.lineHeightPoints(defaultSize).sp,
             )

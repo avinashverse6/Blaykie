@@ -108,24 +108,32 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
         PrintMeasure(measurer, typography.bodyLarge.fontSize.value, fontScale, state.printMeasurements, ink)
     }
     val result = footer?.content
-    // Part G: References entries match the body paragraphs' sp size, line height and font
-    // family instead of the theme's bodyLarge; hanging indent and italics stay per entry.
-    val referencesStyle = remember(document, typography) {
+    // References entries match the body paragraphs' sp size, line height and font family
+    // instead of the theme's bodyLarge; hanging indent and italics stay per entry. The runs
+    // carry no font, so the family is the one the body runs resolve to (device face for
+    // Times-like names, otherwise the metric-compatible fallback, e.g. Tinos), and the line
+    // height is the body's own measured first line divided back to sp under its spacing rule.
+    val referencesStyle = remember(document, typography, drawMeasure, fonts) {
         val paragraph = document.items.asSequence()
             .mapNotNull { (it as? MobilePageItem.Block)?.content as? RenderParagraph }
             .firstOrNull { it.headingLevel == null && it.runs.isNotEmpty() }
         if (paragraph == null) null else {
             val defaultSize = paragraph.defaultFontSize(typography.bodyLarge.fontSize.value)
             val size = paragraph.runs.maxOf { it.format.sizePoints?.coerceIn(6f, 100f) ?: defaultSize }
+            val family = paragraph.runs.firstOrNull { it.format.font != null }?.format?.font
+                ?.let { name -> if (fonts.containsKey(name)) fonts[name] else availableFont(name).also { fonts[name] = it } }
+                ?: FontFamily.SansSerif
+            val line = drawMeasure.lines(paragraph, setup.contentWidthPoints).height(0, 1) / fontScale
             TextStyle(
-                fontFamily = FontFamily.SansSerif,
+                fontFamily = family,
                 fontSize = size.sp,
-                lineHeight = paragraph.lineHeightPoints(defaultSize).sp,
+                lineHeight = line.sp,
             )
         }
     }
     val referenceSize = referencesStyle?.fontSize?.value ?: typography.bodyLarge.fontSize.value
     val referenceLine = referencesStyle?.lineHeight?.value ?: typography.bodyLarge.fontSize.value * 1.45f
+    val referenceFamily = referencesStyle?.fontFamily ?: FontFamily.SansSerif
     val renderedRevision = state.renderedRevision
     val pagination by produceState<PrintPagination?>(null, document, result, typography, measurer, fontScale, renderedRevision, ink) {
         value = withContext(Dispatchers.Default) {
@@ -160,7 +168,7 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
             for (row in printBibliographyRows(end, result?.end?.bibliography.orEmpty())) {
                 ensureActive()
                 val height = estimate.reference(checkNotNull(row.reference), setup.contentWidthPoints,
-                    referenceSize, referenceLine)
+                    referenceSize, referenceLine, referenceFamily)
                 atomic(row, height, pageBreak = row.title)
             }
             result?.missingNote?.let { atomic(PrintRow(end, 0f, label = it), 24f) }
@@ -537,9 +545,10 @@ internal class PrintMeasure(private val measurer: TextMeasurer, private val body
     }
 
     fun reference(entry: EndPreviewParagraph, width: Float,
-                  size: Float = bodySize, line: Float = bodySize * 1.45f): Float = measure(
+                  size: Float = bodySize, line: Float = bodySize * 1.45f,
+                  family: FontFamily = FontFamily.SansSerif): Float = measure(
         AnnotatedString(entry.runs.joinToString("") { it.text }),
-        TextStyle(fontSize = size.sp, lineHeight = line.sp,
+        TextStyle(fontFamily = family, fontSize = size.sp, lineHeight = line.sp,
             textIndent = TextIndent(restLine = (entry.hangingTwips / 20f).sp)), width)
 
     fun height(item: MobilePageItem, width: Float): Float = when (item) {
