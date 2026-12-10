@@ -80,6 +80,7 @@ import org.blaykie.nativeapp.citation.style.CitationStyleSession
 import org.blaykie.nativeapp.citation.style.citationUsesCsl
 import org.blaykie.nativeapp.citation.style.citationOptionRestriction
 import org.blaykie.nativeapp.citation.style.renderCitationPreview
+import org.blaykie.nativeapp.citation.citationStyleOptions
 import org.blaykie.nativeapp.citation.style.citationInsertionNote
 import org.blaykie.nativeapp.citation.CitationSearchScreen
 import org.blaykie.nativeapp.citation.insertionPoint
@@ -764,7 +765,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                     onCancel = { citationSearch.close() }, onAddKey = { account.openKey(false) },
                     cslSelected = citationUsesCsl(effectiveSession, cslAvailable), restriction = citationOptionRestriction(context, effectiveSession, searchState, cslAvailable), inserting = inserting,
                     session = effectiveSession, existingCitations = project?.citations()?.flatMap { it.items }.orEmpty(),
-                    onEditText = ::editTextFromSheet, onInsert = { insertCitationAction() })
+                    onEditText = ::editTextFromSheet, onInsert = { insertCitationAction() },
+                    styleOptions = citationStyleOptions, currentStyleId = settings.styleId,
+                    onStyleChange = { id -> scope.launch { settingsStore.setStyleId(id) } })
             }
         }
         Screen.EDITOR -> Box(Modifier.fillMaxSize()) {
@@ -798,7 +801,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 CitationSearchScreen(searchState, citationSearch, paragraph = field.text, onCancel = { citationSearch.close() }, onAddKey = { account.openKey(false) },
                     cslSelected = citationUsesCsl(effectiveSession, cslAvailable), restriction = citationOptionRestriction(context, effectiveSession, searchState, cslAvailable), inserting = inserting,
                     session = effectiveSession, existingCitations = project?.citations()?.flatMap { it.items }.orEmpty(),
-                    onEditText = ::editTextFromSheet, onInsert = { insertCitationAction() })
+                    onEditText = ::editTextFromSheet, onInsert = { insertCitationAction() },
+                    styleOptions = citationStyleOptions, currentStyleId = settings.styleId,
+                    onStyleChange = { id -> scope.launch { settingsStore.setStyleId(id) } })
             }
         }
         Screen.BIBLIOGRAPHY -> {

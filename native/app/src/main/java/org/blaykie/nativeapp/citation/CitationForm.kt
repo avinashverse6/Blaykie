@@ -101,7 +101,9 @@ internal fun citationTitleMaxLines(title: String): Int =
 internal fun CitationForm(state: SearchState, controller: CitationSearchController, paragraph: String,
                           onCancel: () -> Unit, onSubmit: () -> Unit, onAddKey: () -> Unit,
                           cslNote: String? = null, cslPreview: String? = null, restriction: String? = null, inserting: Boolean = false,
-                          onEditText: (() -> Unit)? = null) {
+                          onEditText: (() -> Unit)? = null,
+                          styleOptions: List<Pair<String?, String>>? = null, currentStyleId: String? = null,
+                          onStyleChange: ((String?) -> Unit)? = null) {
     val editing = state.editNumber != null
     val canSelect = state.hasKey || editing
     val selected = remember(state.selectedReferences, state.existingItems, editing) { state.selectedItems() }
@@ -246,6 +248,9 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                         }
                     }
                     item { CitationStyleControl(state, controller) }
+                    if (styleOptions != null && onStyleChange != null) {
+                        item { CitationStyleRow(styleOptions, currentStyleId, onStyleChange) }
+                    }
                     item {
                         Column(Modifier.expandMotion(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             CitationOptionsToggle(state, details) { details = !details }
@@ -363,6 +368,50 @@ private fun CitationOptionsToggle(state: SearchState, expanded: Boolean, onToggl
 }
 
 internal val citationStyleSegments = listOf("parenthetical" to "In brackets", "narrative" to "In your sentence")
+
+/**
+ * The four bundled citation styles, identical to the ids and display names Settings uses
+ * (null is the default APA 7). The sheet's Style row writes the same stored Settings choice.
+ */
+internal val citationStyleOptions = listOf<Pair<String?, String>>(
+    null to "APA 7",
+    "http://www.zotero.org/styles/american-sociological-association" to "ASA",
+    "http://www.zotero.org/styles/chicago-author-date" to "Chicago (author-date)",
+    "http://www.zotero.org/styles/harvard-cite-them-right" to "Harvard (Cite Them Right)",
+)
+
+/** Collapsed Part A-style row: Style on the left, the current style and a chevron on the right. */
+@Composable
+private fun CitationStyleRow(options: List<Pair<String?, String>>, currentId: String?, onPick: (String?) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    var open by rememberSaveable { mutableStateOf(false) }
+    val current = options.firstOrNull { it.first == currentId }?.second ?: "Custom style"
+    Row(Modifier.fillMaxWidth().clickable { open = true }.heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("Style", Modifier.fillMaxWidth(0.35f).padding(end = 8.dp),
+            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(current, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp).rotate(90f),
+            tint = colors.onSurfaceVariant)
+    }
+    HorizontalDivider(color = colors.outline.copy(alpha = 0.35f), thickness = 1.dp)
+    if (open) AlertDialog(onDismissRequest = { open = false }, shape = RoundedCornerShape(28.dp),
+        title = { Text("Citation style", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                options.forEach { (id, title) ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(id); open = false }.heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = id == currentId, onClick = { onPick(id); open = false })
+                        Text(title, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close") } })
+}
 
 @Composable
 private fun CitationStyleControl(state: SearchState, controller: CitationSearchController) {
