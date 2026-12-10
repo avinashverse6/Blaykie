@@ -92,7 +92,7 @@ internal class PrintMeasurements {
 @OptIn(ExperimentalFoundationApi::class)
 internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, footer: BibliographyViewState?,
                            fonts: MutableMap<String, FontFamily?>, tableScroll: MutableMap<Int, ScrollState>,
-                           onParagraph: (Int) -> Unit, onCitation: (Int, Int) -> Unit) {
+                           onParagraph: (Int, Int) -> Unit, onCitation: (Int, Int) -> Unit) {
     val setup = document.setup
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
@@ -220,7 +220,7 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
                                         when {
                                             item != null -> {
                                                 val target = row.editorBlock
-                                                val openParagraph = target?.let { block -> { onParagraph(block) } }
+                                                val openParagraph = target?.let { block -> { position: Int -> onParagraph(block, position) } }
                                                 val openCitation = target?.let { block -> { citation: Int -> onCitation(block, citation) } }
                                                 val part = item.paragraph()
                                                 if (row.lines != null && part != null) {

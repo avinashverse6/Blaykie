@@ -618,6 +618,71 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
+    /** Part D: a tap on a paragraph opens the citation sheet directly, at the tapped position. */
+    fun citationAtParagraph(block: Int, position: Int) {
+        val p = project ?: return
+        if (block !in 0 until p.blockCount || p.blockKind(block) in setOf("table", "other")) return
+        citationSearch.open(block, position, activeId?.let { documents.load(it)?.state?.citationLibraryGroupId } ?: 0L)
+    }
+    /** Sheet header action: close the sheet and open the existing paragraph editor. */
+    fun editTextFromSheet() {
+        val block = searchState.block
+        citationSearch.close()
+        editParagraph(block)
+    }
+    /** Shared by the editor-entry and document-entry sheets; insertion itself is unchanged. */
+    fun insertCitationAction() {
+        val p = project; val s = effectiveSession; val snapshot = searchState; val chosen = snapshot.selectedItems()
+        if (chosen.isEmpty()) citationSearch.message("Select a reference first.")
+        else if (p != null && s != null) {
+            fun insert(preview: String?, fallback: Boolean) {
+                val current = session
+                if (current == null || current.sourceName != s.sourceName || project !== p || citationSearch.state.value != snapshot) {
+                    if (citationSearch.state.value.open) citationSearch.message("Selection changed. Please try again.")
+                    return
+                }
+                try {
+                    val edit = snapshot.editNumber
+                    val page = snapshot.page.trim(); val prefix = snapshot.prefix.trim()
+                    val options = snapshot.savedOptions()
+                    val citation = if (edit != null) p.editCitation(snapshot.block, edit, snapshot.style, page, prefix, options, preview)
+                        else {
+                            p.insertCitation(snapshot.block, snapshot.position, snapshot.position, chosen, snapshot.style, page, prefix, preview, options)
+                            p.citations().last().text
+                        }
+                    val operation = EditOperation(block = snapshot.block, type = if (edit == null) "citation" else "editCitation",
+                        position = edit ?: snapshot.position, items = if (edit == null) chosen else emptyList(), itemLibraries = if (edit == null) snapshot.itemLibraries() else emptyList(),
+                        style = snapshot.style, page = page, prefix = prefix, previewText = preview, citationOptions = options)
+                    if (!persist(current.copy(edits = current.edits + operation, draft = null))) p.undo()
+                    else {
+                        successHaptic(haptic, vibrationEnabled, HapticEvent.CITATION_SAVED)
+                        EvidenceHook.event("overlay dismiss=save"); citationSearch.requestExit {
+                            citationSearch.close(); mobile.changed(snapshot.block); EvidenceHook.event("scroll paragraph=${snapshot.block} caller=saveCitation"); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
+                        }
+                        message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) + when {
+                            options.needsApa && citationUsesCsl(s, cslAvailable) -> "\nOptions apply to the built-in APA style only"
+                            else -> citationInsertionNote(fallback, preview != null)
+                        }
+                    }
+                } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }
+                catch (_: IllegalArgumentException) { citationSearch.message("Citation could not be inserted.") }
+            }
+            if (!citationUsesCsl(s, cslAvailable)) insert(null, false)
+            else if (snapshot.savedOptions().needsApa) citationSearch.message("Remove APA-only options before using this citation style.")
+            else if (!inserting && citationOptionRestriction(context, s, snapshot, cslAvailable) == null) {
+                inserting = true
+                scope.launch {
+                    try {
+                        val existing = p.citations().flatMap { it.items }
+                        val importsAtStart = latestImportsEnabled
+                        val preview = renderCitationPreview(context, s, snapshot, existing + chosen, latestCustomStyles)
+                        if (latestCustomStyles && (latestImportsEnabled || !importsAtStart)) insert(preview, preview == null)
+                        else if (citationSearch.state.value.open) citationSearch.message("Custom citation styles are off. Please try again.")
+                    } finally { inserting = false }
+                }
+            }
+        }
+    }
     when (screen) {
         Screen.HOME -> rootHolder.SaveableStateProvider("home") { HomeScreen(documentRows, message,
             onAdd = {
@@ -643,7 +708,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 }, root = true)
             },
         ) }
-        Screen.DOCUMENT, Screen.MOBILE_VIEW -> Column(Modifier.fillMaxSize()) {
+        Screen.DOCUMENT, Screen.MOBILE_VIEW -> Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
             val p = project
             val current = session
             val store = activeStore
@@ -671,7 +737,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 ) { copy, allowMissing -> org.blaykie.nativeapp.export.previewBibliographyXml(context, copy, effectiveSession ?: current, cslAvailable, allowMissing) }
                 DisposableEffect(p) { EvidenceHook.event("document composed"); onDispose { EvidenceHook.event("document disposed") } }
                 DocumentPresentationTheme {
-                    MobileDocumentScreen(p, mobile, bibliography, onViewChanged = { session?.let(::recordDocumentState) }, onParagraph = ::editParagraph,
+                    MobileDocumentScreen(p, mobile, bibliography, onViewChanged = { session?.let(::recordDocumentState) }, onParagraph = ::citationAtParagraph,
                         onCitation = { block, number -> selectedCitation = block to number })
                 }
                 selectedCitation?.let { (block, number) ->
@@ -688,6 +754,17 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                         },
                     )
                 }
+            }
+            }
+            // Part D: a paragraph tap opens the citation sheet directly over the document.
+            if (searchState.open) {
+                val sheetBlock = searchState.block
+                CitationSearchScreen(searchState, citationSearch,
+                    paragraph = project?.let { pr -> sheetBlock.takeIf { it in 0 until pr.blockCount }?.let(pr::blockText) } ?: field.text,
+                    onCancel = { citationSearch.close() }, onAddKey = { account.openKey(false) },
+                    cslSelected = citationUsesCsl(effectiveSession, cslAvailable), restriction = citationOptionRestriction(context, effectiveSession, searchState, cslAvailable), inserting = inserting,
+                    session = effectiveSession, existingCitations = project?.citations()?.flatMap { it.items }.orEmpty(),
+                    onEditText = ::editTextFromSheet, onInsert = { insertCitationAction() })
             }
         }
         Screen.EDITOR -> Box(Modifier.fillMaxSize()) {
@@ -720,58 +797,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             if (searchState.open) {
                 CitationSearchScreen(searchState, citationSearch, paragraph = field.text, onCancel = { citationSearch.close() }, onAddKey = { account.openKey(false) },
                     cslSelected = citationUsesCsl(effectiveSession, cslAvailable), restriction = citationOptionRestriction(context, effectiveSession, searchState, cslAvailable), inserting = inserting,
-                    session = effectiveSession, existingCitations = project?.citations()?.flatMap { it.items }.orEmpty(), onInsert = {
-                    val p = project; val s = effectiveSession; val snapshot = searchState; val chosen = snapshot.selectedItems()
-                    if (chosen.isEmpty()) citationSearch.message("Select a reference first.")
-                    else if (p != null && s != null) {
-                        fun insert(preview: String?, fallback: Boolean) {
-                            val current = session
-                            if (current == null || current.sourceName != s.sourceName || project !== p || citationSearch.state.value != snapshot) {
-                                if (citationSearch.state.value.open) citationSearch.message("Selection changed. Please try again.")
-                                return
-                            }
-                            try {
-                                val edit = snapshot.editNumber
-                                val page = snapshot.page.trim(); val prefix = snapshot.prefix.trim()
-                                val options = snapshot.savedOptions()
-                                val citation = if (edit != null) p.editCitation(snapshot.block, edit, snapshot.style, page, prefix, options, preview)
-                                    else {
-                                        p.insertCitation(snapshot.block, snapshot.position, snapshot.position, chosen, snapshot.style, page, prefix, preview, options)
-                                        p.citations().last().text
-                                    }
-                                val operation = EditOperation(block = snapshot.block, type = if (edit == null) "citation" else "editCitation",
-                                    position = edit ?: snapshot.position, items = if (edit == null) chosen else emptyList(), itemLibraries = if (edit == null) snapshot.itemLibraries() else emptyList(),
-                                    style = snapshot.style, page = page, prefix = prefix, previewText = preview, citationOptions = options)
-                                if (!persist(current.copy(edits = current.edits + operation, draft = null))) p.undo()
-                                else {
-                                    successHaptic(haptic, vibrationEnabled, HapticEvent.CITATION_SAVED)
-                                    EvidenceHook.event("overlay dismiss=save"); citationSearch.requestExit {
-                                        citationSearch.close(); mobile.changed(snapshot.block); EvidenceHook.event("scroll paragraph=${snapshot.block} caller=saveCitation"); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
-                                    }
-                                    message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) + when {
-                                        options.needsApa && citationUsesCsl(s, cslAvailable) -> "\nOptions apply to the built-in APA style only"
-                                        else -> citationInsertionNote(fallback, preview != null)
-                                    }
-                                }
-                            } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }
-                            catch (_: IllegalArgumentException) { citationSearch.message("Citation could not be inserted.") }
-                        }
-                        if (!citationUsesCsl(s, cslAvailable)) insert(null, false)
-                        else if (snapshot.savedOptions().needsApa) citationSearch.message("Remove APA-only options before using this citation style.")
-                        else if (!inserting && citationOptionRestriction(context, s, snapshot, cslAvailable) == null) {
-                            inserting = true
-                            scope.launch {
-                                try {
-                                    val existing = p.citations().flatMap { it.items }
-                                    val importsAtStart = latestImportsEnabled
-                                    val preview = renderCitationPreview(context, s, snapshot, existing + chosen, latestCustomStyles)
-                                    if (latestCustomStyles && (latestImportsEnabled || !importsAtStart)) insert(preview, preview == null)
-                                    else if (citationSearch.state.value.open) citationSearch.message("Custom citation styles are off. Please try again.")
-                                } finally { inserting = false }
-                            }
-                        }
-                    }
-                })
+                    session = effectiveSession, existingCitations = project?.citations()?.flatMap { it.items }.orEmpty(),
+                    onEditText = ::editTextFromSheet, onInsert = { insertCitationAction() })
             }
         }
         Screen.BIBLIOGRAPHY -> {

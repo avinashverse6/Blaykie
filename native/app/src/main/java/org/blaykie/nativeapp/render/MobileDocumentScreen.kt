@@ -2,7 +2,7 @@ package org.blaykie.nativeapp.render
 
 import android.graphics.Typeface
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,10 +19,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -54,7 +57,7 @@ import org.blaykie.nativeapp.document.DocumentView
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentState, footer: BibliographyViewState?,
-                                  onViewChanged: () -> Unit, onParagraph: (Int) -> Unit, onCitation: (Int, Int) -> Unit) {
+                                  onViewChanged: () -> Unit, onParagraph: (Int, Int) -> Unit, onCitation: (Int, Int) -> Unit) {
     var failed by remember(project, state.revision) { mutableStateOf(false) }
     val hideBibliography = remember(project) { project.hasBlaykieBibliography() } && when {
         footer == null || footer.error != null -> false
@@ -149,7 +152,8 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                         DocumentBlock(content.source, item, fonts, tableScroll,
                             previousAfterTwips = ((content.items.getOrNull(index - 1) as? MobilePageItem.Block)
                                 ?.content as? RenderParagraph)?.afterTwips ?: 0,
-                            onParagraph = { onParagraph(item.blockIndex) }, onCitation = { onCitation(item.blockIndex, it) })
+                            onParagraph = { position -> onParagraph(item.blockIndex, position) },
+                            onCitation = { onCitation(item.blockIndex, it) })
                     }
                     if (footer != null) {
                         val result = footer.content
@@ -193,7 +197,7 @@ private fun CompactDocumentViewToggle(view: DocumentView, onChange: (DocumentVie
 @Composable
 internal fun DocumentBlock(source: java.io.File, item: MobilePageItem, fonts: MutableMap<String, FontFamily?>,
                            tableScroll: MutableMap<Int, ScrollState>, previousAfterTwips: Int = 0,
-                           onParagraph: (() -> Unit)? = null, onCitation: ((Int) -> Unit)? = null) {
+                           onParagraph: ((Int) -> Unit)? = null, onCitation: ((Int) -> Unit)? = null) {
     when (item) {
         is MobilePageItem.Block -> when (val block = item.content) {
             is RenderParagraph -> MobileParagraph(block, fonts, onParagraph, onCitation, previousAfterTwips)
@@ -208,7 +212,7 @@ internal fun DocumentBlock(source: java.io.File, item: MobilePageItem, fonts: Mu
 
 @Composable
 internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<String, FontFamily?>,
-                             onParagraph: (() -> Unit)? = null, onCitation: ((Int) -> Unit)? = null,
+                             onParagraph: ((Int) -> Unit)? = null, onCitation: ((Int) -> Unit)? = null,
                              previousAfterTwips: Int = 0) {
     val body = MaterialTheme.typography.bodyLarge
     val paper = LocalDarkPaper.current
@@ -275,7 +279,6 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
     val first = if (paragraph.list != null && hanging == 0f) (continuation - 16f).coerceAtLeast(0f)
         else (continuation - hanging + paragraph.firstLineTwips.coerceIn(0, 1440) / 20f).coerceAtLeast(0f)
     val line = paragraph.lineHeightPoints(defaultSize)
-    val interaction = if (onParagraph == null) Modifier else Modifier.clickable(onClick = onParagraph)
     val borders = paragraph.borders
     val edgeModifier = if (borders == RenderBorders()) Modifier else Modifier.drawBehind {
         fun edge(border: RenderBorder?, horizontal: Boolean, far: Boolean) {
@@ -298,10 +301,36 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
     )
     // Word uses the greater of adjacent paragraph gaps rather than adding both.
     val before = (paragraph.beforeTwips.coerceIn(0, 4800) - previousAfterTwips.coerceIn(0, 4800)).coerceAtLeast(0)
+    // A tap opens the citation sheet at the tapped character, snapped to the nearest word
+    // end; screen-reader activation falls back to the end of the paragraph. The text layout
+    // offsets are relative to the text itself, so the paragraph padding is subtracted.
+    val liveParagraphHandler by rememberUpdatedState(onParagraph)
+    var textLayout by remember(paragraph) { mutableStateOf<TextLayoutResult?>(null) }
+    val listPrefix = paragraph.list?.let { it.label.length + 2 } ?: 0
+    val padTopPx = with(LocalDensity.current) { ((before / 20f) + borderInset(borders.top)).dp.toPx() }
+    val padLeftPx = with(LocalDensity.current) { borderInset(borders.left).dp.toPx() }
+    val interaction = if (onParagraph == null) Modifier else Modifier
+        .pointerInput(paragraph, previousAfterTwips) {
+            detectTapGestures { tap ->
+                val layout = textLayout
+                val handler = liveParagraphHandler
+                if (layout != null && handler != null) {
+                    val raw = layout.getOffsetForPosition(Offset(tap.x - padLeftPx, tap.y - padTopPx))
+                    handler(paragraphTapPosition(text, listPrefix, raw))
+                }
+            }
+        }
+        .semantics {
+            onClick(label = "Add citation") {
+                liveParagraphHandler?.invoke(paragraphEndPosition(text, listPrefix))
+                true
+            }
+        }
     Text(text, modifier = Modifier.fillMaxWidth().then(interaction).padding(
         top = (before / 20f).dp,
         bottom = (paragraph.afterTwips.coerceIn(0, 4800) / 20f).dp,
     ).then(if (paragraphShade == null) Modifier else Modifier.background(paragraphShade)).then(edgeModifier),
+        onTextLayout = { textLayout = it },
         color = foreground, style = body.copy(fontFamily = FontFamily.SansSerif,
         fontSize = defaultSize.sp, lineHeight = line.sp,
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None),

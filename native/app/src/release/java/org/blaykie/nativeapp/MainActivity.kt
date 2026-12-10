@@ -521,6 +521,47 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
+    /** Part D: a tap on a paragraph opens the citation sheet directly, at the tapped position. */
+    fun citationAtParagraph(block: Int, position: Int) {
+        val p = project ?: return
+        if (block !in 0 until p.blockCount || p.blockKind(block) in setOf("table", "other")) return
+        citationSearch.open(block, position, activeId?.let { documents.load(it)?.state?.citationLibraryGroupId } ?: 0L)
+    }
+    /** Sheet header action: close the sheet and open the existing paragraph editor. */
+    fun editTextFromSheet() {
+        val block = searchState.block
+        citationSearch.close()
+        editParagraph(block)
+    }
+    /** Shared by the editor-entry and document-entry sheets; insertion itself is unchanged. */
+    fun insertCitationAction() {
+        val p = project; val s = session; val chosen = searchState.selectedItems()
+        if (chosen.isEmpty()) citationSearch.message("Select a reference first.")
+        else if (p != null && s != null) {
+            try {
+                val edit = searchState.editNumber
+                val page = searchState.page.trim(); val prefix = searchState.prefix.trim()
+                val options = searchState.savedOptions()
+                val citation = if (edit != null) p.editCitation(searchState.block, edit, searchState.style, page, prefix, options)
+                    else {
+                        p.insertCitation(searchState.block, searchState.position, searchState.position, chosen, searchState.style, page, prefix, options = options)
+                        p.citations().last().text
+                    }
+                val operation = EditOperation(block = searchState.block, type = if (edit == null) "citation" else "editCitation",
+                    position = edit ?: searchState.position, items = if (edit == null) chosen else emptyList(), itemLibraries = if (edit == null) searchState.itemLibraries() else emptyList(),
+                    style = searchState.style, page = page, prefix = prefix, citationOptions = options)
+                if (!persist(s.copy(edits = s.edits + operation, draft = null))) p.undo()
+                else {
+                    successHaptic(haptic, vibrationEnabled, HapticEvent.CITATION_SAVED)
+                    val savedBlock = searchState.block
+                    EvidenceHook.event("overlay dismiss=save"); citationSearch.requestExit {
+                        citationSearch.close(); mobile.changed(savedBlock); EvidenceHook.event("scroll paragraph=$savedBlock caller=saveCitation"); mobile.focusParagraph(savedBlock); navigate(Screen.DOCUMENT)
+                    }
+                    message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50)
+                }
+            } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }
+        }
+    }
     when (screen) {
         Screen.HOME -> rootHolder.SaveableStateProvider("home") { HomeScreen(documentRows, message,
             onAdd = {
@@ -545,7 +586,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 }, root = true)
             },
         ) }
-        Screen.DOCUMENT, Screen.MOBILE_VIEW -> Column(Modifier.fillMaxSize()) {
+        Screen.DOCUMENT, Screen.MOBILE_VIEW -> Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
             val p = project
             val current = session
             val store = activeStore
@@ -571,7 +613,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 ) { copy, allowMissing -> withContext(Dispatchers.Default) { copy.buildXml(allowMissing = allowMissing, options = current.bibliography) } }
                 DisposableEffect(p) { EvidenceHook.event("document composed"); onDispose { EvidenceHook.event("document disposed") } }
                 DocumentPresentationTheme {
-                    MobileDocumentScreen(p, mobile, bibliography, onViewChanged = { session?.let(::recordDocumentState) }, onParagraph = ::editParagraph,
+                    MobileDocumentScreen(p, mobile, bibliography, onViewChanged = { session?.let(::recordDocumentState) }, onParagraph = ::citationAtParagraph,
                         onCitation = { block, number -> selectedCitation = block to number })
                 }
                 selectedCitation?.let { (block, number) ->
@@ -588,6 +630,15 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                         },
                     )
                 }
+            }
+            }
+            // Part D: a paragraph tap opens the citation sheet directly over the document.
+            if (searchState.open) {
+                val sheetBlock = searchState.block
+                CitationSearchScreen(searchState, citationSearch,
+                    paragraph = project?.let { pr -> sheetBlock.takeIf { it in 0 until pr.blockCount }?.let(pr::blockText) } ?: field.text,
+                    onCancel = { citationSearch.close() }, onAddKey = { account.openKey(false) },
+                    onEditText = ::editTextFromSheet, onInsert = { insertCitationAction() })
             }
         }
         Screen.EDITOR -> Box(Modifier.fillMaxSize()) {
@@ -618,34 +669,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 })
             }
             if (searchState.open) {
-                CitationSearchScreen(searchState, citationSearch, paragraph = field.text, onCancel = { citationSearch.close() }, onAddKey = { account.openKey(false) }, onInsert = {
-                    val p = project; val s = session; val chosen = searchState.selectedItems()
-                    if (chosen.isEmpty()) citationSearch.message("Select a reference first.")
-                    else if (p != null && s != null) {
-                        try {
-                            val edit = searchState.editNumber
-                            val page = searchState.page.trim(); val prefix = searchState.prefix.trim()
-                            val options = searchState.savedOptions()
-                            val citation = if (edit != null) p.editCitation(searchState.block, edit, searchState.style, page, prefix, options)
-                                else {
-                                    p.insertCitation(searchState.block, searchState.position, searchState.position, chosen, searchState.style, page, prefix, options = options)
-                                    p.citations().last().text
-                                }
-                            val operation = EditOperation(block = searchState.block, type = if (edit == null) "citation" else "editCitation",
-                                position = edit ?: searchState.position, items = if (edit == null) chosen else emptyList(), itemLibraries = if (edit == null) searchState.itemLibraries() else emptyList(),
-                                style = searchState.style, page = page, prefix = prefix, citationOptions = options)
-                            if (!persist(s.copy(edits = s.edits + operation, draft = null))) p.undo()
-                            else {
-                                successHaptic(haptic, vibrationEnabled, HapticEvent.CITATION_SAVED)
-                                val savedBlock = searchState.block
-                                EvidenceHook.event("overlay dismiss=save"); citationSearch.requestExit {
-                                    citationSearch.close(); mobile.changed(savedBlock); EvidenceHook.event("scroll paragraph=$savedBlock caller=saveCitation"); mobile.focusParagraph(savedBlock); navigate(Screen.DOCUMENT)
-                                }
-                                message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50)
-                            }
-                        } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }
-                    }
-                })
+                CitationSearchScreen(searchState, citationSearch, paragraph = field.text, onCancel = { citationSearch.close() }, onAddKey = { account.openKey(false) },
+                    onEditText = ::editTextFromSheet, onInsert = { insertCitationAction() })
             }
         }
         Screen.BIBLIOGRAPHY -> {
