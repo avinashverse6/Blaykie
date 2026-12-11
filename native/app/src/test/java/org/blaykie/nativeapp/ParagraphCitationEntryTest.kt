@@ -10,9 +10,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Both entry paths into the citation sheet: a tap on a paragraph in Mobile/Print opens the
- * sheet directly at the tapped character, and the editor's Insert citation button keeps
- * opening it exactly as before. The word snapping itself is pure and unit-tested here.
+ * Entry into the citation sheet after in-place editing replaced the full-screen editor:
+ * a Mobile tap starts in-place editing whose Cite button opens the sheet at the cursor
+ * through citationAtParagraph, Print taps raise a bar that opens it at the paragraph end,
+ * and the old editor keeps its Insert citation path as intact but unreachable code.
  */
 class ParagraphCitationEntryTest {
     private val root = listOf(File("../.."), File("."), File("../../.."))
@@ -33,38 +34,50 @@ class ParagraphCitationEntryTest {
     @Test fun tapPositionStripsTheListLabelPrefix() {
         // Rendered list paragraphs start with "1." plus two non-breaking spaces; the block's
         // own text begins right after them.
-        assertEquals(12, paragraphTapPosition("1.\u00a0\u00a0Introduction section", 4, 6))
-        assertEquals(12, paragraphEndPosition("1.\u00a0\u00a0Introduction", 4))
+        assertEquals(12, paragraphTapPosition("1.  Introduction section", 4, 6))
+        assertEquals(12, paragraphEndPosition("1.  Introduction", 4))
         assertEquals(5, paragraphTapPosition("Plain body", 0, 5))
         assertEquals(10, paragraphTapPosition("Plain body", 0, 7))
     }
 
-    @Test fun bothVariantsOpenTheSheetFromATapAndFromTheEditor() {
+    @Test fun bothVariantsRouteTapsAndTheBarIntoTheSharedSheetPath() {
         for (variant in listOf("csl", "release")) {
             val source = source("$variant/java/org/blaykie/nativeapp/MainActivity.kt")
-            // Document path: taps route to citationAtParagraph, which opens the sheet over
-            // the document, and the document branch renders its own sheet instance.
-            assertTrue("$variant routes taps to the sheet",
-                source.contains("onParagraph = ::citationAtParagraph"))
-            val openAt = source.substringAfter("fun citationAtParagraph")
-            assertTrue("$variant tap handler opens the sheet",
-                openAt.substringBefore("fun editTextFromSheet").contains("citationSearch.open(block, position,"))
+            // Tap routing: a Mobile tap starts in-place editing, a Print tap raises the bar.
+            val routing = source.substringAfter("onParagraph = { block, position ->")
+                .substringBefore("onCitation = { block, number ->")
+            assertTrue("$variant mobile taps start in-place editing",
+                routing.contains("startInPlaceEdit(block, position)"))
+            assertTrue("$variant print taps raise the paragraph bar",
+                routing.contains("printBarBlock = block"))
+            // The bar's Cite reuses the sheet path added in 52ea0ab, at the cursor.
+            val cite = source.substringAfter("ParagraphEditBar(").substringBefore("PrintParagraphBar(")
+            assertTrue("$variant Cite syncs then opens the sheet at the cursor",
+                cite.contains("syncEditor(true)) citationAtParagraph(draft.block, position)") &&
+                    cite.contains("insertionPoint(field.selection.start"))
+            val printBar = source.substringAfter("PrintParagraphBar(")
+            assertTrue("$variant print Cite opens at the paragraph end",
+                printBar.contains("citationAtParagraph(block, project?.blockText(block)?.length ?: 0)"))
+            assertTrue("$variant Edit in Mobile view switches and edits",
+                printBar.contains("editInMobileView(block)") && source.contains("fun editInMobileView(block: Int)"))
+            // The document branch renders the sheet through the shared insert handler.
             val documentBranch = source.substringAfter("Screen.DOCUMENT, Screen.MOBILE_VIEW ->")
                 .substringBefore("Screen.EDITOR ->")
             assertTrue("$variant renders the sheet over the document",
                 documentBranch.contains("if (searchState.open)") && documentBranch.contains("CitationSearchScreen("))
             assertTrue("$variant document sheet inserts through the shared handler",
                 documentBranch.contains("onInsert = { insertCitationAction() }"))
-            // Editor path: Insert citation still opens the sheet, and Edit text in the sheet
-            // header returns to the existing paragraph editor.
+            // The sheet's Edit text entry is gone and nothing re-enters the old editor.
+            assertFalse("$variant sheet entry to the editor removed", source.contains("editTextFromSheet"))
+            val callers = source.replace("fun editParagraph(block: Int)", "")
+            assertFalse("$variant editParagraph has no UI callers", callers.contains("editParagraph(block)"))
+            // Old editor: intact code with the same Insert citation path, now unreachable.
             val editor = source.substringAfter("Screen.EDITOR -> Box(Modifier.fillMaxSize()) {")
                 .substringBefore("Screen.BIBLIOGRAPHY ->")
             assertTrue("$variant editor keeps Insert citation opening the sheet",
                 editor.contains("citationSearch.open(draft.block, position,"))
             assertTrue("$variant editor sheet shares the insert handler",
                 editor.contains("onInsert = { insertCitationAction() }"))
-            assertTrue("$variant Edit text returns to the editor",
-                source.contains("fun editTextFromSheet()") && source.contains("editParagraph(block)"))
         }
     }
 
@@ -78,7 +91,7 @@ class ParagraphCitationEntryTest {
         assertTrue(print.contains("paragraphTapPosition(source, listPrefix, offset)"))
         assertTrue(print.contains("onParagraph: ((Int) -> Unit)?"))
         val sheet = source("main/java/org/blaykie/nativeapp/citation/CitationForm.kt")
-        assertTrue("sheet header offers Edit text", sheet.contains("\"Edit text\""))
+        assertFalse("sheet header no longer offers Edit text", sheet.contains("\"Edit text\""))
         assertFalse("the paragraph editor still owns Insert citation",
             sheet.contains("Insert citation") && sheet.contains("ParagraphEditorActions"))
     }

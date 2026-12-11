@@ -15,11 +15,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -28,7 +32,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.TextLinkStyles
@@ -38,6 +44,10 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -57,7 +67,9 @@ import org.blaykie.nativeapp.document.DocumentView
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentState, footer: BibliographyViewState?,
-                                  onViewChanged: () -> Unit, onParagraph: (Int, Int) -> Unit, onCitation: (Int, Int) -> Unit) {
+                                  onViewChanged: () -> Unit, onParagraph: (Int, Int) -> Unit, onCitation: (Int, Int) -> Unit,
+                                  editingBlock: Int? = null, editorText: TextFieldValue = TextFieldValue(),
+                                  onEditorChange: (TextFieldValue) -> Unit = {}, editorFocus: FocusRequester? = null) {
     var failed by remember(project, state.revision) { mutableStateOf(false) }
     val hideBibliography = remember(project) { project.hasBlaykieBibliography() } && when {
         footer == null || footer.error != null -> false
@@ -76,6 +88,22 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
     val fonts = remember { mutableMapOf<String, FontFamily?>() }
     val tableScroll = remember(state) { mutableMapOf<Int, ScrollState>() }
     val content = state.page
+    var viewportHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    // Keep the paragraph being edited fully in view when the keyboard resizes the viewport,
+    // and clear of the floating edit bar that overlays the viewport's bottom edge.
+    LaunchedEffect(editingBlock, content, viewportHeight, state.view) {
+        val target = editingBlock ?: return@LaunchedEffect
+        if (state.view != DocumentView.Mobile) return@LaunchedEffect
+        val index = content?.items?.indexOfFirst { it.blockIndex == target } ?: return@LaunchedEffect
+        if (index < 0) return@LaunchedEffect
+        val info = state.scroll.layoutInfo
+        val shown = info.visibleItemsInfo.firstOrNull { it.index == index }
+        val barAllowance = with(density) { 72.dp.toPx() }
+        val fullyVisible = shown != null && shown.offset >= info.viewportStartOffset &&
+            shown.offset + shown.size <= info.viewportEndOffset - barAllowance
+        if (!fullyVisible) state.scroll.scrollToItem(index)
+    }
     val bodyTypography = MaterialTheme.typography.bodyLarge
     // References match the body paragraphs' sp size, line height and font family instead of
     // the theme's bodyLarge (which would render Lora at 18sp/26sp). The bibliography runs
@@ -141,7 +169,8 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                 if (state.view != view) { state.switchView(view); onViewChanged() }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(scrollObserver)) {
+        Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(scrollObserver)
+            .onSizeChanged { viewportHeight = it.height }) {
             when {
                 failed -> Text("Could not load the mobile view for this document.", Modifier.padding(16.dp))
                 content == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -153,7 +182,9 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                             previousAfterTwips = ((content.items.getOrNull(index - 1) as? MobilePageItem.Block)
                                 ?.content as? RenderParagraph)?.afterTwips ?: 0,
                             onParagraph = { position -> onParagraph(item.blockIndex, position) },
-                            onCitation = { onCitation(item.blockIndex, it) })
+                            onCitation = { onCitation(item.blockIndex, it) },
+                            editing = editingBlock != null && item.blockIndex == editingBlock,
+                            editorText = editorText, onEditorChange = onEditorChange, editorFocus = editorFocus)
                     }
                     if (footer != null) {
                         val result = footer.content
@@ -197,10 +228,13 @@ private fun CompactDocumentViewToggle(view: DocumentView, onChange: (DocumentVie
 @Composable
 internal fun DocumentBlock(source: java.io.File, item: MobilePageItem, fonts: MutableMap<String, FontFamily?>,
                            tableScroll: MutableMap<Int, ScrollState>, previousAfterTwips: Int = 0,
-                           onParagraph: ((Int) -> Unit)? = null, onCitation: ((Int) -> Unit)? = null) {
+                           onParagraph: ((Int) -> Unit)? = null, onCitation: ((Int) -> Unit)? = null,
+                           editing: Boolean = false, editorText: TextFieldValue? = null,
+                           onEditorChange: ((TextFieldValue) -> Unit)? = null, editorFocus: FocusRequester? = null) {
     when (item) {
         is MobilePageItem.Block -> when (val block = item.content) {
-            is RenderParagraph -> MobileParagraph(block, fonts, onParagraph, onCitation, previousAfterTwips)
+            is RenderParagraph -> MobileParagraph(block, fonts, onParagraph, onCitation, previousAfterTwips,
+                editing, editorText, onEditorChange, editorFocus)
             is RenderImage -> MobileImage(source, block)
             is RenderHorizontalRule -> MobileHorizontalRule(block)
             is RenderTable -> Unit
@@ -213,7 +247,9 @@ internal fun DocumentBlock(source: java.io.File, item: MobilePageItem, fonts: Mu
 @Composable
 internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<String, FontFamily?>,
                              onParagraph: ((Int) -> Unit)? = null, onCitation: ((Int) -> Unit)? = null,
-                             previousAfterTwips: Int = 0) {
+                             previousAfterTwips: Int = 0, editing: Boolean = false,
+                             editorText: TextFieldValue? = null, onEditorChange: ((TextFieldValue) -> Unit)? = null,
+                             editorFocus: FocusRequester? = null) {
     val body = MaterialTheme.typography.bodyLarge
     val paper = LocalDarkPaper.current
     val paragraphShade = paper?.let { page -> paragraph.shadingRgb?.let { printColor(it, page.onSurface, page.background) } }
@@ -309,7 +345,7 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
     val listPrefix = paragraph.list?.let { it.label.length + 2 } ?: 0
     val padTopPx = with(LocalDensity.current) { ((before / 20f) + borderInset(borders.top)).dp.toPx() }
     val padLeftPx = with(LocalDensity.current) { borderInset(borders.left).dp.toPx() }
-    val interaction = if (onParagraph == null) Modifier else Modifier
+    val interaction = if (editing) Modifier else if (onParagraph == null) Modifier else Modifier
         .pointerInput(paragraph, previousAfterTwips) {
             detectTapGestures { tap ->
                 val layout = textLayout
@@ -321,25 +357,66 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
             }
         }
         .semantics {
-            onClick(label = "Add citation") {
+            onClick(label = "Edit paragraph") {
                 liveParagraphHandler?.invoke(paragraphEndPosition(text, listPrefix))
                 true
             }
         }
-    Text(text, modifier = Modifier.fillMaxWidth().then(interaction).padding(
+    val paragraphModifier = Modifier.fillMaxWidth().then(interaction).padding(
         top = (before / 20f).dp,
         bottom = (paragraph.afterTwips.coerceIn(0, 4800) / 20f).dp,
-    ).then(if (paragraphShade == null) Modifier else Modifier.background(paragraphShade)).then(edgeModifier),
-        onTextLayout = { textLayout = it },
-        color = foreground, style = body.copy(fontFamily = FontFamily.SansSerif,
-        fontSize = defaultSize.sp, lineHeight = line.sp,
-        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None),
-        textIndent = TextIndent(firstLine = first.sp, restLine = continuation.sp),
-        textAlign = when (paragraph.alignment) {
-            RenderAlignment.Start -> TextAlign.Start; RenderAlignment.End -> TextAlign.End
-            RenderAlignment.Left -> TextAlign.Left; RenderAlignment.Right -> TextAlign.Right
-            RenderAlignment.Center -> TextAlign.Center; RenderAlignment.Justify -> TextAlign.Justify
-        }))
+    ).then(if (paragraphShade == null) Modifier else Modifier.background(paragraphShade)).then(edgeModifier)
+    val alignment = when (paragraph.alignment) {
+        RenderAlignment.Start -> TextAlign.Start; RenderAlignment.End -> TextAlign.End
+        RenderAlignment.Left -> TextAlign.Left; RenderAlignment.Right -> TextAlign.Right
+        RenderAlignment.Center -> TextAlign.Center; RenderAlignment.Justify -> TextAlign.Justify
+    }
+    if (editing && editorText != null && onEditorChange != null) {
+        // In-place editing renders as plain text with the paragraph's own typography, width,
+        // indent and colour: no border, no box, no frame - only the cursor and the keyboard.
+        val sample = paragraph.runs.firstOrNull { it.text.isNotEmpty() }
+        val family = sample?.format?.font?.let { name ->
+            if (fonts.containsKey(name)) fonts[name] else availableFont(name).also { fonts[name] = it }
+        } ?: FontFamily.SansSerif
+        val label = paragraph.list?.let { it.label + "\u00a0\u00a0" } ?: ""
+        // Keep the list label visible (and untouchable) while the block's own text is edited.
+        val listLabel = if (label.isEmpty()) VisualTransformation.None else object : VisualTransformation {
+            override fun filter(text: AnnotatedString, locale: java.util.Locale): TransformedText =
+                TransformedText(AnnotatedString(label + text.text), object : OffsetMapping {
+                    override fun originalToTransformed(offset: Int): Int = offset + label.length
+                    override fun transformedToOriginal(offset: Int): Int = (offset - label.length).coerceAtLeast(0)
+                })
+        }
+        val requester = editorFocus
+        if (requester != null) LaunchedEffect(requester) { runCatching { requester.requestFocus() } }
+        BasicTextField(
+            value = editorText,
+            onValueChange = onEditorChange,
+            modifier = paragraphModifier.then(if (requester == null) Modifier else Modifier.focusRequester(requester)),
+            textStyle = body.copy(
+                fontFamily = family,
+                fontSize = (sample?.format?.sizePoints?.coerceIn(6f, 100f) ?: defaultSize).sp,
+                fontWeight = if (sample?.format?.bold ?: (heading != null)) FontWeight.Bold else FontWeight.Normal,
+                fontStyle = if (sample?.format?.italic == true) FontStyle.Italic else FontStyle.Normal,
+                textDecoration = if (sample?.format?.underline == true) TextDecoration.Underline else TextDecoration.None,
+                color = sample?.format?.rgb?.let { Color(it or 0xff000000.toInt()) } ?: foreground,
+                lineHeight = line.sp,
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None),
+                textIndent = TextIndent(firstLine = first.sp, restLine = continuation.sp),
+                textAlign = alignment,
+            ),
+            visualTransformation = listLabel,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        )
+    } else {
+        Text(text, modifier = paragraphModifier,
+            onTextLayout = { textLayout = it },
+            color = foreground, style = body.copy(fontFamily = FontFamily.SansSerif,
+            fontSize = defaultSize.sp, lineHeight = line.sp,
+            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None),
+            textIndent = TextIndent(firstLine = first.sp, restLine = continuation.sp),
+            textAlign = alignment))
+    }
 }
 
 internal fun borderInset(border: RenderBorder?): Float =

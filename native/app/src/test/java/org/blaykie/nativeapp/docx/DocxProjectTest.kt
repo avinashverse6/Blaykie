@@ -194,6 +194,34 @@ class DocxProjectTest {
         assertEquals(0, project.legacyCitationCount())
         assertEquals(listOf(Citation(1, listOf("ABCD2345"), "(Lovelace, 2020)")), project.citations())
     }
+    @Test fun inPlaceTypingAppliesExactlyTheEditorOperation() {
+        val project = DocxProject(makeDocx())
+        val original = project.blockText(0)
+        // Finishing without changes records nothing.
+        assertFalse(project.applyTextEdit(0, original))
+        // Typing applies as one undoable edit, exactly like the old editor's Done.
+        val typed = original + " Extra words."
+        assertTrue(project.applyTextEdit(0, typed))
+        assertEquals(typed, project.blockText(0))
+        assertTrue(project.undo())
+        assertEquals(original, project.blockText(0))
+        // A keystroke landing inside a marked citation is refused, as in the editor.
+        project.insertCitation(0, original.length, original.length, listOf(item))
+        val marked = project.blockText(0)
+        try { project.applyTextEdit(0, marked.dropLast(5)); fail("Expected rejection") } catch (_: NotEditable) { }
+        assertEquals(marked, project.blockText(0))
+    }
+    @Test fun citationInsertionLandsAtTheTappedPosition() {
+        val project = DocxProject(makeDocx())
+        val at = 6
+        project.insertCitation(0, at, at, listOf(item))
+        val text = project.blockText(0)
+        val citation = project.citations().last().text
+        val found = text.indexOf(citation, at)
+        assertTrue("the citation sits at the insertion point", found >= at)
+        // The in-place cursor formula lands right after the inserted citation text.
+        assertEquals(citation, text.substring(found, found + citation.length))
+    }
     @Test fun documentWideCitationInputsFollowDocumentOrderAndSkipDeletedCitations() {
         val project = DocxProject(makeDocx())
         project.insertCitation(1, second.length, second.length, listOf(item), page = "14", prefix = "see")

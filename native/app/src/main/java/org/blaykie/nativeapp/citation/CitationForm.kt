@@ -101,7 +101,6 @@ internal fun citationTitleMaxLines(title: String): Int =
 internal fun CitationForm(state: SearchState, controller: CitationSearchController, paragraph: String,
                           onCancel: () -> Unit, onSubmit: () -> Unit, onAddKey: () -> Unit,
                           cslNote: String? = null, cslPreview: String? = null, restriction: String? = null, inserting: Boolean = false,
-                          onEditText: (() -> Unit)? = null,
                           styleOptions: List<Pair<String?, String>>? = null, currentStyleId: String? = null,
                           onStyleChange: ((String?) -> Unit)? = null) {
     val editing = state.editNumber != null
@@ -182,10 +181,6 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (editing) "Edit citation" else "Add citation", Modifier.weight(1f),
                             style = typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                        // Secondary entry: open the paragraph editor for precise cursor placement.
-                        if (onEditText != null) TextButton(onClick = onEditText, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("Edit text")
-                        }
                         IconButton(onClick = { dismiss(CitationOverlayAction.CLOSE) }, modifier = Modifier.size(48.dp)) {
                             Surface(Modifier.size(40.dp), shape = CircleShape, color = colors.surfaceVariant) {
                                 Box(contentAlignment = Alignment.Center) {

@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -105,6 +106,7 @@ import org.blaykie.nativeapp.update.UpdatesGroup
 import org.blaykie.nativeapp.update.shouldShowVersion
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.blaykie.nativeapp.document.DocumentRepository
+import org.blaykie.nativeapp.document.DocumentView
 import org.blaykie.nativeapp.document.DocumentsScreen
 import org.blaykie.nativeapp.document.OpenDocument
 import org.blaykie.nativeapp.document.StoredDocument
@@ -270,6 +272,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     var mobile by remember { mutableStateOf(MobileDocumentState()) }
     var selectedCitation by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var field by remember { mutableStateOf(TextFieldValue()) }
+    // In-place paragraph editing: the tapped paragraph itself becomes the text field, so
+    // the shared FocusRequester lives here and both entry paths feed `field`.
+    val editorFocus = remember { FocusRequester() }
+    var printBarBlock by remember { mutableStateOf<Int?>(null) }
+    var sheetWasOpen by remember { mutableStateOf(false) }
     // The draft text is already persisted in the session; save only its selection in
     // instance state, avoiding a second copy of a potentially very long paragraph.
     var selectionBlock by rememberSaveable { mutableIntStateOf(-1) }
@@ -377,6 +384,22 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         }
     }
     fun finishEditor(): Boolean = syncEditor(false)
+    /** One shared editor buffer: the full-screen editor and the in-place paragraph field
+     *  feed the same normalization, selection bookkeeping and draft persistence. */
+    fun applyEditorValue(next: TextFieldValue) {
+        // Normalize only newly inserted line breaks and tabs, not existing document content.
+        val old = field.text; val fresh = next.text
+        var prefix = 0
+        while (prefix < old.length && prefix < fresh.length && old[prefix] == fresh[prefix]) prefix++
+        var suffix = 0
+        while (suffix < old.length - prefix && suffix < fresh.length - prefix && old[old.lastIndex - suffix] == fresh[fresh.lastIndex - suffix]) suffix++
+        val inserted = fresh.substring(prefix, fresh.length - suffix).replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
+        val text = fresh.substring(0, prefix) + inserted + fresh.substring(fresh.length - suffix)
+        field = if (fresh == text) next else next.copy(text = text, selection = TextRange(next.selection.start.coerceAtMost(text.length), next.selection.end.coerceAtMost(text.length)), composition = null)
+        selectionBlock = session?.draft?.block ?: -1
+        selectionStart = field.selection.start; selectionEnd = field.selection.end
+        if (text != old) session?.draft?.let { draft -> session?.let { persist(it.copy(draft = draft.copy(text = text))) } }
+    }
     fun undoSession(draftBlock: Int? = null) {
         val current = session ?: return
         val store = activeStore ?: return
@@ -415,12 +438,39 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             navigate(Screen.EDITOR)
         }
     }
+    /** In-place editing entry: the same protections, draft and message handling as the
+     *  old editor's entry, but the paragraph itself becomes the field at [position]. */
+    fun startInPlaceEdit(block: Int, position: Int) {
+        val p = project ?: return
+        val current = session ?: return
+        if (block !in 0 until p.blockCount || p.blockKind(block) in setOf("table", "other")) return
+        // Tapping another paragraph finishes the current one exactly like Done; a refused
+        // (protected) edit keeps editing where the user already was.
+        val pending = current.draft
+        if (pending != null && pending.block != block && !finishEditor()) return
+        val active = session ?: return
+        val draft = active.draft?.takeIf { it.block == block } ?: Draft(block, p.blockText(block))
+        if (persist(active.copy(draft = draft))) {
+            val caret = position.coerceIn(0, draft.text.length)
+            field = TextFieldValue(draft.text, selection = TextRange(caret, caret))
+            selectionBlock = block; selectionStart = caret; selectionEnd = caret
+            EvidenceHook.event("scroll paragraph=$block caller=startInPlaceEdit")
+            mobile.focusParagraph(block)
+            message = ""
+        }
+    }
+    /** Print bar action: switch to the Mobile view and start editing at the paragraph's end. */
+    fun editInMobileView(block: Int) {
+        printBarBlock = null
+        if (mobile.view != DocumentView.Mobile) mobile.switchView(DocumentView.Mobile)
+        startInPlaceEdit(block, project?.blockText(block)?.length ?: 0)
+    }
     fun openCitationEditor(block: Int, number: Int) {
         val p = project ?: return
         val citation = p.citations().firstOrNull { it.block == block && it.number == number } ?: return
         val at = p.citationPosition(block, number) ?: return
-        editParagraph(block)
-        if (screen == Screen.EDITOR) citationSearch.openEdit(block, at, citation)
+        startInPlaceEdit(block, at)
+        if (session?.draft?.block == block) citationSearch.openEdit(block, at, citation)
     }
     fun removeCitation(block: Int, number: Int) {
         val p = project ?: return
@@ -446,6 +496,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     }
     BackHandler(enabled = screen != Screen.HOME || selectedTab != RootTab.DOCUMENTS) {
         if (searchState.open) { EvidenceHook.event("overlay dismiss=back"); citationSearch.close() }
+        // With the keyboard open the IME consumes Back first; this finishes in-place
+        // editing through the same operation as the editor's Done.
+        else if (session?.draft != null) { EvidenceHook.event("edit finish=back"); finishEditor() }
         else if (screen != Screen.HOME) back()
         else selectedTab = RootTab.DOCUMENTS
     }
@@ -453,13 +506,18 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         if (searchState.open) citationSearch.refreshAccount()
     }
     // Part F: the focused paragraph editor's cursor handle floats over the citation sheet;
-    // drop focus and hide the keyboard the moment the sheet opens.
+    // drop focus and hide the keyboard the moment the sheet opens, and restore the
+    // in-place cursor when the sheet closes again.
     val sheetFocusManager = LocalFocusManager.current
     val sheetKeyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(searchState.open) {
         if (searchState.open) {
+            sheetWasOpen = true
             sheetFocusManager.clearFocus()
             sheetKeyboard?.hide()
+        } else if (sheetWasOpen) {
+            sheetWasOpen = false
+            if (session?.draft != null) runCatching { editorFocus.requestFocus() }
         }
     }
     suspend fun activate(opened: OpenDocument, restoring: Boolean) {
@@ -625,12 +683,6 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         if (block !in 0 until p.blockCount || p.blockKind(block) in setOf("table", "other")) return
         citationSearch.open(block, position, activeId?.let { documents.load(it)?.state?.citationLibraryGroupId } ?: 0L)
     }
-    /** Sheet header action: close the sheet and open the existing paragraph editor. */
-    fun editTextFromSheet() {
-        val block = searchState.block
-        citationSearch.close()
-        editParagraph(block)
-    }
     /** Shared by the editor-entry and document-entry sheets; insertion itself is unchanged. */
     fun insertCitationAction() {
         val p = project; val s = effectiveSession; val snapshot = searchState; val chosen = snapshot.selectedItems()
@@ -654,11 +706,24 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                     val operation = EditOperation(block = snapshot.block, type = if (edit == null) "citation" else "editCitation",
                         position = edit ?: snapshot.position, items = if (edit == null) chosen else emptyList(), itemLibraries = if (edit == null) snapshot.itemLibraries() else emptyList(),
                         style = snapshot.style, page = page, prefix = prefix, previewText = preview, citationOptions = options)
-                    if (!persist(current.copy(edits = current.edits + operation, draft = null))) p.undo()
+                    // In-place editing keeps its draft so the cursor can land right after
+                    // the new citation; without editing the draft stays cleared as before.
+                    val pendingDraft = current.draft
+                    val continuing = pendingDraft != null && pendingDraft.block == snapshot.block
+                    val nextDraft = if (continuing) Draft(snapshot.block, p.blockText(snapshot.block)) else null
+                    if (!persist(current.copy(edits = current.edits + operation, draft = nextDraft))) p.undo()
                     else {
                         successHaptic(haptic, vibrationEnabled, HapticEvent.CITATION_SAVED)
                         EvidenceHook.event("overlay dismiss=save"); citationSearch.requestExit {
                             citationSearch.close(); mobile.changed(snapshot.block); EvidenceHook.event("scroll paragraph=${snapshot.block} caller=saveCitation"); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
+                            if (continuing) {
+                                val text = p.blockText(snapshot.block)
+                                val found = text.indexOf(citation, snapshot.position)
+                                val cursor = (if (found >= 0) found + citation.length else snapshot.position)
+                                    .coerceIn(0, text.length)
+                                field = TextFieldValue(text, TextRange(cursor, cursor))
+                                selectionBlock = snapshot.block; selectionStart = cursor; selectionEnd = cursor
+                            }
                         }
                         message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) + when {
                             options.needsApa && citationUsesCsl(s, cslAvailable) -> "\nOptions apply to the built-in APA style only"
@@ -715,11 +780,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             val current = session
             val store = activeStore
             DocumentTopBar(current?.fileName.orEmpty(), p?.citations()?.size ?: 0, current?.edits?.size ?: 0,
-                onClose = { navigate(Screen.HOME) }, onUndo = { undoSession() },
-                onExport = { exportController.reset(); navigate(Screen.EXPORT) },
+                onClose = { finishEditor(); navigate(Screen.HOME) }, onUndo = { undoSession() },
+                onExport = { finishEditor(); exportController.reset(); navigate(Screen.EXPORT) },
                 menu = {
                     if (current != null) BibliographyMenu(current.bibliography,
-                        onChange = { persist(current.copy(bibliography = it)) }, onPreview = { navigate(Screen.BIBLIOGRAPHY) })
+                        onChange = { persist(current.copy(bibliography = it)) }, onPreview = { finishEditor(); navigate(Screen.BIBLIOGRAPHY) })
                 },
                 extraSubtitle = { CitationStyleSubtitle(context, effectiveSession, cslAvailable) },
             )
@@ -738,8 +803,15 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 ) { copy, allowMissing -> org.blaykie.nativeapp.export.previewBibliographyXml(context, copy, effectiveSession ?: current, cslAvailable, allowMissing) }
                 DisposableEffect(p) { EvidenceHook.event("document composed"); onDispose { EvidenceHook.event("document disposed") } }
                 DocumentPresentationTheme {
-                    MobileDocumentScreen(p, mobile, bibliography, onViewChanged = { session?.let(::recordDocumentState) }, onParagraph = ::citationAtParagraph,
-                        onCitation = { block, number -> selectedCitation = block to number })
+                    MobileDocumentScreen(p, mobile, bibliography,
+                        onViewChanged = { finishEditor(); printBarBlock = null; session?.let(::recordDocumentState) },
+                        onParagraph = { block, position ->
+                            if (mobile.view == DocumentView.Print) printBarBlock = block
+                            else startInPlaceEdit(block, position)
+                        },
+                        onCitation = { block, number -> selectedCitation = block to number },
+                        editingBlock = session?.draft?.block, editorText = field,
+                        onEditorChange = { applyEditorValue(it) }, editorFocus = editorFocus)
                 }
                 selectedCitation?.let { (block, number) ->
                     val editable = p.citations().any { it.block == block && it.number == number }
@@ -757,6 +829,33 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 }
             }
             }
+            // Compact bars: in-place editing in the Mobile view, paragraph actions in Print.
+            val editingBlock = session?.draft?.block
+            if (editingBlock != null && mobile.view == DocumentView.Mobile) {
+                Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
+                    ParagraphEditBar(
+                        onCite = {
+                            val draft = session?.draft
+                            val position = insertionPoint(field.selection.start, field.selection.end, field.text.length)
+                            if (draft != null && syncEditor(true)) citationAtParagraph(draft.block, position)
+                        },
+                        onUndo = {
+                            val currentBlock = session?.draft?.block
+                            if (currentBlock != null && syncEditor(true)) undoSession(currentBlock)
+                        },
+                        onDone = { finishEditor() },
+                    )
+                }
+            } else if (printBarBlock != null && mobile.view == DocumentView.Print) {
+                Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
+                    PrintParagraphBar(
+                        onCite = { printBarBlock?.let { block ->
+                            citationAtParagraph(block, project?.blockText(block)?.length ?: 0)
+                        } },
+                        onEditInMobile = { printBarBlock?.let { block -> editInMobileView(block) } },
+                    )
+                }
+            }
             // Part D: a paragraph tap opens the citation sheet directly over the document.
             if (searchState.open) {
                 val sheetBlock = searchState.block
@@ -765,7 +864,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                     onCancel = { citationSearch.close() }, onAddKey = { account.openKey(false) },
                     cslSelected = citationUsesCsl(effectiveSession, cslAvailable), restriction = citationOptionRestriction(context, effectiveSession, searchState, cslAvailable), inserting = inserting,
                     session = effectiveSession, existingCitations = project?.citations()?.flatMap { it.items }.orEmpty(),
-                    onEditText = ::editTextFromSheet, onInsert = { insertCitationAction() },
+                    onInsert = { insertCitationAction() },
                     styleOptions = citationStyleOptions, currentStyleId = settings.styleId,
                     onStyleChange = { id -> scope.launch { settingsStore.setStyleId(id) } })
             }
@@ -774,20 +873,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             Column(Modifier.fillMaxSize()) {
                 ParagraphEditorTopBar(session?.draft?.block) { if (finishEditor()) navigate(Screen.DOCUMENT) }
                 if (message.isNotEmpty()) DocumentTonalBanner { AppErrorState(message) }
-                ParagraphTextField(value = field, onValueChange = { next ->
-                    // Normalize only newly inserted line breaks and tabs, not existing document content.
-                    val old = field.text; val fresh = next.text
-                    var prefix = 0
-                    while (prefix < old.length && prefix < fresh.length && old[prefix] == fresh[prefix]) prefix++
-                    var suffix = 0
-                    while (suffix < old.length - prefix && suffix < fresh.length - prefix && old[old.lastIndex - suffix] == fresh[fresh.lastIndex - suffix]) suffix++
-                    val inserted = fresh.substring(prefix, fresh.length - suffix).replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
-                    val text = fresh.substring(0, prefix) + inserted + fresh.substring(fresh.length - suffix)
-                    field = if (fresh == text) next else next.copy(text = text, selection = androidx.compose.ui.text.TextRange(next.selection.start.coerceAtMost(text.length), next.selection.end.coerceAtMost(text.length)), composition = null)
-                    selectionBlock = session?.draft?.block ?: -1
-                    selectionStart = field.selection.start; selectionEnd = field.selection.end
-                    if (text != old) session?.draft?.let { draft -> session?.let { persist(it.copy(draft = draft.copy(text = text))) } }
-                }, modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp))
+                ParagraphTextField(value = field, onValueChange = { applyEditorValue(it) },
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp))
                 ParagraphEditorActions(onInsert = {
                     val draft = session?.draft
                     val position = insertionPoint(field.selection.start, field.selection.end, field.text.length)
@@ -801,7 +888,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 CitationSearchScreen(searchState, citationSearch, paragraph = field.text, onCancel = { citationSearch.close() }, onAddKey = { account.openKey(false) },
                     cslSelected = citationUsesCsl(effectiveSession, cslAvailable), restriction = citationOptionRestriction(context, effectiveSession, searchState, cslAvailable), inserting = inserting,
                     session = effectiveSession, existingCitations = project?.citations()?.flatMap { it.items }.orEmpty(),
-                    onEditText = ::editTextFromSheet, onInsert = { insertCitationAction() },
+                    onInsert = { insertCitationAction() },
                     styleOptions = citationStyleOptions, currentStyleId = settings.styleId,
                     onStyleChange = { id -> scope.launch { settingsStore.setStyleId(id) } })
             }

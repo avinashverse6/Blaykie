@@ -2,6 +2,8 @@ package org.blaykie.nativeapp
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -30,5 +32,45 @@ internal fun ParagraphEditorActions(onInsert: () -> Unit, onUndo: () -> Unit) {
             Text("Insert citation", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") }
+    }
+}
+
+/** Compact bar for in-place paragraph editing. Cite opens the sheet at the cursor, Undo
+ * reverts the last applied edit exactly like the editor's Undo, and the check finishes
+ * through the same operation as the editor's Done. */
+@Composable
+internal fun ParagraphEditBar(onCite: () -> Unit, onUndo: () -> Unit, onDone: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(onClick = onCite, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                shape = CircleShape, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                Icon(painterResource(R.drawable.ic_insert_citation), contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Cite", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") }
+            TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)) {
+                Icon(Icons.Filled.Check, contentDescription = "Done editing", modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+/** Compact bar for a tapped Print paragraph: Cite opens the sheet at the paragraph's end,
+ * and editing switches to the Mobile view already in edit mode. */
+@Composable
+internal fun PrintParagraphBar(onCite: () -> Unit, onEditInMobile: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(onClick = onCite, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                shape = CircleShape, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                Icon(painterResource(R.drawable.ic_insert_citation), contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Cite", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            TextButton(onClick = onEditInMobile, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit in Mobile view") }
+        }
     }
 }
