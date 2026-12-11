@@ -62,11 +62,11 @@ class ExportTest {
     /** Options now travel to the processor instead of being rejected; the built-in APA export is untouched. */
     @Test fun cslExportCarriesCitationOptionsThroughTheProcessor() = kotlinx.coroutines.runBlocking {
         val cases = listOf(
-            org.blaykie.nativeapp.docx.CitationOptions(suffix = "note") to "(Tagade & Thorat, 2020, p. 14, note)",
+            org.blaykie.nativeapp.docx.CitationOptions(suffix = "note") to "(Lovelace, 2020, p. 14, note)",
             org.blaykie.nativeapp.docx.CitationOptions(omitAuthor = true) to "(2020, p. 14)",
-            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Chapter) to "(Tagade & Thorat, 2020, chap. 14)",
-            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Section) to "(Tagade & Thorat, 2020, sec. 14)",
-            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Paragraph) to "(Tagade & Thorat, 2020, para. 14)",
+            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Chapter) to "(Lovelace, 2020, chap. 14)",
+            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Section) to "(Lovelace, 2020, sec. 14)",
+            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Paragraph) to "(Lovelace, 2020, para. 14)",
         )
         val source = file("source.docx"); val before = source.readBytes()
         for ((index, pair) in cases.withIndex()) {
