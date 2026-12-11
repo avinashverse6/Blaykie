@@ -31,9 +31,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -41,10 +39,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
@@ -63,21 +59,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.Placeholder
-import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import org.blaykie.nativeapp.AppPrimaryButton
 import org.blaykie.nativeapp.AppTextButton
 import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.SearchPillField
 import org.blaykie.nativeapp.docx.CitationFormatting
 import org.blaykie.nativeapp.docx.CitationItem
+import org.blaykie.nativeapp.zotero.ZoteroItem
 import org.blaykie.nativeapp.zotero.ZoteroLibrary
 
 internal fun citationSubmitLabel(editing: Boolean) = if (editing) "Save" else "Insert citation"
@@ -90,8 +83,22 @@ internal fun citationActionDismisses(action: CitationOverlayAction): Boolean = w
     CitationOverlayAction.SEARCH, CitationOverlayAction.TYPE, CitationOverlayAction.FOCUS -> false
 }
 
-internal fun showSelectedReferences(count: Int): Boolean = count >= 2
-internal fun showSelectedReferenceChips(count: Int): Boolean = count == 1 || showSelectedReferences(count)
+/** Selected references that the visible results no longer show; they stay listed until removed. */
+internal fun hiddenSelectedReferences(results: List<ZoteroItem>, shown: Int, selected: List<ZoteroItem>): List<ZoteroItem> {
+    val visible = results.take(shown).map { it.key }.toSet()
+    return selected.filterNot { it.key in visible }
+}
+
+/** Plain identification row: surnames (all authors up to three, then et al.) and the year — no ampersand, no style punctuation. */
+internal fun selectedReferenceLabel(item: CitationItem): String {
+    val surnames = item.authors.map { it.last }.filter { it.isNotBlank() }
+    val names = when {
+        surnames.isEmpty() -> item.title.ifBlank { "Untitled reference" }
+        surnames.size <= 3 -> surnames.joinToString(", ")
+        else -> "${surnames.first()} et al."
+    }
+    return "$names ${CitationFormatting.displayYear(item)}"
+}
 // Do not truncate shaped Hindi or Gujarati words or their combining marks.
 internal fun citationTitleMaxLines(title: String): Int =
     if (title.any { it in '\u0900'..'\u097F' || it in '\u0A80'..'\u0AFF' }) Int.MAX_VALUE else 3
@@ -190,7 +197,6 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                         }
                     }
                 }
-                item { CitationContext(paragraph, state.position) }
                 if (!canSelect) {
                     item { Text("Add a Zotero key before searching.") }
                     item { AppPrimaryButton(onClick = onAddKey) { Text("Add key") } }
@@ -227,17 +233,21 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                             AppTextButton(onClick = controller::showMore) { Text("Show more (${state.results.size - state.shown})") }
                         }
                     }
-                    if (!editing && showSelectedReferenceChips(selected.size)) item {
-                        LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.selectedReferences, key = { it.key }) { result ->
-                                result.citationItem().let { item ->
-                                    val name = item.authors.take(2).joinToString(" & ") { it.last }.ifBlank { item.title.ifBlank { "Untitled reference" } }
-                                    InputChip(selected = true, onClick = { controller.removeReference(result.key) },
-                                        modifier = (if (animateItems) Modifier.animateItem(fadeInSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), placementSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), fadeOutSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) else Modifier).minimumInteractiveComponentSize().height(36.dp),
-                                        label = { Text("$name ${CitationFormatting.displayYear(item)}") },
-                                        trailingIcon = { Icon(painterResource(R.drawable.ic_close), "Remove $name", Modifier.size(16.dp)) },
-                                        shape = CircleShape, colors = InputChipDefaults.inputChipColors(selectedContainerColor = colors.primaryContainer,
-                                            selectedLabelColor = colors.onPrimaryContainer, selectedTrailingIconColor = colors.onPrimaryContainer))
+                    if (!editing) {
+                        val hidden = hiddenSelectedReferences(state.results, state.shown, state.selectedReferences)
+                        if (hidden.isNotEmpty()) item {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Selected (${hidden.size})", style = typography.titleSmall, fontWeight = FontWeight.Bold)
+                                hidden.forEach { result ->
+                                    val label = selectedReferenceLabel(result.citationItem())
+                                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Text(label, Modifier.weight(1f).padding(end = 8.dp),
+                                            style = typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        IconButton(onClick = { controller.removeReference(result.key) }, modifier = Modifier.size(48.dp)) {
+                                            Icon(painterResource(R.drawable.ic_close), "Remove $label", Modifier.size(18.dp))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -266,40 +276,15 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
 }
 
 @Composable
-private fun CitationContext(paragraph: String, cursor: Int) {
-    val position = cursor.coerceIn(0, paragraph.length)
-    val start = (position - 60).coerceAtLeast(0)
-    val end = (position + 60).coerceAtMost(paragraph.length)
-    val colors = MaterialTheme.colorScheme
-    val excerpt = buildAnnotatedString {
-        if (start > 0) append("…")
-        append(paragraph.substring(start, position))
-        appendInlineContent("position", "Insertion point")
-        append(paragraph.substring(position, end))
-        if (end < paragraph.length) append("…")
-    }
-    val marker = InlineTextContent(Placeholder(.29f.em, .92f.em, PlaceholderVerticalAlign.TextCenter)) {
-        Box(Modifier.fillMaxSize().padding(horizontal = 1.dp).background(colors.primary, CircleShape))
-    }
-    Surface(shape = RoundedCornerShape(16.dp), color = colors.primaryContainer) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Goes here", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer)
-            Text(excerpt, inlineContent = mapOf("position" to marker), style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
-        }
-    }
-}
-
-@Composable
 private fun CitationPreview(state: SearchState, cslNote: String?, cslPreview: String?, restriction: String?) {
     val colors = MaterialTheme.colorScheme
-    val fallback = cslNote != null && state.savedOptions().needsApa
     Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Preview", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             val preview = state.preview()
-            if (preview.isNotEmpty()) Text(if (cslNote != null && !fallback) cslPreview ?: cslNote else preview,
+            // Exactly one preview box, produced by the chosen style — the same text Insert writes.
+            if (preview.isNotEmpty()) Text(if (cslNote != null) cslPreview ?: cslNote else preview,
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            if (fallback) Text("Remove APA-only options before using this citation style.", style = MaterialTheme.typography.bodySmall)
             if (restriction != null) Text(restriction, style = MaterialTheme.typography.bodySmall)
         }
     }
