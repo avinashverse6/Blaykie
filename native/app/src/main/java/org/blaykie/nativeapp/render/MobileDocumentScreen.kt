@@ -381,7 +381,7 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
         val label = paragraph.list?.let { it.label + "\u00a0\u00a0" } ?: ""
         // Keep the list label visible (and untouchable) while the block's own text is edited.
         val listLabel = if (label.isEmpty()) VisualTransformation.None else object : VisualTransformation {
-            override fun filter(text: AnnotatedString, locale: java.util.Locale): TransformedText =
+            override fun filter(text: AnnotatedString): TransformedText =
                 TransformedText(AnnotatedString(label + text.text), object : OffsetMapping {
                     override fun originalToTransformed(offset: Int): Int = offset + label.length
                     override fun transformedToOriginal(offset: Int): Int = (offset - label.length).coerceAtLeast(0)
