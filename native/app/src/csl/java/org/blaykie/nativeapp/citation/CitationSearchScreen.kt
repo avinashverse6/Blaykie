@@ -24,7 +24,7 @@ internal fun CitationSearchScreen(state: SearchState, controller: CitationSearch
                                   onStyleChange: ((String?) -> Unit)? = null) {
     val context = LocalContext.current
     val request = LivePreviewRequest(state, session, existingCitations,
-        cslSelected && !state.savedOptions().needsApa && restriction == null && !inserting && state.selectedItems().isNotEmpty())
+        cslSelected && restriction == null && !inserting && state.selectedItems().isNotEmpty())
     val latest by rememberUpdatedState(request)
     var rendered by remember { mutableStateOf<Pair<LivePreviewRequest, String>?>(null) }
     LaunchedEffect(context) {

@@ -725,16 +725,13 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                                 selectionBlock = snapshot.block; selectionStart = cursor; selectionEnd = cursor
                             }
                         }
-                        message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) + when {
-                            options.needsApa && citationUsesCsl(s, cslAvailable) -> "\nOptions apply to the built-in APA style only"
-                            else -> citationInsertionNote(fallback, preview != null)
-                        }
+                        message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) +
+                            citationInsertionNote(fallback, preview != null)
                     }
                 } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }
                 catch (_: IllegalArgumentException) { citationSearch.message("Citation could not be inserted.") }
             }
             if (!citationUsesCsl(s, cslAvailable)) insert(null, false)
-            else if (snapshot.savedOptions().needsApa) citationSearch.message("Remove APA-only options before using this citation style.")
             else if (!inserting && citationOptionRestriction(context, s, snapshot, cslAvailable) == null) {
                 inserting = true
                 scope.launch {

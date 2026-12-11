@@ -59,29 +59,32 @@ class ExportTest {
         project.export(cache, "match")
         assertZipEqual(resource("golden-match.docx"), cache)
     }
-    @Test fun cslExportRejectsExistingApaOnlyOptionsWithoutChangingApaExport() = kotlinx.coroutines.runBlocking {
-        val options = listOf(
-            org.blaykie.nativeapp.docx.CitationOptions(suffix = "note"),
-            org.blaykie.nativeapp.docx.CitationOptions(omitAuthor = true),
-            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Chapter),
-            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Section),
-            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Paragraph),
+    /** Options now travel to the processor instead of being rejected; the built-in APA export is untouched. */
+    @Test fun cslExportCarriesCitationOptionsThroughTheProcessor() = kotlinx.coroutines.runBlocking {
+        val cases = listOf(
+            org.blaykie.nativeapp.docx.CitationOptions(suffix = "note") to "(Tagade & Thorat, 2020, p. 14, note)",
+            org.blaykie.nativeapp.docx.CitationOptions(omitAuthor = true) to "(2020, p. 14)",
+            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Chapter) to "(Tagade & Thorat, 2020, chap. 14)",
+            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Section) to "(Tagade & Thorat, 2020, sec. 14)",
+            org.blaykie.nativeapp.docx.CitationOptions(label = org.blaykie.nativeapp.docx.LocatorLabel.Paragraph) to "(Tagade & Thorat, 2020, para. 14)",
         )
         val source = file("source.docx"); val before = source.readBytes()
-        for ((index, option) in options.withIndex()) {
+        for ((index, pair) in cases.withIndex()) {
+            val (option, expected) = pair
             val project = DocxProject(source)
             val position = project.blockText(1).length
             project.insertCitation(1, position, position, listOf(item().citationItem()), page = "14", options = option)
-            val out = File(temp.root, "apa-only-$index.docx")
-            try {
-                prepareCslExport(project, out, "match", false, ExportCslStyle("Style", org.blaykie.nativeapp.citation.processor.BuiltInApaProcessor))
-                fail("APA-only options accepted for CSL")
-            } catch (expected: IllegalArgumentException) {
-                assertTrue(expected.message.orEmpty().contains("APA-only"))
-            }
-            assertFalse(out.exists())
+            assertTrue("insert writes the option text", project.blockText(1).endsWith(expected))
+            val out = File(temp.root, "csl-options-$index.docx")
+            prepareCslExport(project, out, "match", false, ExportCslStyle("Style", org.blaykie.nativeapp.citation.processor.BuiltInApaProcessor))
+            assertTrue(out.isFile)
+            val reopened = DocxProject(out)
+            assertTrue("processor text lands in the export", reopened.blockText(1).contains(expected))
+            assertArrayEquals(before, source.readBytes())
+            // The built-in APA export path still writes the same option text.
             project.export(out, "match")
             assertTrue(out.isFile)
+            assertTrue(DocxProject(out).blockText(1).contains(expected))
             assertArrayEquals(before, source.readBytes())
         }
     }

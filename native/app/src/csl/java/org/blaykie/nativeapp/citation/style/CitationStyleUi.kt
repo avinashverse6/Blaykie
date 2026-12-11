@@ -171,13 +171,16 @@ private class StyleController(context: Context) : ViewModel() {
             }
         }
     }
-    suspend fun render(sessionKey: String, styleId: String, language: String, items: List<CitationItem>, mode: String, page: String, prefix: String, context: List<CitationItem>): String? {
+    suspend fun render(sessionKey: String, styleId: String, language: String, items: List<CitationItem>, mode: String, page: String, prefix: String, context: List<CitationItem>,
+                       label: String = "page", suffix: String = "", omitAuthor: Boolean = false): String? {
         if (!gate.enabled) return null
         val web = host ?: return null
         val actual = web.state as? CslHostState.Ready ?: return null
         if (key != sessionKey || selected != styleId || selectedLanguage != language || actual.styleId != styleId || !state.value.ready) return null
         if (state.value.choices.none { it.id == styleId && it.disabledReason == null }) return null
-        val response = try { web.render(CitationItemToCsl.request(items, context).copy(page = page, prefix = prefix)).getOrThrow() }
+        val response = try {
+            web.render(CitationItemToCsl.request(items, context).copy(page = page, prefix = prefix, label = label, suffix = suffix, omitAuthor = omitAuthor)).getOrThrow()
+        }
         catch (_: Exception) {
             state.value = state.value.copy(ready = false, preparing = false, failedStyle = styleId, message = "Citation style failed.")
             return null
@@ -360,13 +363,14 @@ internal fun citationOptionRestriction(context: Context, session: Session?, sear
     val styleId = session?.debugCitationStyleId ?: return null
     val choice = controllerFor(context).state.value.choices.firstOrNull { it.id == styleId }
     if (choice?.disabledReason != null) return choice.disabledReason
-    if (search.savedOptions().needsApa) return "Remove APA-only options before using this citation style."
     return citationRestriction(choice?.originalId ?: styleId, search.style, search.selectedItems().size, search.page, search.prefix)
 }
 internal suspend fun renderCitationPreview(context: Context, session: Session, search: SearchState, citationContext: List<CitationItem>, enabled: Boolean = true): String? {
     if (!enabled) return null
     val id = session.debugCitationStyleId ?: return null
-    return controllerFor(context).render(session.sourceName, id, session.debugCitationLanguage, search.selectedItems(), search.style, search.page.trim(), search.prefix.trim(), citationContext)
+    val options = search.savedOptions()
+    return controllerFor(context).render(session.sourceName, id, session.debugCitationLanguage, search.selectedItems(), search.style, search.page.trim(), search.prefix.trim(), citationContext,
+        options.label.name.lowercase(), options.suffix, options.omitAuthor)
 }
 
 @Composable private fun controller(context: Context): StyleController {

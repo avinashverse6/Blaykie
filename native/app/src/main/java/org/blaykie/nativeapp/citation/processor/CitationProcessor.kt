@@ -34,7 +34,10 @@ internal object BuiltInApaProcessor : CitationProcessor {
         val citations = clusters.map { cluster ->
             require(cluster.mode in setOf("parenthetical", "narrative")) { "Unsupported citation mode" }
             val selected = cluster.itemIds.map { requireNotNull(lookup[it]) { "Unknown citation item" } }
-            ClusterResult(cluster.id, CitationFormatting.citationText(selected, cluster.mode, cluster.page, cluster.prefix, items))
+            val label = org.blaykie.nativeapp.docx.LocatorLabel.values()
+                .firstOrNull { it.name.equals(cluster.label, ignoreCase = true) } ?: org.blaykie.nativeapp.docx.LocatorLabel.Page
+            val options = org.blaykie.nativeapp.docx.CitationOptions(suffix = cluster.suffix, omitAuthor = cluster.omitAuthor, label = label)
+            ClusterResult(cluster.id, CitationFormatting.citationText(selected, cluster.mode, cluster.page, cluster.prefix, items, options))
         }
         return BibliographyResult(entries, BibliographyLayout(hangingIndent = true), citations)
     }

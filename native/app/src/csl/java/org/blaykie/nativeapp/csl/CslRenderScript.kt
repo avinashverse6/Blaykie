@@ -9,15 +9,21 @@ internal object CslRenderScript {
         window.lookup={}; window.ids=[];
         data.records.forEach(function(item){window.lookup[item.id]=item;window.ids.push(item.id);});
         window.engine.updateItems(window.ids);
-        function item(id, withPrefix, withPage) {
+        function item(id, withPrefix, withPage, withSuffix) {
             var result={id:id};
             if (withPrefix && data.prefix) result.prefix=data.prefix;
-            if (withPage && data.page) { result.locator=data.page; result.label='page'; }
+            if (withPage && data.page) { result.locator=data.page; result.label=data.label||'page'; }
+            if (withSuffix && data.suffix) result.suffix=data.suffix;
             return result;
         }
-        var cluster=window.engine.makeCitationCluster(data.citationIds.map(function(id){return item(id,true,true);}));
-        var authorItem=item(data.citationIds[0],true,false); authorItem['author-only']=true;
-        var suppressItem=item(data.citationIds[0],false,true); suppressItem['suppress-author']=true;
+        var clusterItems=data.citationIds.map(function(id){
+            var result=item(id,true,true,true);
+            if (data.omitAuthor) result['suppress-author']=true;
+            return result;
+        });
+        var cluster=window.engine.makeCitationCluster(clusterItems);
+        var authorItem=item(data.citationIds[0],true,false,false); authorItem['author-only']=true;
+        var suppressItem=item(data.citationIds[0],false,true,true); suppressItem['suppress-author']=true;
         var author=window.engine.makeCitationCluster([authorItem]);
         var suppress=window.engine.makeCitationCluster([suppressItem]);
         var bib=window.engine.makeBibliography();

@@ -16,15 +16,14 @@ import org.blaykie.nativeapp.docx.LocatorLabel
 
 internal val citationLocatorLabels = listOf(LocatorLabel.Page, LocatorLabel.Chapter, LocatorLabel.Paragraph, LocatorLabel.Section)
 
+/** Every locator, prefix, suffix and omit-author control is enabled for every citation style. */
 @Composable
-internal fun CitationOptionFields(state: SearchState, controller: CitationSearchController, cslSelected: Boolean = false) {
+internal fun CitationOptionFields(state: SearchState, controller: CitationSearchController) {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (cslSelected) Text("Chapter, section, paragraph, suffix and omit author are available only with APA 7.",
-            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             citationLocatorLabels.forEach { label ->
-                FilterChip(selected = state.options.label == label, onClick = { controller.label(label) }, enabled = !cslSelected || label == LocatorLabel.Page,
+                FilterChip(selected = state.options.label == label, onClick = { controller.label(label) },
                     label = { Text(label.title) }, modifier = Modifier.minimumInteractiveComponentSize().height(36.dp), border = if (state.options.label == label) BorderStroke(1.dp, colors.primary) else null,
                     colors = FilterChipDefaults.filterChipColors(containerColor = colors.surfaceVariant,
                         selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer))
@@ -35,18 +34,16 @@ internal fun CitationOptionFields(state: SearchState, controller: CitationSearch
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LineTextField(value = state.prefix, onValueChange = controller::prefix,
                 label = "Prefix", singleLine = true, modifier = Modifier.weight(1f))
-            LineTextField(value = state.options.suffix, onValueChange = { value ->
-                if (!cslSelected || (state.options.suffix.isNotEmpty() && value.length < state.options.suffix.length)) controller.suffix(value)
-            }, enabled = !cslSelected || state.options.suffix.isNotEmpty(),
+            LineTextField(value = state.options.suffix, onValueChange = controller::suffix,
                 label = "Suffix", singleLine = true, modifier = Modifier.weight(1f))
         }
         // Narrative citations never use omit-author; preserve the existing rule.
         if (state.style == "parenthetical") Column {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .toggleable(value = state.options.omitAuthor, enabled = !cslSelected || state.options.omitAuthor, role = Role.Switch, onValueChange = controller::omitAuthor),
+                .toggleable(value = state.options.omitAuthor, role = Role.Switch, onValueChange = controller::omitAuthor),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("Omit author", Modifier.weight(1f))
-                Switch(checked = state.options.omitAuthor, enabled = !cslSelected || state.options.omitAuthor, onCheckedChange = null)
+                Switch(checked = state.options.omitAuthor, onCheckedChange = null)
             }
             Text("Use this when your sentence already names the author. It shows only the year, like (2020).",
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)

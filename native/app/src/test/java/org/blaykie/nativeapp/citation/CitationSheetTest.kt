@@ -112,7 +112,7 @@ class CitationSheetTest {
             .first { File(it, "native/app/build.gradle.kts").isFile }
         val source = File(root, "native/app/src/main/java/org/blaykie/nativeapp/citation/CitationForm.kt").readText()
         val content = source.substringAfter("LazyColumn(Modifier.weight(1f)").substringBefore("CitationActions(editing")
-        assertTrue(content.indexOf("CitationOptionFields(state, controller, cslSelected = cslNote != null)") < content.indexOf("item { CitationPreview("))
+        assertTrue(content.indexOf("CitationOptionFields(state, controller)") < content.indexOf("item { CitationPreview("))
         assertTrue(content.contains("if (selected.isNotEmpty()) item { CitationPreview("))
         assertFalse(content.contains("previewMaxHeight"))
     }

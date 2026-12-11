@@ -15,9 +15,12 @@ internal object CslBibliography {
         val values = clusters.map { c ->
             require(c.id.isNotBlank() && c.id.length <= 256 && c.itemIds.size in 1..5 && c.itemIds.distinct().size == c.itemIds.size && c.itemIds.all { it in ids }) { "Invalid citation cluster" }
             require(c.mode in setOf("parenthetical", "narrative") && (c.mode != "narrative" || c.itemIds.size == 1)) { "Unsupported citation mode" }
-            require(c.page.length <= 1024 && c.prefix.length <= 1024 && (c.itemIds.size == 1 || (c.page.isBlank() && c.prefix.isBlank()))) { "Unsupported citation affixes" }
+            require(c.page.length <= 1024 && c.prefix.length <= 1024 && c.suffix.length <= 1024) { "Unsupported citation affixes" }
+            require(c.itemIds.size == 1 || (c.page.isBlank() && c.prefix.isBlank())) { "Unsupported citation affixes" }
+            require(c.label in cslLocatorLabels) { "Unsupported locator label" }
             buildJsonObject {
                 put("id", c.id); put("mode", c.mode); put("page", c.page.trim()); put("prefix", c.prefix.trim())
+                put("label", c.label); put("suffix", c.suffix.trim()); put("omitAuthor", c.omitAuthor)
                 put("itemIds", JsonArray(c.itemIds.map(::JsonPrimitive)))
             }
         }
@@ -76,13 +79,16 @@ internal object CslBibliography {
         window.engine.restoreProcessorState([]);
         window.lookup=byId;
         data.clusters.forEach(function(c,i){
-            function item(id,withPrefix,withPage){var x={id:id}; if(withPrefix && c.prefix)x.prefix=c.prefix; if(withPage && c.page){x.locator=c.page;x.label='page';} return x;}
+            function item(id,withPrefix,withPage,withSuffix){var x={id:id}; if(withPrefix && c.prefix)x.prefix=c.prefix; if(withPage && c.page){x.locator=c.page;x.label=c.label||'page';} if(withSuffix && c.suffix)x.suffix=c.suffix; return x;}
             function add(suffix, list){work.push({citationID:'blk'+i+suffix,citationItems:list,properties:{noteIndex:0}}); return work.length-1;}
             if(c.mode==='narrative'){
-                var a=item(c.itemIds[0],true,false); a['author-only']=true;
-                var b=item(c.itemIds[0],false,true); b['suppress-author']=true;
+                var a=item(c.itemIds[0],true,false,false); a['author-only']=true;
+                var b=item(c.itemIds[0],false,true,true); b['suppress-author']=true;
                 mapping.push({id:c.id,author:add('a',[a]),suppress:add('b',[b])});
-            } else mapping.push({id:c.id,text:add('p',c.itemIds.map(function(id){return item(id,true,true);}))});
+            } else {
+                var list=c.itemIds.map(function(id){var x=item(id,true,true,true); if(c.omitAuthor)x['suppress-author']=true; return x;});
+                mapping.push({id:c.id,text:add('p',list)});
+            }
         });
         var used={}; data.clusters.forEach(function(c){c.itemIds.forEach(function(id){used[id]=true;});});
         var uncited=data.records.filter(function(record){return !used[record.id];}).map(function(record){return record.id;});

@@ -259,7 +259,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                     item {
                         Column(Modifier.expandMotion(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             CitationOptionsToggle(state, details) { details = !details }
-                            if (details) CitationOptionFields(state, controller, cslSelected = cslNote != null)
+                            if (details) CitationOptionFields(state, controller)
                         }
                     }
                     if (selected.isEmpty() && restriction != null) item { Text(restriction, style = typography.bodySmall) }
