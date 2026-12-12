@@ -18,6 +18,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -119,11 +125,14 @@ internal fun AddByDoiSheet(state: LibraryState, controller: LibraryController, o
 private fun EnterDoiContent(state: LibraryState, controller: LibraryController, onCancel: () -> Unit) {
     val add = state.add
     val clipboard = LocalClipboardManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             LineTextField(value = add.doi, onValueChange = controller::setDoi,
                 label = "DOI or doi.org link", singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
                 trailingIcon = if (add.doi.isNotEmpty()) { { IconButton(onClick = { controller.setDoi("") }) {
                     Icon(painterResource(R.drawable.ic_close), "Clear DOI")
                 } } } else null)
@@ -148,10 +157,11 @@ private val reviewCreatorsSaver = listSaver<List<DraftCreator>, String>(
 )
 
 @Composable
-private fun ReviewField(value: String, label: String, minLines: Int = 1, onChange: (String) -> Unit) {
+private fun ReviewField(value: String, label: String, minLines: Int = 1, onChange: (String) -> Unit,
+                        imeAction: ImeAction = ImeAction.Next) {
     // Long fields keep the label above; the rest are label-left rows.
     val longField = label == "Title" || label == "Abstract"
-    AddFormField(value, label, onChange, minLines = minLines, labelAbove = longField)
+    AddFormField(value, label, onChange, minLines = minLines, labelAbove = longField, imeAction = imeAction)
 }
 
 private fun draftRoleLabel(role: String): String =
@@ -164,6 +174,11 @@ private val draftCreatorRoles = listOf("author" to "Author", "editor" to "Editor
 private fun ReviewContent(state: LibraryState, controller: LibraryController, onCancel: () -> Unit) {
     val add = state.add
     val base = add.draft ?: return
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val fieldActions = KeyboardActions(
+        onNext = { focusManager.moveFocus(FocusDirection.Next) },
+        onDone = { keyboard?.hide() })
     val f = base.fields
     var itemType by rememberSaveable(base) { mutableStateOf(base.itemType) }
     var title by rememberSaveable(base) { mutableStateOf(f["title"].orEmpty()) }
@@ -211,7 +226,7 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
                         if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                         Box(Modifier.fillMaxWidth()) {
                             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Row(Modifier.weight(1f).clickable { rolePicker = index }.padding(end = 8.dp),
+                                Row(Modifier.weight(1f).clickable { focusManager.clearFocus(); keyboard?.hide(); rolePicker = index }.padding(end = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Text(draftRoleLabel(creator.role), Modifier.weight(1f),
                                         style = MaterialTheme.typography.bodyMedium,
@@ -235,7 +250,8 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
                             onValueChange = { value ->
                                 creators = creators.toMutableList().apply { this[index] = creator.copy(firstName = "", lastName = "", name = value) }
                             },
-                            modifier = Modifier.fillMaxWidth(), singleLine = true, labelAbove = true)
+                            modifier = Modifier.fillMaxWidth(), singleLine = true, labelAbove = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = fieldActions)
                     }
                     TextButton(onClick = { creators = creators + DraftCreator(role = "author") },
                         contentPadding = PaddingValues(0.dp),
@@ -255,13 +271,13 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
                     ReviewField(pages, "Pages") { pages = it }
                     ReviewField(doi, "DOI") { doi = it }
                     ReviewField(url, "URL") { url = it }
-                    ReviewField(publisher, "Publisher") { publisher = it }
+                    ReviewField(publisher, "Publisher", imeAction = if (abstractOpen) ImeAction.Next else ImeAction.Done) { publisher = it }
                     Column(Modifier.expandMotion()) {
                         TextButton(onClick = { abstractOpen = !abstractOpen }, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(if (abstractOpen) "Hide abstract " else "Abstract ")
                             Text("▾", Modifier.rotate(animatedChevron(abstractOpen)))
                         }
-                        if (abstractOpen) ReviewField(abstract, "Abstract", 3) { abstract = it }
+                        if (abstractOpen) ReviewField(abstract, "Abstract", 3, imeAction = ImeAction.Done) { abstract = it }
                     }
                 }
             }

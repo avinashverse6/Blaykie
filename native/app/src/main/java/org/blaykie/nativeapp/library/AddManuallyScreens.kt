@@ -37,6 +37,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import org.blaykie.nativeapp.AppPrimaryButton
@@ -160,11 +166,16 @@ internal fun AddManuallySheet(state: LibraryState, controller: LibraryController
     LaunchedEffect(form.itemType) { form.itemType?.let { controller.loadManualSchema(it) } }
     LaunchedEffect(schema) { if (schema != null) form.ensureInitialised(schema) }
 
+    val sheetFocusManager = LocalFocusManager.current
+    val sheetKeyboard = LocalSoftwareKeyboardController.current
     fun closeClean() {
         form.reset()
         controller.closeManual()
     }
     fun requestClose() {
+        // The discard dialog (and the chooser behind it) opens with no field focused and
+        // no keyboard up; tapping a field afterwards focuses it again.
+        sheetFocusManager.clearFocus(); sheetKeyboard?.hide()
         when {
             manual.savedKey != null -> closeClean()
             manual.saving -> Unit
@@ -173,6 +184,7 @@ internal fun AddManuallySheet(state: LibraryState, controller: LibraryController
         }
     }
     fun requestChangeType() {
+        sheetFocusManager.clearFocus(); sheetKeyboard?.hide()
         if (manual.saving) return
         if (form.isDirty(schema)) { discardForChangeType = true; showDiscard = true }
         else form.backToChooser()
@@ -314,13 +326,13 @@ private fun SchemaLoadFailed(controller: LibraryController, manual: ManualState,
 }
 
 @Composable
-private fun ManualFieldEditor(field: SchemaField, form: ManualFormState) {
+private fun ManualFieldEditor(field: SchemaField, form: ManualFormState, imeAction: ImeAction = ImeAction.Next) {
     val isAbstract = field.name == "abstractNote"
     // Long fields keep the label above the value; everything else is a label-left row.
     val longField = field.name == "title" || isAbstract || field.name == "extra"
     AddFormField(value = form.fields[field.name] ?: "", onChange = { form.fields[field.name] = it }, label = field.label,
         supportingText = if (isDateLike(field)) "Formats: 2021, 2021-05, 2021-05-14, May 2021, n.d." else null,
-        singleLine = !isAbstract, minLines = if (isAbstract) 3 else 1, labelAbove = longField)
+        singleLine = !isAbstract, minLines = if (isAbstract) 3 else 1, labelAbove = longField, imeAction = imeAction)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -339,6 +351,10 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
     val dateBlank = schema.fields.any { isDateLike(it) && form.fields[it.name].isNullOrBlank() } && schema.fields.any { isDateLike(it) }
     val noCreators = form.creators.all { it.isBlank() }
     val optionalValues = ordered.optional.map { form.fields[it.name].orEmpty() }
+    // Gboard shows Next between the sequential rows and Done on the last visible field.
+    val optionalFollow = form.optionalOpen && ordered.optional.isNotEmpty()
+    val moreFollow = form.moreOpen && ordered.more.isNotEmpty()
+    val fieldsAfterCreators = restFields.isNotEmpty() || optionalFollow || moreFollow
     LaunchedEffect(schema.type, optionalValues) { if (optionalValues.any { it.isNotEmpty() }) form.optionalOpen = true }
     LaunchedEffect(form.pasteText) {
         val parsed = parsePastedCreators(form.pasteText)
@@ -349,7 +365,8 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
             item(key = "basics") {
                 AddItemSection("Basics") {
                     FormRow("Item Type", schema.label, onClick = onChangeType)
-                    if (titleField != null) ManualFieldEditor(titleField, form)
+                    if (titleField != null) ManualFieldEditor(titleField, form,
+                        imeAction = if (form.creators.isNotEmpty() || form.pasteOpen || fieldsAfterCreators) ImeAction.Next else ImeAction.Done)
                 }
             }
             item(key = "creators") {
@@ -362,6 +379,7 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
                         CreatorRowEditor(index, form.creators[index], schema,
                             canMoveUp = index > 0, canMoveDown = index < form.creators.lastIndex,
                             reorderable = form.creators.size > 1,
+                            lastFieldAction = if (index == visibleCount - 1 && !fieldsAfterCreators) ImeAction.Done else ImeAction.Next,
                             onChange = { updated -> form.creators[index] = updated },
                             onRemove = { form.creators.removeAt(index) },
                             onMove = { delta ->
@@ -384,11 +402,19 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
                 }
             }
             if (restFields.isNotEmpty()) item(key = "details") {
-                AddItemSection("Details") { restFields.forEach { ManualFieldEditor(it, form) } }
+                AddItemSection("Details") {
+                    restFields.forEachIndexed { i, field ->
+                        ManualFieldEditor(field, form,
+                            imeAction = if (i == restFields.lastIndex && !optionalFollow && !moreFollow) ImeAction.Done else ImeAction.Next)
+                    }
+                }
             }
             if (ordered.optional.isNotEmpty()) item(key = "optional") {
                 CollapsibleItemSection("Optional details", ordered.optional.size, form.optionalOpen, { form.optionalOpen = !form.optionalOpen }) {
-                    if (form.optionalOpen) ordered.optional.forEach { ManualFieldEditor(it, form) }
+                    if (form.optionalOpen) ordered.optional.forEachIndexed { i, field ->
+                        ManualFieldEditor(field, form,
+                            imeAction = if (i == ordered.optional.lastIndex && !moreFollow) ImeAction.Done else ImeAction.Next)
+                    }
                 }
             }
             if (ordered.more.isNotEmpty()) item(key = "more") {
@@ -397,7 +423,10 @@ private fun ManualFieldsForm(state: LibraryState, controller: LibraryController,
                         Text("These fields need a recent Zotero; items using them may not show in older Zotero versions or mobile apps.",
                             Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (form.moreOpen) ordered.more.forEach { ManualFieldEditor(it, form) }
+                    if (form.moreOpen) ordered.more.forEachIndexed { i, field ->
+                        ManualFieldEditor(field, form,
+                            imeAction = if (i == ordered.more.lastIndex) ImeAction.Done else ImeAction.Next)
+                    }
                 }
             }
             item(key = "hints") {
@@ -489,15 +518,21 @@ internal fun CreatorRoleDialog(current: String, roles: List<Pair<String, String>
 @Composable
 private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSchema,
                              canMoveUp: Boolean, canMoveDown: Boolean, reorderable: Boolean,
+                             lastFieldAction: ImeAction = ImeAction.Next,
                              onChange: (ManualCreatorRow) -> Unit, onRemove: () -> Unit,
                              onMove: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     var rolePicker by rememberSaveable { mutableStateOf(false) }
     val roleLabel = schema.creatorTypes.firstOrNull { it.type == row.role }?.label ?: row.role
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val fieldActions = KeyboardActions(
+        onNext = { focusManager.moveFocus(FocusDirection.Next) },
+        onDone = { keyboard?.hide() })
     Column(Modifier.fillMaxWidth().expandMotion()) {
         Box(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clickable { rolePicker = true }.padding(end = 8.dp),
+                Row(Modifier.weight(1f).clickable { focusManager.clearFocus(); keyboard?.hide(); rolePicker = true }.padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(roleLabel, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -522,11 +557,13 @@ private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSche
             val inline = maxWidth >= 360.dp
             val lastField: @Composable (Modifier) -> Unit = { fieldModifier ->
                 LineTextField(value = row.lastName, onValueChange = { onChange(row.copy(lastName = it)) },
-                    label = "Last name", modifier = fieldModifier, singleLine = true, labelAbove = true)
+                    label = "Last name", modifier = fieldModifier, singleLine = true, labelAbove = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = fieldActions)
             }
             val firstField: @Composable (Modifier) -> Unit = { fieldModifier ->
                 LineTextField(value = row.firstName, onValueChange = { onChange(row.copy(firstName = it)) },
-                    label = "First name or initials", modifier = fieldModifier, singleLine = true, labelAbove = true)
+                    label = "First name or initials", modifier = fieldModifier, singleLine = true, labelAbove = true,
+                    keyboardOptions = KeyboardOptions(imeAction = lastFieldAction), keyboardActions = fieldActions)
             }
             if (inline) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 lastField(Modifier.weight(1f)); firstField(Modifier.weight(1f))
@@ -538,7 +575,8 @@ private fun CreatorRowEditor(index: Int, row: ManualCreatorRow, schema: TypeSche
             Text("Use this for an organisation such as Ministry of Rural Development, or for a person who has only one name.",
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             LineTextField(value = row.name, onValueChange = { onChange(row.copy(name = it)) }, label = "Name",
-                modifier = Modifier.fillMaxWidth(), singleLine = true, labelAbove = true)
+                modifier = Modifier.fillMaxWidth(), singleLine = true, labelAbove = true,
+                keyboardOptions = KeyboardOptions(imeAction = lastFieldAction), keyboardActions = fieldActions)
         } else {
             val split = splitLastFirst(row.lastName)
             if (split != null) Row(verticalAlignment = Alignment.CenterVertically) {

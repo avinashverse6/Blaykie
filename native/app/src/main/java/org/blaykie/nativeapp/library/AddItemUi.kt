@@ -28,6 +28,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,9 +122,15 @@ internal fun CollapsibleItemSection(title: String, count: Int, expanded: Boolean
 @Composable
 internal fun AddFormField(value: String, label: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
                           singleLine: Boolean = false, minLines: Int = 1, supportingText: String? = null,
-                          labelAbove: Boolean = false) {
+                          labelAbove: Boolean = false, imeAction: ImeAction = ImeAction.None) {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     LineTextField(value = value, onValueChange = onChange, label = label, modifier = modifier.fillMaxWidth(),
-        supportingText = supportingText, singleLine = singleLine, minLines = minLines, labelAbove = labelAbove)
+        supportingText = supportingText, singleLine = singleLine, minLines = minLines, labelAbove = labelAbove,
+        keyboardOptions = KeyboardOptions(imeAction = imeAction),
+        keyboardActions = KeyboardActions(
+            onNext = { focusManager.moveFocus(FocusDirection.Next) },
+            onDone = { keyboard?.hide() }))
 }
 
 /**

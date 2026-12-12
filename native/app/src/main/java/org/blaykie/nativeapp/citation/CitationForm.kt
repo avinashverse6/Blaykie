@@ -14,6 +14,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import kotlinx.coroutines.flow.first
 import org.blaykie.nativeapp.EvidenceHook
@@ -366,7 +367,11 @@ private fun CitationStyleRow(options: List<Pair<String?, String>>, currentId: St
     val colors = MaterialTheme.colorScheme
     var open by rememberSaveable { mutableStateOf(false) }
     val current = options.firstOrNull { it.first == currentId }?.second ?: "Custom style"
-    Row(Modifier.fillMaxWidth().clickable { open = true }.heightIn(min = 48.dp),
+    // The style list opens with no field focused and no keyboard up; tapping a field later
+    // focuses it again.
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    Row(Modifier.fillMaxWidth().clickable { focusManager.clearFocus(); keyboard?.hide(); open = true }.heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text("Style", Modifier.fillMaxWidth(0.35f).padding(end = 8.dp),
             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,

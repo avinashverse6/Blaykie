@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -264,11 +265,12 @@ private fun LibraryRootScreen(state: LibraryState, controller: LibraryController
 
 @Composable
 private fun LibrarySearch(query: String, onQuery: (String) -> Unit, onSearch: () -> Unit, onClear: () -> Unit) {
+    val keyboard = LocalSoftwareKeyboardController.current
     SearchPillField(value = query, onValueChange = onQuery, placeholder = "Search this library",
         modifier = Modifier.fillMaxWidth().padding(horizontal = Space.large),
-        onSearch = { onSearch() }, onClear = { onClear() },
+        onSearch = { keyboard?.hide(); onSearch() }, onClear = { onClear() },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }))
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); onSearch() }))
 }
 
 @Composable
