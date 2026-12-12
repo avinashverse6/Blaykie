@@ -24,8 +24,8 @@ class InPlaceEditTest {
                 .substringBefore("fun undoSession")
             assertTrue("$variant shared handler normalizes line breaks",
                 shared.contains("""replace("\r\n", " ")"""))
-            assertTrue("$variant shared handler persists the draft",
-                shared.contains("persist(it.copy(draft = draft.copy(text = text)))"))
+            assertTrue("$variant shared handler queues the draft save off the typing path",
+                shared.contains("draftSaver.submit(store to updated)"))
             assertTrue("$variant shared handler saves the selection",
                 shared.contains("selectionStart = field.selection.start; selectionEnd = field.selection.end"))
             val editor = source.substringAfter("Screen.EDITOR -> Box(Modifier.fillMaxSize()) {")
@@ -63,6 +63,31 @@ class InPlaceEditTest {
                 .substringBefore("Screen.BIBLIOGRAPHY ->")
             assertTrue("$variant old editor Undo unchanged",
                 editor.contains("syncEditor(true)) undoSession(currentBlock)"))
+        }
+    }
+
+    @Test fun savesFlushBeforeFinishCiteAndBackground() {
+        for (variant in listOf("csl", "release")) {
+            val source = source("$variant/java/org/blaykie/nativeapp/MainActivity.kt")
+            // Every path that navigates after writing (Done, Cite, Undo, paragraph switch)
+            // goes through syncEditor -> persist, which awaits the ordered writer.
+            val persist = source.substringAfter("fun persist(value: Session): Boolean")
+                .substringBefore("fun syncEditor")
+            assertTrue("$variant persist awaits the debounced writer",
+                persist.contains("draftSaver.submit(") && persist.contains("draftSaver.flushNow()"))
+            val cite = source.substringAfter("ParagraphEditBar(").substringBefore("PrintParagraphBar(")
+            assertTrue("$variant Cite syncs (and flushes) before opening the sheet",
+                cite.contains("syncEditor(true)) citationAtParagraph(draft.block, position)"))
+            // Leaving the app flushes whatever the 300ms debounce had not written yet.
+            val stop = source.substringAfter("val saveOnBackground by rememberUpdatedState({")
+                .substringBefore("val lifecycle")
+            assertTrue("$variant ON_STOP flushes the draft",
+                stop.contains("draftSaver.flushNow()"))
+            // An undo owns the file; a keystroke queued behind it must not overwrite it.
+            val undo = source.substringAfter("is UndoResult.Success -> {")
+                .substringBefore("UndoResult.Empty")
+            assertTrue("$variant undo drops any queued keystroke save",
+                undo.contains("draftSaver.dropPending()"))
         }
     }
 

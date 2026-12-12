@@ -353,7 +353,20 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         if (screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW) && target != screen) session?.let(::recordDocumentState)
         screen = target; screenName = target.name
     }
-    val saveOnBackground by rememberUpdatedState({ session?.let(::recordDocumentState); Unit })
+    // Keystrokes only queue the draft save (debounced, off the main thread); every other
+    // save path flushes the same ordered writer before it continues.
+    val draftSaver = remember(scope) {
+        DebouncedSaver<Pair<SessionStore, Session>>(
+            scope,
+            write = { (store, value) -> store.save(value) },
+            onWriteFailed = { message = "Could not save the session." },
+        )
+    }
+    val saveOnBackground by rememberUpdatedState({
+        session?.let(::recordDocumentState)
+        draftSaver.flushNow()
+        Unit
+    })
     val lifecycle = (context as ComponentActivity).lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -363,7 +376,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         onDispose { lifecycle.removeObserver(observer) }
     }
     fun persist(value: Session): Boolean = try {
-        checkNotNull(activeStore).save(value); session = value; recordDocumentState(value); true
+        draftSaver.submit(checkNotNull(activeStore) to value)
+        if (draftSaver.flushNow()) { session = value; recordDocumentState(value); true }
+        else { message = "Could not save the session."; false }
     } catch (_: Exception) { message = "Could not save the session."; false }
     fun syncEditor(keepDraft: Boolean): Boolean {
         val p = project ?: return false
@@ -398,7 +413,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         field = if (fresh == text) next else next.copy(text = text, selection = TextRange(next.selection.start.coerceAtMost(text.length), next.selection.end.coerceAtMost(text.length)), composition = null)
         selectionBlock = session?.draft?.block ?: -1
         selectionStart = field.selection.start; selectionEnd = field.selection.end
-        if (text != old) session?.draft?.let { draft -> session?.let { persist(it.copy(draft = draft.copy(text = text))) } }
+        if (text != old) session?.draft?.let { draft -> session?.let { current ->
+            val updated = current.copy(draft = draft.copy(text = text))
+            session = updated; recordDocumentState(updated)
+            activeStore?.let { store -> draftSaver.submit(store to updated) }
+        } }
     }
     fun undoSession(draftBlock: Int? = null) {
         val current = session ?: return
@@ -410,6 +429,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 when (val result = withContext(Dispatchers.IO) { store.undo(current, draftBlock) }) {
                     is UndoResult.Success -> {
                         project = result.project; session = result.session
+                        draftSaver.dropPending()
                         mobile.changed(current.edits.lastOrNull()?.block)
                         recordDocumentState(result.session)
                         if (draftBlock != null) {
