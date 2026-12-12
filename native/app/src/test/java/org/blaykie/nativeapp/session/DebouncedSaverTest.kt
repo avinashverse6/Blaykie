@@ -20,7 +20,7 @@ class DebouncedSaverTest {
 
     @Test fun manyKeystrokesProduceOneSave() {
         val writes = CopyOnWriteArrayList<Int>()
-        val saver = DebouncedSaver(scope(), write = { writes += it }, delayMs = 300)
+        val saver = DebouncedSaver<Int>(scope(), write = { value -> writes.add(value) }, delayMs = 300)
         repeat(20) { saver.submit(it) }
         Thread.sleep(50)
         assertTrue("no save before the debounce window", writes.isEmpty())
@@ -31,7 +31,7 @@ class DebouncedSaverTest {
     @Test fun flushWritesImmediatelyAndDraftSurvives() {
         val writes = CopyOnWriteArrayList<Int>()
         // A delay far beyond the test so only an explicit flush can write.
-        val saver = DebouncedSaver(scope(), write = { writes += it }, delayMs = 60_000)
+        val saver = DebouncedSaver<Int>(scope(), write = { value -> writes.add(value) }, delayMs = 60_000)
         saver.submit(7)
         assertTrue("flush succeeds like the old synchronous save", saver.flushNow())
         assertEquals(listOf(7), writes.toList())
@@ -46,9 +46,9 @@ class DebouncedSaverTest {
         val writes = CopyOnWriteArrayList<Int>()
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val saver = DebouncedSaver(scope(), write = { value ->
+        val saver = DebouncedSaver<Int>(scope(), write = { value ->
             if (value == 1) { started.countDown(); release.await(5, TimeUnit.SECONDS) }
-            writes += value
+            writes.add(value)
         }, delayMs = 100)
         saver.submit(1)
         assertTrue("the first write starts", started.await(5, TimeUnit.SECONDS))
@@ -62,8 +62,8 @@ class DebouncedSaverTest {
 
     @Test fun failedWriteReportsAndDropsTheValue() {
         val failures = CopyOnWriteArrayList<Unit>()
-        val saver = DebouncedSaver(scope(), write = { _: Int -> throw java.io.IOException("disk") },
-            onWriteFailed = { failures += Unit }, delayMs = 50)
+        val saver = DebouncedSaver<Int>(scope(), write = { _: Int -> throw java.io.IOException("disk") },
+            onWriteFailed = { failures.add(Unit) }, delayMs = 50)
         saver.submit(1)
         Thread.sleep(400)
         assertEquals("the debounce reports the failure", 1, failures.size)
