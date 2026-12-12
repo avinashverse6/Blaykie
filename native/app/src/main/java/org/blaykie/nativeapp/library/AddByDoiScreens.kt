@@ -157,8 +157,8 @@ private val reviewCreatorsSaver = listSaver<List<DraftCreator>, String>(
 )
 
 @Composable
-private fun ReviewField(value: String, label: String, minLines: Int = 1, onChange: (String) -> Unit,
-                        imeAction: ImeAction = ImeAction.Next) {
+private fun ReviewField(value: String, label: String, minLines: Int = 1, imeAction: ImeAction = ImeAction.Next,
+                        onChange: (String) -> Unit) {
     // Long fields keep the label above; the rest are label-left rows.
     val longField = label == "Title" || label == "Abstract"
     AddFormField(value, label, onChange, minLines = minLines, labelAbove = longField, imeAction = imeAction)
