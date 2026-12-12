@@ -16,7 +16,10 @@ class ParagraphEditorLayoutTest {
             assertTrue("$variant displays the sheet after the editor", editor.indexOf("CitationSearchScreen(") > editor.indexOf("ParagraphEditorActions("))
             assertTrue("$variant field remains weighted", editor.contains("weight(1f).padding(horizontal = 16.dp)"))
             assertTrue("$variant actions follow field", editor.indexOf("ParagraphEditorActions(") > editor.indexOf("ParagraphTextField("))
-            assertTrue("$variant keeps IME inset", source.contains("systemBarsPadding().imePadding()"))
+            assertTrue("$variant root unions system bars with the IME instead of stacking",
+                source.contains("windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))"))
+            assertFalse("$variant the stacked system-bars-plus-ime padding is gone",
+                source.contains("systemBarsPadding().imePadding()"))
             assertTrue("$variant keeps viewport scroll", source.contains("imeNestedScroll().verticalScroll(scroll)"))
             assertTrue("$variant keeps cursor reveal", source.contains("requester.bringIntoView(caret.copy("))
             assertTrue("$variant reveals cursor when viewport changes", source.contains("LaunchedEffect(value.selection, layout, viewportHeight, focused)"))

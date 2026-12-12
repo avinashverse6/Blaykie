@@ -167,10 +167,10 @@ class MainActivity : ComponentActivity() {
                 LocalVibrationEnabled provides (settings?.vibration ?: false)) {
                 MaterialTheme(colorScheme = visualColors(dark), typography = visualTypography, shapes = visualShapes) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        // The citation overlay handles its own IME inset. Other screens keep
-                        // the existing root IME behavior, with system bar insets consumed first.
+                        // The citation overlay handles its own IME inset. Everywhere else one
+                        // inset takes the larger of system bars and keyboard so they never stack.
                         Box(if (citationOpen) Modifier.fillMaxSize().systemBarsPadding()
-                            else Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                            else Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
                             val loadedSettings = settings
                             if (loadedSettings != null) {
                                 AccountGate(this@MainActivity, account) { AppScreens(this@MainActivity, settingsStore, loadedSettings, account, citationSearch, exportController, accountStore) }
