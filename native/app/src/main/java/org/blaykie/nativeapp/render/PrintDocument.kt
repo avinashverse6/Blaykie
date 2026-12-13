@@ -92,7 +92,7 @@ internal class PrintMeasurements {
 @OptIn(ExperimentalFoundationApi::class)
 internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, footer: BibliographyViewState?,
                            fonts: MutableMap<String, FontFamily?>, tableScroll: MutableMap<Int, ScrollState>,
-                           onParagraph: (Int) -> Unit, onCitation: (Int, Int) -> Unit) {
+                           onParagraph: (Int, Int) -> Unit, onCitation: (Int, Int) -> Unit) {
     val setup = document.setup
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
@@ -108,6 +108,32 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
         PrintMeasure(measurer, typography.bodyLarge.fontSize.value, fontScale, state.printMeasurements, ink)
     }
     val result = footer?.content
+    // References entries match the body paragraphs' sp size, line height and font family
+    // instead of the theme's bodyLarge; hanging indent and italics stay per entry. The runs
+    // carry no font, so the family is the one the body runs resolve to (device face for
+    // Times-like names, otherwise the metric-compatible fallback, e.g. Tinos), and the line
+    // height is the body's own measured first line divided back to sp under its spacing rule.
+    val referencesStyle = remember(document, typography, drawMeasure, fonts) {
+        val paragraph = document.items.asSequence()
+            .mapNotNull { (it as? MobilePageItem.Block)?.content as? RenderParagraph }
+            .firstOrNull { it.headingLevel == null && it.runs.isNotEmpty() }
+        if (paragraph == null) null else {
+            val defaultSize = paragraph.defaultFontSize(typography.bodyLarge.fontSize.value)
+            val size = paragraph.runs.maxOf { it.format.sizePoints?.coerceIn(6f, 100f) ?: defaultSize }
+            val family = paragraph.runs.firstOrNull { it.format.font != null }?.format?.font
+                ?.let { name -> if (fonts.containsKey(name)) fonts[name] else availableFont(name).also { fonts[name] = it } }
+                ?: FontFamily.SansSerif
+            val line = drawMeasure.lines(paragraph, setup.contentWidthPoints).height(0, 1) / fontScale
+            TextStyle(
+                fontFamily = family,
+                fontSize = size.sp,
+                lineHeight = line.sp,
+            )
+        }
+    }
+    val referenceSize = referencesStyle?.fontSize?.value ?: typography.bodyLarge.fontSize.value
+    val referenceLine = referencesStyle?.lineHeight?.value ?: typography.bodyLarge.fontSize.value * 1.45f
+    val referenceFamily = referencesStyle?.fontFamily ?: FontFamily.SansSerif
     val renderedRevision = state.renderedRevision
     val pagination by produceState<PrintPagination?>(null, document, result, typography, measurer, fontScale, renderedRevision, ink) {
         value = withContext(Dispatchers.Default) {
@@ -141,7 +167,8 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
             val end = document.items.lastOrNull()?.blockIndex ?: 0
             for (row in printBibliographyRows(end, result?.end?.bibliography.orEmpty())) {
                 ensureActive()
-                val height = estimate.reference(checkNotNull(row.reference), setup.contentWidthPoints)
+                val height = estimate.reference(checkNotNull(row.reference), setup.contentWidthPoints,
+                    referenceSize, referenceLine, referenceFamily)
                 atomic(row, height, pageBreak = row.title)
             }
             result?.missingNote?.let { atomic(PrintRow(end, 0f, label = it), 24f) }
@@ -193,7 +220,7 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
                                         when {
                                             item != null -> {
                                                 val target = row.editorBlock
-                                                val openParagraph = target?.let { block -> { onParagraph(block) } }
+                                                val openParagraph = target?.let { block -> { position: Int -> onParagraph(block, position) } }
                                                 val openCitation = target?.let { block -> { citation: Int -> onCitation(block, citation) } }
                                                 val part = item.paragraph()
                                                 if (row.lines != null && part != null) {
@@ -203,7 +230,8 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
                                                 previousAfter = if (row.lines != null && row.firstLine + row.lineCount < row.lines.count) 0
                                                     else part?.afterTwips ?: 0
                                             }
-                                            row.reference != null -> PreviewParagraph(row.reference, row.title)
+                                            row.reference != null -> PreviewParagraph(row.reference, row.title,
+                                                bodyStyle = referencesStyle)
                                             row.label != null -> Text(row.label)
                                         }
                                     }
@@ -516,9 +544,11 @@ internal class PrintMeasure(private val measurer: TextMeasurer, private val body
         return total
     }
 
-    fun reference(entry: EndPreviewParagraph, width: Float): Float = measure(
+    fun reference(entry: EndPreviewParagraph, width: Float,
+                  size: Float = bodySize, line: Float = bodySize * 1.45f,
+                  family: FontFamily = FontFamily.SansSerif): Float = measure(
         AnnotatedString(entry.runs.joinToString("") { it.text }),
-        TextStyle(fontSize = bodySize.sp, lineHeight = (bodySize * 1.45f).sp,
+        TextStyle(fontFamily = family, fontSize = size.sp, lineHeight = line.sp,
             textIndent = TextIndent(restLine = (entry.hangingTwips / 20f).sp)), width)
 
     fun height(item: MobilePageItem, width: Float): Float = when (item) {

@@ -333,8 +333,8 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
             val citation = operations.getValue(number)
             require(markers == citation.items.map(::itemKey)) { "A session citation's bookmarks have changed." }
             require(citation.items.all { it.key in items.map(CitationItem::key) }) { "A session citation's reference is missing." }
-            org.blaykie.nativeapp.citation.processor.CitationCluster(number, citation.items.map { it.key }, if (citation.options.needsApa) "parenthetical" else citation.style,
-                if (citation.options.needsApa) "" else citation.page, if (citation.options.needsApa) "" else citation.prefix)
+            org.blaykie.nativeapp.citation.processor.CitationCluster(number, citation.items.map { it.key }, citation.style,
+                citation.page, citation.prefix, citation.options.label.name.lowercase(), citation.options.suffix, citation.options.omitAuthor)
         }
         return CitationExportInput(items, clusters, legacyCitationCount())
     }
@@ -520,7 +520,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
             val pattern = Regex("(<w:bookmarkStart w:id=\"\\d+\" w:name=\"${Regex.escape(name)}\"/>(?:<w:bookmarkStart [^>]*/>)*<w:r>(?:<w:rPr>.*?</w:rPr>)?<w:t xml:space=\"preserve\">)(.*?)(</w:t></w:r>)", RegexOption.DOT_MATCHES_ALL)
             val replacement = result?.citations?.firstOrNull { it.id == citation.number.toString() }
             if (result != null && replacement == null) continue
-            val fresh = escape(replacement?.text?.takeUnless { citation.options.needsApa } ?: CitationFormatting.citationText(citation.items, citation.style, citation.page, citation.prefix, items, citation.options))
+            val fresh = escape(replacement?.text ?: CitationFormatting.citationText(citation.items, citation.style, citation.page, citation.prefix, items, citation.options))
             val matches = pattern.findAll(joined).toList()
             if (result != null) require(matches.size == 1 && replacement!!.text.isNotBlank()) { "Cannot safely replace a session citation." }
             matches.firstOrNull()?.let { match ->

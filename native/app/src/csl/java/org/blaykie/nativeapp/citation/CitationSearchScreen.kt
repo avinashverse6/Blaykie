@@ -19,10 +19,12 @@ private data class LivePreviewRequest(
 
 @Composable
 internal fun CitationSearchScreen(state: SearchState, controller: CitationSearchController, paragraph: String, onCancel: () -> Unit, onInsert: () -> Unit, onAddKey: () -> Unit, cslSelected: Boolean = false, restriction: String? = null, inserting: Boolean = false,
-                                  session: Session? = null, existingCitations: List<CitationItem> = emptyList()) {
+                                  session: Session? = null, existingCitations: List<CitationItem> = emptyList(),
+                                  styleOptions: List<Pair<String?, String>>? = null, currentStyleId: String? = null,
+                                  onStyleChange: ((String?) -> Unit)? = null) {
     val context = LocalContext.current
     val request = LivePreviewRequest(state, session, existingCitations,
-        cslSelected && !state.savedOptions().needsApa && restriction == null && !inserting && state.selectedItems().isNotEmpty())
+        cslSelected && restriction == null && !inserting && state.selectedItems().isNotEmpty())
     val latest by rememberUpdatedState(request)
     var rendered by remember { mutableStateOf<Pair<LivePreviewRequest, String>?>(null) }
     LaunchedEffect(context) {
@@ -41,5 +43,6 @@ internal fun CitationSearchScreen(state: SearchState, controller: CitationSearch
     val preview = rendered?.takeIf { it.first == request }?.second
     CitationForm(state, controller, paragraph, onCancel, onInsert, onAddKey,
         cslNote = if (cslSelected) citationPreviewNote() else null, cslPreview = preview,
-        restriction = restriction, inserting = inserting)
+        restriction = restriction, inserting = inserting,
+        styleOptions = styleOptions, currentStyleId = currentStyleId, onStyleChange = onStyleChange)
 }

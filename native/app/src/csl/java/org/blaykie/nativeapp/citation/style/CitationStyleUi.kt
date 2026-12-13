@@ -36,8 +36,10 @@ import org.blaykie.nativeapp.csl.narrativeAuthor
 import org.blaykie.nativeapp.csl.citationRestriction
 import org.blaykie.nativeapp.docx.CitationItem
 import org.blaykie.nativeapp.citation.SearchState
+import org.blaykie.nativeapp.csl.HIDDEN_PICKER_STYLE_ID
 import org.blaykie.nativeapp.csl.StyleChoice
 import org.blaykie.nativeapp.csl.StyleRegistry
+import org.blaykie.nativeapp.csl.styleDisplayName
 import org.blaykie.nativeapp.csl.StyleImportStore
 import org.blaykie.nativeapp.csl.StyleImportFailure
 import org.blaykie.nativeapp.csl.LocaleImportFailure
@@ -169,13 +171,16 @@ private class StyleController(context: Context) : ViewModel() {
             }
         }
     }
-    suspend fun render(sessionKey: String, styleId: String, language: String, items: List<CitationItem>, mode: String, page: String, prefix: String, context: List<CitationItem>): String? {
+    suspend fun render(sessionKey: String, styleId: String, language: String, items: List<CitationItem>, mode: String, page: String, prefix: String, context: List<CitationItem>,
+                       label: String = "page", suffix: String = "", omitAuthor: Boolean = false): String? {
         if (!gate.enabled) return null
         val web = host ?: return null
         val actual = web.state as? CslHostState.Ready ?: return null
         if (key != sessionKey || selected != styleId || selectedLanguage != language || actual.styleId != styleId || !state.value.ready) return null
         if (state.value.choices.none { it.id == styleId && it.disabledReason == null }) return null
-        val response = try { web.render(CitationItemToCsl.request(items, context).copy(page = page, prefix = prefix)).getOrThrow() }
+        val response = try {
+            web.render(CitationItemToCsl.request(items, context).copy(page = page, prefix = prefix, label = label, suffix = suffix, omitAuthor = omitAuthor)).getOrThrow()
+        }
         catch (_: Exception) {
             state.value = state.value.copy(ready = false, preparing = false, failedStyle = styleId, message = "Citation style failed.")
             return null
@@ -358,13 +363,14 @@ internal fun citationOptionRestriction(context: Context, session: Session?, sear
     val styleId = session?.debugCitationStyleId ?: return null
     val choice = controllerFor(context).state.value.choices.firstOrNull { it.id == styleId }
     if (choice?.disabledReason != null) return choice.disabledReason
-    if (search.savedOptions().needsApa) return "Remove APA-only options before using this citation style."
     return citationRestriction(choice?.originalId ?: styleId, search.style, search.selectedItems().size, search.page, search.prefix)
 }
 internal suspend fun renderCitationPreview(context: Context, session: Session, search: SearchState, citationContext: List<CitationItem>, enabled: Boolean = true): String? {
     if (!enabled) return null
     val id = session.debugCitationStyleId ?: return null
-    return controllerFor(context).render(session.sourceName, id, session.debugCitationLanguage, search.selectedItems(), search.style, search.page.trim(), search.prefix.trim(), citationContext)
+    val options = search.savedOptions()
+    return controllerFor(context).render(session.sourceName, id, session.debugCitationLanguage, search.selectedItems(), search.style, search.page.trim(), search.prefix.trim(), citationContext,
+        options.label.name.lowercase(), options.suffix, options.omitAuthor)
 }
 
 @Composable private fun controller(context: Context): StyleController {
@@ -471,12 +477,14 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
     var removingLocale by remember { mutableStateOf<LocaleMetadata?>(null) }
     val localePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importLocale) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importStyle) }
-    val visibleChoices = state.choices.filter { importsEnabled || it.source != StyleSource.PRIVATE }
+    val visibleChoices = state.choices.filter {
+        (importsEnabled || it.source != StyleSource.PRIVATE) && it.id != HIDDEN_PICKER_STYLE_ID
+    }
     val visibleLocales = if (importsEnabled) state.locales else emptyList()
     val visibleExplicit = explicit && (importsEnabled || language.equals("en-US", true))
     val visibleLanguage = if (visibleExplicit || importsEnabled) language else "en-US"
-    val selected = visibleChoices.firstOrNull { it.id == styleId }?.title
-        ?: if (settingsMode && styleId != null) "Unavailable style" else "APA 7 (built-in)"
+    val selected = visibleChoices.firstOrNull { it.id == styleId }?.let(::styleDisplayName)
+        ?: if (settingsMode && styleId != null) "Unavailable style" else "APA 7"
     Column(Modifier.fillMaxWidth()) {
         val currentChoice = visibleChoices.firstOrNull { it.id == styleId }
         SettingsListRow("Citation style", if (settingsMode) selected else "$selected · ${styleLanguageSummary(styleId, language)}", supporting = {
@@ -498,7 +506,7 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
             visibleChoices.forEach { choice ->
                 val resolution = resolveStyleLanguage(choice, visibleLanguage, visibleExplicit, visibleLocales)
                 val shownLanguage = if (choice.id == styleId) visibleLanguage else resolution.tag
-                SettingsChoiceRow(choice.title + if (choice.source == StyleSource.PRIVATE) " · Imported" else "",
+                SettingsChoiceRow(styleDisplayName(choice) + if (choice.source == StyleSource.PRIVATE) " · Imported" else "",
                     selected = choice.id == styleId,
                     enabled = choice.disabledReason == null && choice.id !in state.failedIds && !state.importing,
                     onClick = { expanded = false; onStyleChange(choice.id) },
@@ -511,16 +519,7 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
                         TextButton(enabled = !state.importing, onClick = { expanded = false; removing = choice }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove") }
                     }) else null)
             }
-            if (importsEnabled) SettingsListRow("Import style (.csl)", enabled = !state.importing) {
-                expanded = false
-                try { picker.launch(arrayOf("*/*")) } catch (_: Exception) { vm.pickerError() }
-            }
         }
-        SettingsDivider()
-        SettingsListRow("Citation language", if (settingsMode && !visibleExplicit) "Automatic" else if (visibleLanguage.equals("en-US", true)) "English (US), bundled" else visibleLanguage, supporting = {
-            SettingsFallbackMessage(languageMessage, dismissLanguage)
-            if (styleId == null) Text("Language applies to CSL styles; the built-in citation style uses English.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }) { languageExpanded = true }
         if (languageExpanded) SettingsPickerSheet("Citation language", { languageExpanded = false }) {
             SettingsChoiceRow("Use style language (automatic)", !visibleExplicit, enabled = !state.importing, onClick = { languageExpanded = false; onUseStyleLanguage() })
             SettingsChoiceRow("English (US), bundled", visibleExplicit && visibleLanguage.equals("en-US", true), enabled = !state.importing, onClick = { languageExpanded = false; onLanguageChange("en-US") })
@@ -528,10 +527,6 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
                 SettingsChoiceRow(locale.tag, explicit && language.equals(locale.tag, true), enabled = !state.importing,
                     onClick = { languageExpanded = false; onLanguageChange(locale.tag) },
                     trailing = { TextButton(enabled = !state.importing, onClick = { languageExpanded = false; removingLocale = locale }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove") } })
-            }
-            if (importsEnabled) SettingsListRow("Import language (locale .xml)", enabled = !state.importing) {
-                languageExpanded = false
-                try { localePicker.launch(arrayOf("*/*")) } catch (_: Exception) { vm.pickerError() }
             }
         }
     }

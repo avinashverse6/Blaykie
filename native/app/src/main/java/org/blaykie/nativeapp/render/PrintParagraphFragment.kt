@@ -56,7 +56,7 @@ internal data class PrintInk(val paper: DarkPaper?, val background: Color, val f
 
 @Composable
 internal fun PrintParagraphFragment(p: RenderParagraph, row: PrintRow, previousAfter: Int,
-                                    onParagraph: (() -> Unit)?, onCitation: ((Int) -> Unit)?) {
+                                    onParagraph: ((Int) -> Unit)?, onCitation: ((Int) -> Unit)?) {
     val lines = checkNotNull(row.lines)
     val layout = checkNotNull(lines.layout)
     val first = row.firstLine
@@ -70,6 +70,8 @@ internal fun PrintParagraphFragment(p: RenderParagraph, row: PrintRow, previousA
     val zoom = density / PRINT_LAYOUT_DENSITY
     val left = borderInset(p.borders.left) * density
     val source = layout.layoutInput.text
+    val listPrefix = p.list?.let { it.label.length + 2 } ?: 0
+    val endPosition = paragraphEndPosition(source, listPrefix)
     val startOffset = layout.getLineStart(first)
     val endOffset = layout.getLineEnd(end - 1)
     val paragraphClick by rememberUpdatedState(onParagraph)
@@ -90,12 +92,14 @@ internal fun PrintParagraphFragment(p: RenderParagraph, row: PrintRow, previousA
         layout(child.width, child.height) { child.place(0, 0) }
     }.semantics {
         text = AnnotatedString(source.text.substring(startOffset, endOffset))
-        if (onCitation != null && onParagraph != null) onClick { paragraphClick?.invoke(); true }
+        if (onCitation != null && onParagraph != null) onClick {
+            paragraphClick?.invoke(paragraphEndPosition(source, listPrefix)); true
+        }
         if (onCitation != null) customActions = source.getStringAnnotations(PRINT_CITATION_TAG, startOffset, endOffset)
             .mapNotNull { it.item.toIntOrNull() }.distinct().map { number ->
                 CustomAccessibilityAction("Citation $number") { citationClick?.invoke(number); true }
             }
-    }.then(if (onParagraph == null || onCitation != null) Modifier else Modifier.clickable { paragraphClick?.invoke() })
+    }.then(if (onParagraph == null || onCitation != null) Modifier else Modifier.clickable { paragraphClick?.invoke(endPosition) })
         .then(if (onCitation == null) Modifier else Modifier.pointerInput(layout, first, end, zoom, textY, left) {
             detectTapGestures { tap ->
                 val point = Offset((tap.x - left) / zoom, (tap.y - textY) / zoom + top * PRINT_LAYOUT_DENSITY)
@@ -109,7 +113,8 @@ internal fun PrintParagraphFragment(p: RenderParagraph, row: PrintRow, previousA
                         else source.getStringAnnotations(PRINT_CITATION_TAG, index, index + 1).firstOrNull()?.item?.toIntOrNull()
                     }
                 } else null
-                if (citation != null) citationClick?.invoke(citation) else paragraphClick?.invoke()
+                if (citation != null) citationClick?.invoke(citation)
+                else paragraphClick?.invoke(paragraphTapPosition(source, listPrefix, offset))
             }
         })) {
         val edgeTop = offsetY + (before - if (first == 0) borderInset(p.borders.top) else 0f) * density

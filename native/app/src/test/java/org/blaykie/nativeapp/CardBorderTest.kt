@@ -38,10 +38,26 @@ class CardBorderTest {
             section(components, "internal fun AppSecondaryButton", "internal fun AppTextButton"),
         )
         controls.forEach { assertFalse("Interactive controls must not use cardBorder", it.contains("cardBorder()")) }
-        assertTrue(options.contains("unfocusedBorderColor = colors.outline"))
+        // Restyled citation fields: line fields (outline underline, primary when focused) replace OutlinedTextField.
+        assertTrue(options.contains("LineTextField("))
+        val lineField = section(components, "internal fun LineTextField", "internal fun selectedOptionModifier")
+        assertTrue(lineField.contains("heightIn(min = 48.dp)"))
+        assertTrue(lineField.contains("else -> colors.outline"))
+        assertTrue(lineField.contains("focused -> colors.primary"))
+        assertTrue(components.contains("unfocusedBorderColor = MaterialTheme.colorScheme.outline"))
         assertTrue(controls[0].contains("Role.RadioButton"))
-        assertTrue(controls[1].contains("if (selected) colors.primary else colors.outline"))
-        assertTrue(controls[3].contains("BorderStroke(1.dp, colors.outline)"))
+        // Reference results are plain rows: no card border or grey fill — a leading check and
+        // a light primary tint mark the selection instead of the radio circle.
+        assertFalse(controls[1].contains("OutlinedCard"))
+        assertFalse(controls[1].contains("BorderStroke"))
+        assertTrue(controls[1].contains("colors.primary.copy(alpha = 0.08f)"))
+        assertTrue(controls[1].contains("Icons.Filled.Check"))
+        // Creators are plain rows now: a role dialog replaces the bordered FilterChip role row
+        // and the Person/Single name selector.
+        assertTrue(controls[3].contains("CreatorRoleDialog("))
+        assertTrue(controls[3].contains("creatorRoleSelected(row, role)"))
+        assertFalse(controls[3].contains("FilterChip"))
+        assertFalse(controls[3].contains("BorderStroke("))
         assertTrue(controls[4].contains("BorderStroke(1.dp, colors.outline)"))
         assertTrue(controls[7].contains("OutlinedButton(onClick = onClick"))
         assertTrue(section(settings, "internal fun SettingsDivider", "private val settingsIcons")
