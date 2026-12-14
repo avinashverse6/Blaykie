@@ -1,6 +1,11 @@
 package org.blaykie.nativeapp.session
 
 import androidx.lifecycle.ViewModel
+import org.blaykie.nativeapp.document.DocumentPosition
+import org.blaykie.nativeapp.document.DocumentRepository
+import org.blaykie.nativeapp.document.DocumentView
+import org.blaykie.nativeapp.document.recordSession
+import org.blaykie.nativeapp.docx.Citation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +26,28 @@ internal class SessionWriter : ViewModel() {
         write = { (store, session) -> store.save(session) },
         onWriteFailed = { failed.value = true },
     )
+
+    // Capture plain values on main. Queue index updates in order so that navigation
+    // waits for the last position without reading or syncing files on the UI thread.
+    fun record(
+        documents: DocumentRepository, id: String, session: Session, style: String?,
+        language: String?, position: DocumentPosition, languageExplicit: Boolean? = null,
+        activeCitations: List<Citation>?, view: DocumentView, lightPrintPage: Boolean,
+        citationLibraryGroupId: Long,
+    ) {
+        scope.launch {
+            operations.withLock {
+                withContext(Dispatchers.IO) {
+                    try {
+                        documents.recordSession(id, session, style, language, position, languageExplicit,
+                            activeCitations, view, lightPrintPage, citationLibraryGroupId)
+                    } catch (_: Exception) {
+                        // Secondary index failure must not roll back the edit journal.
+                    }
+                }
+            }
+        }
+    }
 
     private suspend fun drain(): Boolean {
         val saved = saver.flushNow()

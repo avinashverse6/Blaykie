@@ -106,9 +106,12 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
     var sheetScrollOffset = 0
         private set
     fun rememberSheetScroll(index: Int, offset: Int) { sheetScrollIndex = index; sheetScrollOffset = offset }
-    /** Last library chosen in any document this session (group id, 0 = My Library); survives close(). */
+    /** Active document's library (group id, 0 = My Library); survives close(). */
     var lastLibraryGroupId: Long = 0
         private set
+    fun restoreLibrary(savedGroupId: Long) {
+        lastLibraryGroupId = savedGroupId
+    }
     fun open(block: Int, position: Int, savedGroupId: Long = 0) {
         close()
         val library = if (savedGroupId > 0) ZoteroLibrary.Group(ZoteroGroup(savedGroupId, "")) else ZoteroLibrary.Personal

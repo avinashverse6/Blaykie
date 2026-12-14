@@ -66,6 +66,17 @@ class InPlaceEditTest {
         }
     }
 
+    @Test fun eachDocumentRestoresItsLibraryBeforeRecordingState() {
+        for (variant in listOf("csl", "release")) {
+            val source = source("$variant/java/org/blaykie/nativeapp/MainActivity.kt")
+            val activate = source.substringAfter("fun activate(").substringBefore("LaunchedEffect(Unit)")
+            val restore = activate.indexOf("citationSearch.restoreLibrary(opened.state.citationLibraryGroupId)")
+            assertTrue(restore >= 0 && restore < activate.indexOf("::recordDocumentState"))
+            assertTrue(source.contains("citationSearch.open(block, position, citationSearch.lastLibraryGroupId)"))
+            assertTrue(source.contains("writer.record(documents, id, value"))
+        }
+    }
+
     @Test fun navigationAndUndoWaitForTheJournal() {
         for (variant in listOf("csl", "release")) {
             val source = source("$variant/java/org/blaykie/nativeapp/MainActivity.kt")

@@ -114,7 +114,6 @@ import org.blaykie.nativeapp.document.OpenDocument
 import org.blaykie.nativeapp.document.StoredDocument
 import org.blaykie.nativeapp.document.importDocument
 import org.blaykie.nativeapp.document.openDocument
-import org.blaykie.nativeapp.document.recordSession
 import org.blaykie.nativeapp.docx.DocxProject
 import org.blaykie.nativeapp.docx.NotEditable
 import org.blaykie.nativeapp.session.*
@@ -342,21 +341,17 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             selectionBlock = draft.block; selectionStart = start; selectionEnd = end
         }
     }
+    val writer = remember(context) {
+        ViewModelProvider(context as ComponentActivity)[SessionWriter::class.java]
+    }
     fun recordDocumentState(value: Session) {
         val id = activeId ?: return
-        try {
-            documents.recordSession(id, value, documentStyle ?: "apa", documentLanguage, mobile.position(), documentLanguageExplicit, project?.citations(), view = mobile.view, lightPrintPage = mobile.lightPrintPage, citationLibraryGroupId = citationSearch.lastLibraryGroupId)
-        } catch (_: Exception) {
-            // The session journal has already been committed; do not roll back the edit.
-        }
+        writer.record(documents, id, value, documentStyle ?: "apa", documentLanguage, mobile.position(), documentLanguageExplicit, project?.citations(), view = mobile.view, lightPrintPage = mobile.lightPrintPage, citationLibraryGroupId = citationSearch.lastLibraryGroupId)
     }
     fun navigate(target: Screen) {
         EvidenceHook.event("route ${target.name}")
-        if (screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW) && target != screen) session?.let(::recordDocumentState)
+        if (screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW) && target != screen && !loading) session?.let(::recordDocumentState)
         screen = target; screenName = target.name
-    }
-    val writer = remember(context) {
-        ViewModelProvider(context as ComponentActivity)[SessionWriter::class.java]
     }
     val draftSaver = writer.saver
     val saveFailed by writer.failed.collectAsState()
@@ -370,7 +365,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     }
     val saveOnBackground by rememberUpdatedState({
         writer.background()
-        if (!loading) session?.let(::recordDocumentState)
+        if (!loading && screen != Screen.HOME) session?.let(::recordDocumentState)
         Unit
     })
     val lifecycle = (context as ComponentActivity).lifecycle
@@ -410,6 +405,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     fun finishEditor(): Boolean = syncEditor(false)
     fun leaveDocument(target: Screen) {
         if (loading || !finishEditor()) return
+        session?.let(::recordDocumentState)
         loading = true
         scope.launch {
             try {
@@ -571,6 +567,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     suspend fun activate(opened: OpenDocument, restoring: Boolean) {
         val loaded = Loaded(opened.ready.session, opened.ready.project)
         accept(loaded, opened)
+        citationSearch.restoreLibrary(opened.state.citationLibraryGroupId)
         mobile = MobileDocumentState(opened.state.position, opened.state.view, opened.state.lightPrintPage)
         selectedCitation = null
         session?.let(::recordDocumentState)
@@ -731,7 +728,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     fun citationAtParagraph(block: Int, position: Int) {
         val p = project ?: return
         if (block !in 0 until p.blockCount || p.blockKind(block) in setOf("table", "other")) return
-        citationSearch.open(block, position, activeId?.let { documents.load(it)?.state?.citationLibraryGroupId } ?: 0L)
+        citationSearch.open(block, position, citationSearch.lastLibraryGroupId)
     }
     /** Shared by the editor-entry and document-entry sheets; insertion itself is unchanged. */
     fun insertCitationAction() {
@@ -931,7 +928,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 ParagraphEditorActions(onInsert = {
                     val draft = session?.draft
                     val position = insertionPoint(field.selection.start, field.selection.end, field.text.length)
-                    if (draft != null && syncEditor(true)) citationSearch.open(draft.block, position, activeId?.let { documents.load(it)?.state?.citationLibraryGroupId } ?: 0L)
+                    if (draft != null && syncEditor(true)) citationSearch.open(draft.block, position, citationSearch.lastLibraryGroupId)
                 }, onUndo = {
                     val currentBlock = session?.draft?.block
                     if (currentBlock != null && syncEditor(true)) undoSession(currentBlock)
