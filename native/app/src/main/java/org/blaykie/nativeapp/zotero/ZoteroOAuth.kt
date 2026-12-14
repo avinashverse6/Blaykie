@@ -58,7 +58,9 @@ internal fun oauthErrorText(body: String): String {
     return redactOAuthText(trimmed.replace(Regex("\\s+"), " ")).take(120)
 }
 
-internal data class OAuthCallback(val token: String?, val verifier: String?)
+internal data class OAuthCallback(val token: String?, val verifier: String?) {
+    override fun toString() = "OAuthCallback(redacted)"
+}
 
 /** Decodes an application/x-www-form-urlencoded body such as Zotero's token responses. */
 internal fun parseFormEncoded(body: String): Map<String, String> =
@@ -92,6 +94,8 @@ internal fun parseOAuthCallback(url: String): OAuthCallback? {
     val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
     if (!uri.scheme.equals(ZoteroOAuthClient.CALLBACK_SCHEME, ignoreCase = true) ||
         !uri.host.equals(ZoteroOAuthClient.CALLBACK_HOST, ignoreCase = true)) return null
+    if (uri.rawUserInfo != null || uri.port != -1 || uri.rawFragment != null ||
+        uri.rawPath.orEmpty() !in setOf("", "/")) return null
     val values = parseFormEncoded(uri.rawQuery.orEmpty())
     return OAuthCallback(values["oauth_token"], values["oauth_verifier"])
 }
@@ -107,6 +111,7 @@ internal class ZoteroOAuthClient(
     private val consumerSecret: String,
     private val calls: Call.Factory = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build(),
     private val baseUrl: String = "https://www.zotero.org/oauth/",
     private val nonce: () -> String = { randomNonce() },
@@ -146,8 +151,12 @@ internal class ZoteroOAuthClient(
             .build()
         return try {
             calls.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) OAuthResult.HttpFailure(response.code, oauthErrorText(response.body?.string().orEmpty()))
-                else parse(response.body?.string().orEmpty())
+                // Bound decoded bytes even when the reply is chunked or compressed.
+                val body = response.body
+                if (body != null && body.source().request(65_537L)) {
+                    if (response.isSuccessful) OAuthResult.Malformed else OAuthResult.HttpFailure(response.code, "")
+                } else if (!response.isSuccessful) OAuthResult.HttpFailure(response.code, oauthErrorText(body?.string().orEmpty()))
+                else parse(body?.string().orEmpty())
             }
         } catch (failure: IOException) {
             OAuthResult.NetworkFailure(failure.javaClass.simpleName)

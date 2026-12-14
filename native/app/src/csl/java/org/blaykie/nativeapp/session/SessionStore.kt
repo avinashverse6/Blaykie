@@ -1,7 +1,6 @@
 package org.blaykie.nativeapp.session
 
 import java.io.File
-import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.serialization.Serializable
 import org.blaykie.nativeapp.docx.BibliographyOptions
@@ -45,12 +44,6 @@ internal fun undoTransaction(session: Session, draftBlock: Int?, load: () -> Ses
         save(updated)
         UndoResult.Success(updated, ready.project)
     } catch (_: Exception) { UndoResult.Failed }
-}
-
-@Serializable private data class ExportRevision(val sourceName: String, val operations: List<String>)
-internal fun unexportedCount(current: List<String>, exported: List<String>): Int {
-    val common = current.zip(exported).takeWhile { it.first == it.second }.size
-    return current.size + exported.size - 2 * common
 }
 
 /** All paths and content are confined to the application's private files directory. */
@@ -104,16 +97,14 @@ class SessionStore(private val root: File, private val workingDocx: File? = null
     }
     @Synchronized internal fun undo(session: Session, draftBlock: Int? = null): UndoResult =
         undoTransaction(session, draftBlock, ::read, ::save)
-    private fun fingerprints(session: Session): List<String> = session.edits.map { edit ->
-        MessageDigest.getInstance("SHA-256").digest(json.encodeToString(edit).toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 255) }
-    }
     /** True only after the destination copy has completed successfully. */
     @Synchronized internal fun recordExport(session: Session): Boolean = try {
-        val current = read() as? SessionRead.Ready
-        if (current == null || current.session.sourceName != session.sourceName) false
+        // The export was already verified. Compare the journal without parsing
+        // the archive and replaying the entire edit history a second time.
+        val current = json.decodeFromString<Session>(metadata.readText(Charsets.UTF_8))
+        if (current.version !in 1..2 || !current.matchesExport(session) || !source(current.sourceName).isFile) false
         else {
-            val record = ExportRevision(session.sourceName, fingerprints(session))
+            val record = ExportRevision(session.sourceName, json.fingerprints(session))
             val temp = File(root, "export-revision.json.tmp")
             temp.outputStream().use { out -> out.write(json.encodeToString(record).toByteArray(Charsets.UTF_8)); out.fd.sync() }
             check(temp.renameTo(exportRevision))
@@ -128,7 +119,7 @@ class SessionStore(private val root: File, private val workingDocx: File? = null
             }
         } catch (_: Exception) { return maxOf(1, session.edits.size) }
         val draftChanged = session.draft?.let { it.text != project.blockText(it.block) } == true
-        return unexportedCount(fingerprints(session), exported) + if (draftChanged) 1 else 0
+        return unexportedCount(json.fingerprints(session), exported) + if (draftChanged) 1 else 0
     }
     /** Attach the repository's already-copied source without copying it again. */
     @Synchronized internal fun attach(uri: String, name: String): SessionRead.Ready {

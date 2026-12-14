@@ -43,6 +43,19 @@ class CslHostStateTest {
         assertNull(machine.renderToken())
     }
 
+    @Test fun loadingAssetsCannotResurrectACancelledOrReplacedView() {
+        val machine = CslHostStateMachine()
+        val first = requireNotNull(machine.warmUp("a"))
+        assertTrue(machine.isWarming(first))
+        machine.cancel()
+        assertFalse(machine.isWarming(first))
+        val next = requireNotNull(machine.warmUp("b"))
+        assertFalse(machine.isWarming(first))
+        assertTrue(machine.isWarming(next))
+        machine.destroy()
+        assertFalse(machine.isWarming(next))
+    }
+
     @Test fun replacementInvalidatesPreviousEngine() {
         val machine = CslHostStateMachine()
         assertNull(machine.warmUp("  "))

@@ -77,6 +77,22 @@ class SessionStoreTest {
         assertTrue(restored.project.undo())
         assertEquals("alpha bravo charlie delta echo", restored.project.blockText(0))
     }
+    @Test fun failedReplacementRetainsCommittedSessionAndRetryRestoresDraft() = kotlinx.coroutines.runBlocking {
+        val root = temp.newFolder()
+        val store = SessionStore(root)
+        val original = opened(store).session
+        val updated = original.copy(draft = Draft(0, "संशोधन ગુજરાતી"))
+        val saver = DebouncedSaver<Session>(this, write = store::save, delayMs = 60_000)
+        val obstruction = File(root, "session.json.tmp")
+        assertTrue(obstruction.mkdir())
+        saver.submit(updated)
+        assertFalse(saver.flushNow())
+        assertEquals(original, (SessionStore(root).read() as SessionRead.Ready).session)
+        assertTrue(obstruction.delete())
+        assertTrue(saver.flushNow())
+        assertEquals(updated, (SessionStore(root).read() as SessionRead.Ready).session)
+    }
+
     @Test fun savesDraftAndReplaysUndoHistory() {
         val store = SessionStore(temp.root); val ready = opened(store)
         ready.project.applyTextEdit(0, "alpha BRAVO charlie delta echo")
@@ -128,6 +144,24 @@ class SessionStoreTest {
         assertEquals(0, store.unexportedEdits(fresh.session, fresh.project))
         store.end(); assertFalse(File(temp.root, "export-revision.json").exists())
     }
+    @Test fun staleExportCannotMarkNewEditsOrDraftsAsSaved() {
+        val store = SessionStore(temp.root)
+        val initial = opened(store).session
+        val changed = initial.copy(edits = listOf(EditOperation(0, "alpha BRAVO charlie delta echo")))
+        assertTrue(initial.matchesExport(initial))
+        assertFalse(initial.matchesExport(changed))
+        assertFalse(initial.matchesExport(initial.copy(uri = "content://different")))
+        val draft = initial.copy(draft = Draft(0, "pending"))
+        assertFalse(draft.matchesExport(draft))
+        store.save(changed)
+        assertFalse(store.recordExport(initial))
+        assertFalse(File(temp.root, "export-revision.json").exists())
+        val bytes = Json.encodeToString(EditOperation.serializer(), changed.edits.single()).toByteArray()
+        val legacy = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        assertEquals(listOf(legacy), Json.fingerprints(changed))
+    }
+
     @Test fun failedExportTrackingKeepsEditsUnexported() {
         val store = SessionStore(temp.root); val ready = opened(store)
         val text = "alpha BRAVO charlie delta echo"

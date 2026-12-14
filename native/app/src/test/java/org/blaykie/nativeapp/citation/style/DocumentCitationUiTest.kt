@@ -13,6 +13,16 @@ import org.junit.Test
 
 class DocumentCitationUiTest {
     private val choices = listOf(StyleChoice(null, "APA 7 (built-in)"), StyleChoice("asa", "ASA, 6th edition"))
+    @Test fun failedOrStalePreviewCannotInsertBuiltInText() {
+        val requested = Session("u", "f", "s", debugCitationStyleId = "asa")
+        assertTrue(acceptsCslPreview(requested, requested, "(शाह 2024)"))
+        assertFalse(acceptsCslPreview(requested, requested, null))
+        assertFalse(acceptsCslPreview(requested, requested, " "))
+        assertFalse(acceptsCslPreview(requested, requested.copy(debugCitationStyleId = null), "old"))
+        assertFalse(acceptsCslPreview(requested, requested.copy(debugCitationLanguage = "gu-IN"), "old"))
+        assertFalse(acceptsCslPreview(requested, requested.copy(sourceName = "other"), "old"))
+    }
+
     @Test fun bannerOnlyForPreparingOrFailedCustomStyle() {
         assertEquals(CitationBanner.None, citationBanner(false, "asa", "asa", true, null))
         assertEquals(CitationBanner.None, citationBanner(true, null, null, true, "asa"))
