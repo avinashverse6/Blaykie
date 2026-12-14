@@ -75,7 +75,7 @@ You can keep several documents in the app (for example, a paper and a proposal) 
 APA 7 is built in and works out of the box. If your field uses something else, you can bring your own style.
 
 - Blaykie supports **Citation Style Language (CSL)** styles. Import a `.csl` file for your department, journal or university, for example an **ASA**, **Harvard** or **Chicago author-date** style, and Blaykie uses it for your citations and bibliography.
-- This is **experimental** and **off by default**. Turn on *Custom citation styles (experimental)* in Settings, then import your style under *Settings → Citations*.
+- This is **experimental**. Standard release builds omit the CSL runtime. Debug builds include it and default it on. Releases built with `-PcslInRelease=true` include it and default it off. Turn on *Custom citation styles (experimental)* in Settings, then import your style under *Settings → Citations*.
 - Use independent **author-date** styles. Numbered and footnote styles are not supported yet.
 - No styles are bundled with the app. You choose and import the files you need. Get them from the [CSL style repository](https://www.zotero.org/styles).
 - Known limit: for Hindi and Gujarati author names, a custom style may join the surname and the given name without a comma. The built-in APA handles them correctly.
@@ -98,10 +98,11 @@ Blaykie works best **together** with the apps above: keep your library in Zotero
 
 ## Privacy and safety
 
-- **Your Zotero key stays on your phone**, stored encrypted. It is never written into your documents or logs.
-- Blaykie has **no analytics** and no accounts. The app talks only to `api.zotero.org` to read your library. The button that helps you create a key opens `zotero.org` in your browser.
-- **Your original document is never modified.** Citations are written only into the new exported copy.
-- The app works with your own Zotero library using a key you create with **read-only** access.
+- Blaykie includes no analytics. Your personal Zotero key is encrypted using Android Keystore and sent to `api.zotero.org` to authenticate requests. Searching sends search terms. Adding or editing items sends the metadata you submit and needs write permission. Read-only keys work for reading.
+- Key setup opens Zotero in your browser. Builds configured for OAuth also use `www.zotero.org` for authorization and token exchange. Treat the app's OAuth client credentials as public because APKs contain them. Never use personal API keys as build credentials.
+- DOI lookup sends the DOI to `api.crossref.org`. Manual and enabled automatic update checks request the latest release from `api.github.com`. Following release links opens GitHub. Services receive normal connection information such as your IP address.
+- Imported DOCX files and session journals are stored locally. Export to a **new** destination. Exported files can include citation metadata and existing document content. A cloud storage provider you choose may sync files.
+
 
 ## Install
 
@@ -136,7 +137,6 @@ A debug build is a separate app with a different signature and does not share da
 - Older citations that were not made in Blaykie can be removed but not edited.
 - Numbered and footnote citation styles are not supported yet.
 
-Planned next: sign in to Zotero without copying a key, page numbers and headers in the page view, and a typing editor.
 
 ## For developers
 
