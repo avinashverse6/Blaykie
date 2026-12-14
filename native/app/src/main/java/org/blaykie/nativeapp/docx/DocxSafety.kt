@@ -1,6 +1,6 @@
 package org.blaykie.nativeapp.docx
 
-import java.io.ByteArrayOutputStream
+import java.util.zip.CRC32
 import java.io.IOException
 import java.io.File
 import java.io.RandomAccessFile
@@ -84,31 +84,38 @@ internal object DocxSafety {
         val buffer = ByteArray(8192)
         val entries = zip.entries()
         var total = 0L
+        val names = HashSet<String>()
+        val crc = CRC32()
+        var document: ByteArray? = null
         while (entries.hasMoreElements()) {
             val entry = entries.nextElement()
+            if (!names.add(entry.name)) throw UnsafeDocxException()
             val limit = if (entry.name == "word/document.xml") minOf(limits.documentBytes, limits.entryBytes) else limits.entryBytes
             if (entry.size < 0 || entry.compressedSize < 0 || entry.size > limit || entry.size > limits.totalBytes - total) throw UnsafeDocxException()
             fun checkRatio(size: Long) {
                 if (size >= limits.ratioMinBytes && (entry.compressedSize == 0L || (size - 1) / limits.ratio >= entry.compressedSize)) throw UnsafeDocxException()
             }
             checkRatio(entry.size)
+            // Keep only the bounded document part while validating all entries once.
+            val part = if (entry.name == "word/document.xml") ByteArray(entry.size.toInt()) else null
+            crc.reset()
             var size = 0L
             zip.getInputStream(entry).use { stream ->
                 while (true) {
                     val count = stream.read(buffer)
                     if (count < 0) break
                     if (count == 0) continue
-                    if (count > limit - size || count > limits.totalBytes - total) throw UnsafeDocxException()
+                    if (count > entry.size - size || count > limits.totalBytes - total) throw UnsafeDocxException()
+                    crc.update(buffer, 0, count)
+                    part?.let { buffer.copyInto(it, size.toInt(), 0, count) }
                     size += count
                     total += count
                     checkRatio(size)
                 }
             }
-            if (size != entry.size) throw UnsafeDocxException()
+            if (size != entry.size || crc.value != entry.crc) throw UnsafeDocxException()
+            if (part != null) document = part
         }
-        val document = zip.getEntry("word/document.xml") ?: throw IllegalArgumentException("Missing document.xml")
-        val output = ByteArrayOutputStream()
-        zip.getInputStream(document).use { stream -> copyInput(stream, output, minOf(limits.documentBytes, limits.entryBytes)) }
-        return output.toByteArray()
+        return document ?: throw IllegalArgumentException("Missing document.xml")
     }
 }

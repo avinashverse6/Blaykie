@@ -79,6 +79,22 @@ class DocxSafetyTest {
         rejects { DocxSafety.checkArchive(source) }
     }
 
+    @Test fun corruptedStoredMediaCannotBeSilentlyRepacked() {
+        val source = archive(256, compressed = false)
+        // The stored entry ends immediately before the central directory.
+        java.io.RandomAccessFile(source, "rw").use { file ->
+            file.seek(file.length() - 6)
+            val directory = Integer.reverseBytes(file.readInt()).toLong()
+            file.seek(directory - 1)
+            val last = file.read()
+            file.seek(directory - 1)
+            file.write(last xor 1)
+        }
+        assertThrows(java.io.IOException::class.java) {
+            ZipFile(source).use { DocxSafety.readDocument(it) }
+        }
+    }
+
     @Test fun inputCopyStopsAtTheLimit() {
         val output = ByteArrayOutputStream()
         rejects { DocxSafety.copyInput(ByteArrayInputStream(ByteArray(33)), output, 32) }
