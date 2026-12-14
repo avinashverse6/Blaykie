@@ -3,6 +3,8 @@ package org.blaykie.nativeapp.session
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -16,7 +18,6 @@ import org.junit.Test
  */
 class DebouncedSaverTest {
     private fun scope() = CoroutineScope(Dispatchers.Default)
-    private fun sleeper(millis: Long) = Thread { Thread.sleep(millis) }.apply { isDaemon = true; start() }
 
     @Test fun manyKeystrokesProduceOneSave() {
         val writes = CopyOnWriteArrayList<Int>()
@@ -28,7 +29,7 @@ class DebouncedSaverTest {
         assertEquals("one save, holding the last value", listOf(19), writes.toList())
     }
 
-    @Test fun flushWritesImmediatelyAndDraftSurvives() {
+    @Test fun flushWritesImmediatelyAndDraftSurvives() = runBlocking {
         val writes = CopyOnWriteArrayList<Int>()
         // A delay far beyond the test so only an explicit flush can write.
         val saver = DebouncedSaver<Int>(scope(), write = { value -> writes.add(value) }, delayMs = 60_000)
@@ -42,7 +43,7 @@ class DebouncedSaverTest {
         assertEquals(listOf(7, 8), writes.toList())
     }
 
-    @Test fun olderSaveNeverOverwritesNewer() {
+    @Test fun olderSaveNeverOverwritesNewer() = runBlocking {
         val writes = CopyOnWriteArrayList<Int>()
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -53,20 +54,52 @@ class DebouncedSaverTest {
         saver.submit(1)
         assertTrue("the first write starts", started.await(5, TimeUnit.SECONDS))
         saver.submit(2)
-        sleeper(100)
+        release.countDown()
         assertTrue("the flush waits for the in-flight write", saver.flushNow())
         assertEquals("the older write lands first, the newer one wins", listOf(1, 2), writes.toList())
         assertTrue("nothing left to write", saver.flushNow())
         assertEquals(listOf(1, 2), writes.toList())
     }
 
-    @Test fun failedWriteReportsAndDropsTheValue() {
-        val failures = CopyOnWriteArrayList<Unit>()
-        val saver = DebouncedSaver<Int>(scope(), write = { _: Int -> throw java.io.IOException("disk") },
-            onWriteFailed = { failures.add(Unit) }, delayMs = 50)
+    @Test fun exhaustedRetryReportsOnceAndKeepsPending() = runBlocking {
+        val failures = CountDownLatch(1)
+        val attempts = CopyOnWriteArrayList<Int>()
+        val saver = DebouncedSaver<Int>(scope(), write = {
+            attempts.add(it)
+            if (attempts.size <= 3) throw java.io.IOException("disk")
+        }, onWriteFailed = { failures.countDown() }, delayMs = 0, retryMs = 1)
+        saver.submit(7)
+        assertTrue(failures.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf(7, 7), attempts.toList())
+        assertFalse(saver.flushNow())
+        assertTrue(saver.flushNow())
+        assertTrue(saver.flushNow())
+        assertEquals(listOf(7, 7, 7, 7), attempts.toList())
+    }
+
+    @Test fun transientFailureRecoversWithoutUserAction() {
+        val attempts = CopyOnWriteArrayList<Int>()
+        val saved = CountDownLatch(1)
+        val saver = DebouncedSaver<Int>(scope(), write = {
+            attempts.add(it)
+            if (attempts.size == 1) throw java.io.IOException()
+            saved.countDown()
+        }, retryMs = 1)
+        saver.submit(9, immediate = true)
+        assertTrue(saved.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf(9, 9), attempts.toList())
+    }
+
+    @Test fun newerSnapshotSupersedesFailedFlush() = runBlocking {
+        val attempts = CopyOnWriteArrayList<Int>()
+        val saver = DebouncedSaver<Int>(scope(), write = {
+            attempts.add(it)
+            if (it == 1) throw java.io.IOException()
+        }, delayMs = 60_000)
         saver.submit(1)
-        Thread.sleep(400)
-        assertEquals("the debounce reports the failure", 1, failures.size)
-        assertTrue("a later flush finds nothing stale to retry", saver.flushNow())
+        assertFalse(saver.flushNow())
+        saver.submit(2)
+        assertTrue(saver.flushNow())
+        assertEquals(listOf(1, 2), attempts.toList())
     }
 }

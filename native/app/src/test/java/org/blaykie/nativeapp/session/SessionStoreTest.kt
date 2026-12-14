@@ -77,6 +77,22 @@ class SessionStoreTest {
         assertTrue(restored.project.undo())
         assertEquals("alpha bravo charlie delta echo", restored.project.blockText(0))
     }
+    @Test fun failedReplacementRetainsCommittedSessionAndRetryRestoresDraft() = kotlinx.coroutines.runBlocking {
+        val root = temp.newFolder()
+        val store = SessionStore(root)
+        val original = opened(store).session
+        val updated = original.copy(draft = Draft(0, "संशोधन ગુજરાતી"))
+        val saver = DebouncedSaver<Session>(this, write = store::save, delayMs = 60_000)
+        val obstruction = File(root, "session.json.tmp")
+        assertTrue(obstruction.mkdir())
+        saver.submit(updated)
+        assertFalse(saver.flushNow())
+        assertEquals(original, (SessionStore(root).read() as SessionRead.Ready).session)
+        assertTrue(obstruction.delete())
+        assertTrue(saver.flushNow())
+        assertEquals(updated, (SessionStore(root).read() as SessionRead.Ready).session)
+    }
+
     @Test fun savesDraftAndReplaysUndoHistory() {
         val store = SessionStore(temp.root); val ready = opened(store)
         ready.project.applyTextEdit(0, "alpha BRAVO charlie delta echo")

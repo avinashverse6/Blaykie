@@ -1,79 +1,76 @@
 package org.blaykie.nativeapp.session
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
 
 /**
- * Keeps disk saves off the caller's thread. [submit] records the newest value and writes
- * it after [delayMs] of quiet (a keystroke only ever queues); [flushNow] writes the queued
- * value immediately, still on [Dispatchers.IO], and blocks the caller until it is done so
- * navigation can wait for it. A version counter under a short state lock means an older
- * save can never overwrite a newer one, while a separate write lock keeps the file writes
- * themselves in order. [dropPending] discards a queued value once a newer writer (an
- * undo) owns the file.
+ * A single ordered journal. Values are complete snapshots, so only a newer snapshot
+ * or a successful write may replace a pending one. No disk work under the state lock.
  */
 internal class DebouncedSaver<T : Any>(
     private val scope: CoroutineScope,
     private val write: (T) -> Unit,
     private val onWriteFailed: () -> Unit = {},
     private val delayMs: Long = 300L,
+    private val retryMs: Long = 1_000L,
 ) {
-    private val stateLock = ReentrantLock()
-    private val writeLock = ReentrantLock()
+    private val writes = Mutex()
     private var timer: Job? = null
     private var pending: T? = null
     private var version = 0L
-    private var writtenVersion = 0L
 
-    /** Queue [value] for a debounced save. Never blocks the caller. */
-    fun submit(value: T) {
-        stateLock.withLock { pending = value; version += 1 }
+    @Synchronized fun submit(value: T, immediate: Boolean = false) {
+        pending = value
+        val ticket = ++version
         timer?.cancel()
         timer = scope.launch {
-            delay(delayMs)
-            val saved = withContext(Dispatchers.IO) { writeNewest() }
-            if (!saved) onWriteFailed()
+            if (!immediate) delay(delayMs)
+            if (!save(ticket)) {
+                delay(retryMs)
+                if (!save(ticket)) onWriteFailed()
+            }
         }
     }
 
-    /** Write the queued value now, on [Dispatchers.IO]; false when the write failed. */
-    fun flushNow(): Boolean {
-        timer?.cancel()
-        return runBlocking(Dispatchers.IO) { writeNewest() }
-    }
-
-    /** Forget the queued value; used when a newer writer (an undo) owns the file. */
-    fun dropPending() {
-        timer?.cancel()
-        stateLock.withLock { pending = null }
-    }
-
-    private fun writeNewest(): Boolean {
-        writeLock.lock()
-        try {
-            val snapshot = stateLock.withLock { pending?.let { it to version } } ?: return true
-            val (value, myVersion) = snapshot
-            if (myVersion <= writtenVersion) {
-                stateLock.withLock { if (version == myVersion) pending = null }
-                return true
-            }
-            return try {
-                write(value)
-                stateLock.withLock { writtenVersion = myVersion; if (version == myVersion) pending = null }
-                true
-            } catch (error: Exception) {
-                stateLock.withLock { if (version == myVersion) pending = null }
-                false
-            }
-        } finally {
-            writeLock.unlock()
+    /** An explicit attempt supersedes the timer, including any scheduled retry. */
+    suspend fun flushNow(): Boolean {
+        synchronized(this) {
+            timer?.cancel()
+            timer = null
         }
+        return save(null)
+    }
+
+    private suspend fun save(ticket: Long?): Boolean = writes.withLock {
+        do {
+            val (value, revision) = synchronized(this) {
+                if (ticket != null && ticket != version) return true
+                (pending ?: return true) to version
+            }
+            val saved = withContext(Dispatchers.IO) {
+                try {
+                    write(value)
+                    true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            val current = synchronized(this) {
+                if (saved && revision == version) pending = null
+                revision == version
+            }
+            if (current) return saved
+            // A racing submit owns its own timer. Explicit flushes drain it too.
+        } while (ticket == null)
+        true
     }
 }
