@@ -23,6 +23,7 @@ import org.blaykie.nativeapp.account.AccountStore
 import org.blaykie.nativeapp.citation.searchMessage
 import org.blaykie.nativeapp.docx.DocxProject
 import org.blaykie.nativeapp.session.Session
+import org.blaykie.nativeapp.session.matchesExport
 import org.blaykie.nativeapp.session.SessionRead
 import org.blaykie.nativeapp.session.SessionStore
 import org.blaykie.nativeapp.zotero.ZoteroClient
@@ -63,7 +64,9 @@ internal class ExportController(private val context: Context, private val sessio
                         context.contentResolver.openInputStream(Uri.parse(session.uri))?.use { } ?: throw FileNotFoundException()
                     }
                     val read = store.read() as? SessionRead.Ready ?: throw FileNotFoundException()
-                    if (read.session.sourceName != session.sourceName) throw FileNotFoundException()
+                    if (!read.session.matchesExport(session)) {
+                        return@withContext Pair(null, "Document changed. Return to the document and finish editing before exporting.")
+                    }
                     val project = read.project
                     if (cancelled) return@withContext Pair(null, "Lookup cancelled.")
                     var omitted = 0

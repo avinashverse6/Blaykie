@@ -144,6 +144,24 @@ class SessionStoreTest {
         assertEquals(0, store.unexportedEdits(fresh.session, fresh.project))
         store.end(); assertFalse(File(temp.root, "export-revision.json").exists())
     }
+    @Test fun staleExportCannotMarkNewEditsOrDraftsAsSaved() {
+        val store = SessionStore(temp.root)
+        val initial = opened(store).session
+        val changed = initial.copy(edits = listOf(EditOperation(0, "alpha BRAVO charlie delta echo")))
+        assertTrue(initial.matchesExport(initial))
+        assertFalse(initial.matchesExport(changed))
+        assertFalse(initial.matchesExport(initial.copy(uri = "content://different")))
+        val draft = initial.copy(draft = Draft(0, "pending"))
+        assertFalse(draft.matchesExport(draft))
+        store.save(changed)
+        assertFalse(store.recordExport(initial))
+        assertFalse(File(temp.root, "export-revision.json").exists())
+        val bytes = Json.encodeToString(EditOperation.serializer(), changed.edits.single()).toByteArray()
+        val legacy = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        assertEquals(listOf(legacy), Json.fingerprints(changed))
+    }
+
     @Test fun failedExportTrackingKeepsEditsUnexported() {
         val store = SessionStore(temp.root); val ready = opened(store)
         val text = "alpha BRAVO charlie delta echo"
