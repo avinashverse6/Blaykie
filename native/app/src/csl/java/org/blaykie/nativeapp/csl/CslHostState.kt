@@ -23,6 +23,9 @@ internal class CslHostStateMachine {
         return token
     }
 
+    @Synchronized fun isWarming(token: Long): Boolean =
+        (state as? CslHostState.WarmingUp)?.token == token
+
     @Synchronized fun ready(token: Long): Boolean {
         val current = state as? CslHostState.WarmingUp ?: return false
         if (current.token != token) return false

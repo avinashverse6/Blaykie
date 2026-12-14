@@ -10,6 +10,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,9 +50,46 @@ internal class CslWebViewHost(context: Context) {
 
     private fun asset(name: String) = app.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
     private fun failed(token: Long, message: String): Result<Nothing> {
-        machine.fail(token, message)
-        closeView()
+        if (machine.fail(token, message)) closeView()
         return Result.failure(IllegalStateException(message))
+    }
+
+    private data class Assets(
+        val style: String, val layout: JSONObject, val fallback: String,
+        val primary: String, val script: String,
+    )
+
+    private fun prepare(styleId: String, language: String, importsEnabled: Boolean): Assets {
+        val styles = StyleRegistry.load({ app.assets.open(it) }, if (importsEnabled) File(app.filesDir, "styles") else null)
+        val style = styles.singleOrNull { styleSelectionId(it) == styleId } ?: error("Citation style not found or ambiguous")
+        val resolved = effectiveStyle(style, styles) { metadata ->
+            when (metadata.source) {
+                StyleSource.BUNDLED -> app.assets.open(metadata.asset)
+                StyleSource.PRIVATE -> File(app.filesDir, "styles/${metadata.asset}").inputStream()
+            }
+        }
+        val styleText = resolved.text
+        val parsedStyle = CslSafeXml.parse(styleText.byteInputStream(Charsets.UTF_8))
+        val bibliography = parsedStyle.second.getElementsByTagNameNS("http://purl.org/net/xbiblio/csl", "bibliography")
+        val element = if (bibliography.length == 1) bibliography.item(0) as org.w3c.dom.Element else null
+        val layout = JSONObject().put("hanging", element?.hasAttribute("hanging-indent") == true)
+            .put("line", element?.hasAttribute("line-spacing") == true).put("entry", element?.hasAttribute("entry-spacing") == true)
+        val fallback = app.assets.open("csl/locales-en-US.xml").use { CslSafeXml.parse(it).first }
+        val primary = if (language.equals("en-US", true)) fallback else {
+            check(importsEnabled) { "Language unavailable" }
+            val store = LocaleImportStore(File(app.filesDir, "locales"))
+            val metadata = store.list().singleOrNull { it.tag.equals(language, true) } ?: error("Language unavailable")
+            val file = File(app.filesDir, "locales/${metadata.asset}")
+            require(file.length() <= LocaleImportStore.MAX_BYTES)
+            file.inputStream().use {
+                val bytes = it.readBytes()
+                require(bytes.size <= LocaleImportStore.MAX_BYTES)
+                require(LocaleImportStore.read(metadata.asset, bytes.inputStream()) == metadata)
+                CslSafeXml.parse(bytes.inputStream()).first
+            }
+        }
+        val script = asset("csl/citeproc.js")
+        return Assets(styleText, layout, fallback, primary, script)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -59,33 +99,10 @@ internal class CslWebViewHost(context: Context) {
             closeView()
             try {
                 withTimeout(120_000) {
-                    val styles = StyleRegistry.load({ app.assets.open(it) }, if (importsEnabled) File(app.filesDir, "styles") else null)
-                    val style = styles.singleOrNull { styleSelectionId(it) == styleId } ?: error("Citation style not found or ambiguous")
-                    val resolved = effectiveStyle(style, styles) { metadata ->
-                        when (metadata.source) {
-                            StyleSource.BUNDLED -> app.assets.open(metadata.asset)
-                            StyleSource.PRIVATE -> File(app.filesDir, "styles/${metadata.asset}").inputStream()
-                        }
+                    val (styleText, layout, fallback, primary, script) = withContext(Dispatchers.IO) {
+                        prepare(styleId, language, importsEnabled)
                     }
-                    val styleText = resolved.text
-                    val parsedStyle = CslSafeXml.parse(styleText.byteInputStream(Charsets.UTF_8))
-                    val bibliography = parsedStyle.second.getElementsByTagNameNS("http://purl.org/net/xbiblio/csl", "bibliography")
-                    val element = if (bibliography.length == 1) bibliography.item(0) as org.w3c.dom.Element else null
-                    val layout = JSONObject().put("hanging", element?.hasAttribute("hanging-indent") == true)
-                        .put("line", element?.hasAttribute("line-spacing") == true).put("entry", element?.hasAttribute("entry-spacing") == true)
-                    val fallback = app.assets.open("csl/locales-en-US.xml").use { CslSafeXml.parse(it).first }
-                    val primary = if (language.equals("en-US", true)) fallback else {
-                        check(importsEnabled) { "Language unavailable" }
-                        val store = LocaleImportStore(File(app.filesDir, "locales"))
-                        val metadata = store.list().singleOrNull { it.tag.equals(language, true) } ?: error("Language unavailable")
-                        File(app.filesDir, "locales/${metadata.asset}").inputStream().use {
-                            val bytes = it.readBytes()
-                            require(bytes.size <= LocaleImportStore.MAX_BYTES)
-                            require(LocaleImportStore.read(metadata.asset, bytes.inputStream()) == metadata)
-                            CslSafeXml.parse(bytes.inputStream()).first
-                        }
-                    }
-                    val script = asset("csl/citeproc.js")
+                    check(machine.isWarming(token)) { "Warm-up cancelled" }
                     WebView.setWebContentsDebuggingEnabled(false)
                     val web = WebView(app)
                     view = web
@@ -111,6 +128,7 @@ internal class CslWebViewHost(context: Context) {
                         @Suppress("DEPRECATION") override fun shouldOverrideUrlLoading(view: WebView?, url: String?) = true
                         override fun onPageFinished(view: WebView?, url: String?) { if (!loaded) { loaded = true; page.complete("ready") } }
                         override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                            if (view !== this@CslWebViewHost.view) return true
                             pending?.completeExceptionally(IllegalStateException("WebView renderer exited"))
                             machine.fail(token, "WebView renderer exited")
                             closeView()
@@ -142,6 +160,11 @@ internal class CslWebViewHost(context: Context) {
                     Result.success(Unit)
                 }
             } catch (e: TimeoutCancellationException) { failed(token, "Citation style preparation timed out") }
+            catch (e: CancellationException) {
+                val failure = failed(token, "Citation operation cancelled")
+                currentCoroutineContext().ensureActive()
+                failure
+            }
             catch (e: Throwable) { failed(token, "Citation style unavailable: ${e.message ?: e.javaClass.simpleName}") }
         }
     }
@@ -164,12 +187,19 @@ internal class CslWebViewHost(context: Context) {
         lock.withLock {
             val token = machine.renderToken() ?: return@withLock Result.failure(IllegalStateException("Citation style is not ready"))
             try {
-                val json = request.toJson()
+                val script = withContext(Dispatchers.Default) { CslRenderScript.body(request.toJson()) }
                 withTimeout(120_000) {
-                    val message = evaluate(CslRenderScript.body(json))
-                    Result.success(CslRenderResponse.parse(message.toString(), request.records.size))
+                    val message = evaluate(script)
+                    val parsed = withContext(Dispatchers.Default) { CslRenderResponse.parse(message.toString(), request.records.size) }
+                    check(machine.renderToken() == token) { "Citation operation cancelled" }
+                    Result.success(parsed)
                 }
             } catch (e: TimeoutCancellationException) { failed(token, "Citation rendering timed out") }
+            catch (e: CancellationException) {
+                val failure = failed(token, "Citation operation cancelled")
+                currentCoroutineContext().ensureActive()
+                failure
+            }
             catch (e: Throwable) { failed(token, "Citation rendering failed: ${e.message ?: e.javaClass.simpleName}") }
         }
     }
@@ -177,12 +207,21 @@ internal class CslWebViewHost(context: Context) {
         lock.withLock {
             val token = machine.renderToken() ?: return@withLock Result.failure(IllegalStateException("Citation style is not ready"))
             try {
-                val request = CslBibliography.request(items, clusters)
+                val script = withContext(Dispatchers.Default) {
+                    CslBibliography.script(CslBibliography.request(items, clusters))
+                }
                 withTimeout(120_000) {
-                    val result = evaluate(CslBibliography.script(request))
-                    Result.success(CslBibliography.parse(result.toString(), items, clusters))
+                    val result = evaluate(script)
+                    val parsed = withContext(Dispatchers.Default) { CslBibliography.parse(result.toString(), items, clusters) }
+                    check(machine.renderToken() == token) { "Citation operation cancelled" }
+                    Result.success(parsed)
                 }
             } catch (e: TimeoutCancellationException) { failed(token, "Bibliography rendering timed out") }
+            catch (e: CancellationException) {
+                val failure = failed(token, "Citation operation cancelled")
+                currentCoroutineContext().ensureActive()
+                failure
+            }
             catch (e: Throwable) { failed(token, "Bibliography rendering failed: ${e.message ?: e.javaClass.simpleName}") }
         }
     }
