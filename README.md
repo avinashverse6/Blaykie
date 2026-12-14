@@ -66,7 +66,7 @@ You can keep several documents in the app (for example, a paper and a proposal) 
 - **Citation options.** Page, chapter, paragraph or section; prefix and suffix; "Author (2020)" or "(Author, 2020)"; omit the author; edit a citation later.
 - **Two views.** *Mobile view* for comfortable reading, *Print layout* to see your pages.
 - **Many documents, no losing your place.** Rename, delete, and resume each document with its citations and settings.
-- **Your Zotero library.** Search and pick from your own library. Your Zotero key stays on your phone.
+- **Your Zotero library.** Search and pick from your own library. Blaykie stores your key encrypted on the phone.
 - **Hindi and Gujarati text** displays correctly.
 - **Original file stays safe.** Blaykie always exports a new file.
 
@@ -75,9 +75,9 @@ You can keep several documents in the app (for example, a paper and a proposal) 
 APA 7 is built in and works out of the box. If your field uses something else, you can bring your own style.
 
 - Blaykie supports **Citation Style Language (CSL)** styles. Import a `.csl` file for your department, journal or university, for example an **ASA**, **Harvard** or **Chicago author-date** style, and Blaykie uses it for your citations and bibliography.
-- This is **experimental**. Standard release builds omit the CSL runtime. Debug builds include it and default it on. Releases built with `-PcslInRelease=true` include it and default it off. Turn on *Custom citation styles (experimental)* in Settings, then import your style under *Settings → Citations*.
+- This is **experimental**. The checked-in release includes the runtime with the setting off by default. Debug builds default it on. Builds made with `-PcslInRelease=false` omit the runtime. Turn on *Custom citation styles (experimental)* in Settings, then import your style under *Settings → Citations*.
 - Use independent **author-date** styles. Numbered and footnote styles are not supported yet.
-- No styles are bundled with the app. You choose and import the files you need. Get them from the [CSL style repository](https://www.zotero.org/styles).
+- CSL builds include ASA, Chicago author-date and Cite Them Right Harvard. You can also import styles. Get them from the [CSL style repository](https://www.zotero.org/styles).
 - Known limit: for Hindi and Gujarati author names, a custom style may join the surname and the given name without a comma. The built-in APA handles them correctly.
 
 ## How is this different?
