@@ -9,6 +9,9 @@ on:
       - '.github/workflows/native-build.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -50,8 +53,6 @@ jobs:
       - name: Run unit tests and build debug APK
         env:
           BLAYKIE_SAMPLE_DIR: ${{ github.workspace }}/native/app/build/sample-docx-csl
-          ZOTERO_OAUTH_CLIENT_KEY: ${{ secrets.ZOTERO_OAUTH_CLIENT_KEY }}
-          ZOTERO_OAUTH_CLIENT_SECRET: ${{ secrets.ZOTERO_OAUTH_CLIENT_SECRET }}
         working-directory: native
         run: |
           set +e
@@ -100,9 +101,6 @@ jobs:
                   print('::notice::Manifest merger: ' + excerpt.replace('%', '%25').replace('\n', '%0A'))
           PYCODE
       - name: Verify release isolation and compare APK sizes
-        env:
-          ZOTERO_OAUTH_CLIENT_KEY: ${{ secrets.ZOTERO_OAUTH_CLIENT_KEY }}
-          ZOTERO_OAUTH_CLIENT_SECRET: ${{ secrets.ZOTERO_OAUTH_CLIENT_SECRET }}
         working-directory: native
         run: |
           ./gradlew assembleRelease testReleaseUnitTest
@@ -191,9 +189,6 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35"
           fi
       - name: Compile optional release and run release unit tests
-        env:
-          ZOTERO_OAUTH_CLIENT_KEY: ${{ secrets.ZOTERO_OAUTH_CLIENT_KEY }}
-          ZOTERO_OAUTH_CLIENT_SECRET: ${{ secrets.ZOTERO_OAUTH_CLIENT_SECRET }}
         working-directory: native
         run: |
           set +e
@@ -261,3 +256,31 @@ jobs:
           except Exception as error:
               print('Experimental inventory unavailable:', error)
           PYCODE
+
+
+  built-in-release:
+    name: Built-in APA release without CSL or OAuth credentials
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Assemble and check the runtime-free APK
+        working-directory: native
+        run: |
+          if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35"
+          fi
+          ./gradlew -PcslInRelease=false assembleRelease
+          python3 - <<'PY'
+          import os, zipfile
+          path = 'app/build/outputs/apk/release/app-release-unsigned.apk'
+          with zipfile.ZipFile(path) as apk:
+              assert not any(name.startswith('assets/csl/') for name in apk.namelist())
+          print('Built-in APA APK bytes:', os.path.getsize(path))
+          PY
