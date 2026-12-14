@@ -1,6 +1,7 @@
 package org.blaykie.nativeapp.citation.style
 
 import org.blaykie.nativeapp.OptionalSelectionState
+import org.blaykie.nativeapp.session.Session
 import org.blaykie.nativeapp.csl.StyleChoice
 import org.blaykie.nativeapp.csl.styleDisplayName
 
@@ -23,3 +24,11 @@ internal fun dismissStyleMessage(value: OptionalSelectionState): OptionalSelecti
     value.copy(styleMessage = null, styleMessageDismissedFor = value.styleId)
 internal fun dismissLanguageMessage(value: OptionalSelectionState): OptionalSelectionState =
     value.copy(languageMessage = null, languageMessageDismissedFor = value.languageTag)
+
+
+/** A null preview must never reach DOCX insertion for a requested custom style. */
+internal fun acceptsCslPreview(request: Session, current: Session?, preview: String?): Boolean =
+    !preview.isNullOrBlank() && request.debugCitationStyleId != null && current != null &&
+        current.sourceName == request.sourceName &&
+        current.debugCitationStyleId == request.debugCitationStyleId &&
+        current.debugCitationLanguage == request.debugCitationLanguage

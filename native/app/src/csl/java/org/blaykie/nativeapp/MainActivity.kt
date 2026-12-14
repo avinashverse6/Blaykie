@@ -84,6 +84,7 @@ import org.blaykie.nativeapp.citation.style.citationOptionRestriction
 import org.blaykie.nativeapp.citation.style.renderCitationPreview
 import org.blaykie.nativeapp.citation.citationStyleOptions
 import org.blaykie.nativeapp.citation.style.citationInsertionNote
+import org.blaykie.nativeapp.citation.style.acceptsCslPreview
 import org.blaykie.nativeapp.citation.CitationSearchScreen
 import org.blaykie.nativeapp.citation.insertionPoint
 import org.blaykie.nativeapp.export.DOCX_MIME
@@ -676,13 +677,13 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         } catch (_: ActivityNotFoundException) { exportController.message(if (open) "No app is available to open a .docx." else "Could not open the share sheet.") }
         catch (_: Exception) { exportController.message(if (open) "Could not open the document." else "Could not open the share sheet.") }
     }
-    val useBuiltInForSession: (String?) -> Boolean = { id ->
-        // Host fallback changes only the effective processor, not the journal or document choice.
-        val selection = sessionSelection
-        if (selection == null) false else { sessionSelection = selection.copy(debugCitationStyleId = id); true }
-    }
     val useBuiltInForCurrentSession: () -> Boolean = {
-        if (useBuiltInForSession(null)) { configuredStyle = null; true } else false
+        val selection = sessionSelection
+        if (selection == null) false else {
+            sessionSelection = selection.copy(debugCitationStyleId = null)
+            configuredStyle = null
+            true
+        }
     }
     val removalRevision by inventoryRevision.collectAsState()
     LaunchedEffect(settings.styleId, settings.languageTag, settings.customCitationStyles, removalRevision, activeId) {
@@ -721,7 +722,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val selection = sessionSelection
         if (selection == null) false else { sessionSelection = selection.copy(debugCitationLanguage = tag); true }
     }
-    CitationStyleSession(context, effectiveSession, cslAvailable, settings.customCitationStyles, screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW, Screen.EDITOR, Screen.EXPORT, Screen.BIBLIOGRAPHY), !loading && !selectionSync, useBuiltInForSession, saveAutomaticCitationLanguage)
+    CitationStyleSession(context, effectiveSession, cslAvailable, settings.customCitationStyles, screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW, Screen.EDITOR, Screen.EXPORT, Screen.BIBLIOGRAPHY), !loading && !selectionSync, saveAutomaticCitationLanguage)
     if (loading || selectionSync) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
@@ -737,7 +738,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val p = project; val s = effectiveSession; val snapshot = searchState; val chosen = snapshot.selectedItems()
         if (chosen.isEmpty()) citationSearch.message("Select a reference first.")
         else if (p != null && s != null) {
-            fun insert(preview: String?, fallback: Boolean) {
+            fun insert(preview: String?) {
                 val current = session
                 if (current == null || current.sourceName != s.sourceName || project !== p || citationSearch.state.value != snapshot) {
                     if (citationSearch.state.value.open) citationSearch.message("Selection changed. Please try again.")
@@ -775,12 +776,12 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                             }
                         }
                         message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) +
-                            citationInsertionNote(fallback, preview != null)
+                            citationInsertionNote(preview != null)
                     }
                 } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }
                 catch (_: IllegalArgumentException) { citationSearch.message("Citation could not be inserted.") }
             }
-            if (!citationUsesCsl(s, cslAvailable)) insert(null, false)
+            if (!citationUsesCsl(s, cslAvailable)) insert(null)
             else if (!inserting && citationOptionRestriction(context, s, snapshot, cslAvailable) == null) {
                 inserting = true
                 scope.launch {
@@ -788,8 +789,12 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                         val existing = p.citations().flatMap { it.items }
                         val importsAtStart = latestImportsEnabled
                         val preview = renderCitationPreview(context, s, snapshot, existing + chosen, latestCustomStyles)
-                        if (latestCustomStyles && (latestImportsEnabled || !importsAtStart)) insert(preview, preview == null)
-                        else if (citationSearch.state.value.open) citationSearch.message("Custom citation styles are off. Please try again.")
+                        if (latestCustomStyles && (latestImportsEnabled || !importsAtStart) &&
+                            acceptsCslPreview(s, sessionSelection, preview)) {
+                            insert(preview)
+                        } else if (citationSearch.state.value == snapshot) {
+                            citationSearch.message("No citation inserted. Retry when the style is ready or choose another style.")
+                        }
                     } finally { inserting = false }
                 }
             }

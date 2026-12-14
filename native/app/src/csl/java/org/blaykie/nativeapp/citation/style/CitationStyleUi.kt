@@ -68,7 +68,7 @@ import java.io.File
 
 private data class UiState(val choices: List<StyleChoice> = styleChoices(emptyList()), val preparing: Boolean = false,
     val ready: Boolean = false, val message: String = "", val failedStyle: String? = null,
-    val failedIds: Set<String> = emptySet(), val importing: Boolean = false, val failedWarmup: String? = null,
+    val failedIds: Set<String> = emptySet(), val importing: Boolean = false,
     val preview: StylePreview? = null, val previewing: Boolean = false,
     val locales: List<LocaleMetadata> = emptyList(), val failedLanguage: String? = null, val requestedLanguage: String? = null)
 
@@ -123,7 +123,7 @@ private class StyleController(context: Context) : ViewModel() {
             state.value = state.value.copy(preparing = false, ready = false)
             return
         }
-        state.value = state.value.copy(preparing = styleId != null, ready = false, message = fallbackMessage, failedStyle = null, failedWarmup = null, failedLanguage = null, requestedLanguage = null)
+        state.value = state.value.copy(preparing = styleId != null, ready = false, message = fallbackMessage, failedStyle = null, failedLanguage = null, requestedLanguage = null)
         job = scope.launch {
             try {
                 val choices = withContext(Dispatchers.IO) {
@@ -160,14 +160,14 @@ private class StyleController(context: Context) : ViewModel() {
                 }
                 if (token != generation) return@launch
                 if (result.isSuccess) state.value = state.value.copy(preparing = false, ready = true, message = fallbackMessage.ifEmpty { "Style ready" })
-                else state.value = state.value.copy(preparing = false, ready = false, failedStyle = styleId, failedWarmup = styleId,
+                else state.value = state.value.copy(preparing = false, ready = false, failedStyle = styleId,
                     failedIds = state.value.failedIds + styleId,
-                    message = "Style could not be loaded. Using the built-in citation style.")
+                    message = "Style could not be loaded. Choose another style or select built-in APA.")
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (token == generation) state.value = state.value.copy(preparing = false, ready = false, failedStyle = styleId, failedWarmup = styleId,
+                if (token == generation) state.value = state.value.copy(preparing = false, ready = false, failedStyle = styleId,
                     failedIds = if (styleId == null) state.value.failedIds else state.value.failedIds + styleId,
-                    message = "Style could not be loaded. Using the built-in citation style.")
+                    message = "Style could not be loaded. Choose another style or select built-in APA.")
             }
         }
     }
@@ -178,13 +178,18 @@ private class StyleController(context: Context) : ViewModel() {
         val actual = web.state as? CslHostState.Ready ?: return null
         if (key != sessionKey || selected != styleId || selectedLanguage != language || actual.styleId != styleId || !state.value.ready) return null
         if (state.value.choices.none { it.id == styleId && it.disabledReason == null }) return null
+        val requestGeneration = generation
         val response = try {
             web.render(CitationItemToCsl.request(items, context).copy(page = page, prefix = prefix, label = label, suffix = suffix, omitAuthor = omitAuthor)).getOrThrow()
         }
+        catch (e: CancellationException) { throw e }
         catch (_: Exception) {
-            state.value = state.value.copy(ready = false, preparing = false, failedStyle = styleId, message = "Citation style failed.")
+            if (generation == requestGeneration) {
+                state.value = state.value.copy(ready = false, preparing = false, failedStyle = styleId, message = "Citation style failed.")
+            }
             return null
         }
+        if (generation != requestGeneration) return null
         return if (mode == "narrative") {
             val authors = items.single().authors
             "${narrativeAuthor(response.author, response.andTerm, authors.size, authors.filter { it.group }.map { it.last })} ${response.suppress}"
@@ -312,7 +317,7 @@ private class StyleController(context: Context) : ViewModel() {
                 val selectedChoice = choices.firstOrNull { it.id == selected }
                 val unavailable = selected != null && (selectedChoice == null || selectedChoice.disabledReason != null)
                 state.value = state.value.copy(choices = choices, importing = false, failedIds = state.value.failedIds - requireNotNull(choice.id),
-                    ready = if (unavailable) false else state.value.ready, failedWarmup = if (unavailable) selected else null,
+                    ready = if (unavailable) false else state.value.ready, failedStyle = if (unavailable) selected else state.value.failedStyle,
                     message = if (unavailable) selectedChoice?.disabledReason ?: "Style could not be loaded." else "Imported style removed.")
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { state.value = state.value.copy(importing = false, message = "Could not remove the imported style.") }
@@ -379,7 +384,7 @@ internal suspend fun renderCitationPreview(context: Context, session: Session, s
 }
 
 @Composable
-internal fun CitationStyleSession(context: Context, session: Session?, enabled: Boolean, importsEnabled: Boolean, active: Boolean, loaded: Boolean, onStyleChange: (String?) -> Boolean, onAutoLanguageChange: (String) -> Boolean) {
+internal fun CitationStyleSession(context: Context, session: Session?, enabled: Boolean, importsEnabled: Boolean, active: Boolean, loaded: Boolean, onAutoLanguageChange: (String) -> Boolean) {
     val vm = controller(context)
     val state by vm.state.collectAsState()
     SideEffect { vm.setEnabled(enabled && active, importsEnabled) }
@@ -396,9 +401,6 @@ internal fun CitationStyleSession(context: Context, session: Session?, enabled: 
     }
     LaunchedEffect(state.failedLanguage, session?.debugCitationLanguage, active) {
         if (enabled && active && state.failedLanguage != null && state.failedLanguage == session?.debugCitationLanguage) onAutoLanguageChange("en-US")
-    }
-    LaunchedEffect(state.failedWarmup, session?.debugCitationStyleId, active) {
-        if (enabled && active && state.failedWarmup != null && state.failedWarmup == session?.debugCitationStyleId) onStyleChange(null)
     }
 }
 
@@ -560,9 +562,5 @@ private fun CitationStylePicker(vm: StyleController, styleId: String?, language:
     }
 }
 
-internal fun citationInsertionNote(fallback: Boolean, rendered: Boolean): String = when {
-    fallback -> " — CSL unavailable; used the built-in citation style."
-    rendered -> " — CSL citation."
-    else -> ""
-}
+internal fun citationInsertionNote(rendered: Boolean): String = if (rendered) " — CSL citation." else ""
 internal fun citationPreviewNote(): String = "CSL citation is generated on insertion."
