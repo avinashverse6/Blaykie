@@ -14,6 +14,12 @@ class ZoteroOAuthTest {
     @Before fun start() { server = MockWebServer(); server.start() }
     @After fun stop() { server.shutdown() }
 
+    @Test fun oversizedChunkedTokenReplyIsRejected() {
+        server.enqueue(MockResponse().setChunkedBody("oauth_token=t&oauth_token_secret=" + "s".repeat(70_000), 2048))
+        val client = ZoteroOAuthClient("key", "secret", OkHttpClient(), server.url("/").toString())
+        assertSame(OAuthResult.Malformed, client.requestToken())
+    }
+
     @Test fun parsesRequestTokenResponse() {
         val token = parseRequestToken("oauth_token=req123&oauth_token_secret=sec456&oauth_callback_confirmed=true")
         assertEquals(OAuthRequestToken("req123", "sec456"), token)
@@ -45,6 +51,10 @@ class ZoteroOAuthTest {
     @Test fun callbackParsingAcceptsOnlyOwnSchemeAndHost() {
         val ok = parseOAuthCallback("blaykie://oauth-callback?oauth_token=req123&oauth_verifier=ver456")
         assertEquals(OAuthCallback("req123", "ver456"), ok)
+        assertEquals("OAuthCallback(redacted)", ok.toString())
+        for (authority in listOf("user@oauth-callback", "oauth-callback:8080", "oauth-callback/other")) {
+            assertNull(parseOAuthCallback("blaykie://$authority?oauth_token=req123&oauth_verifier=ver456"))
+        }
         // Deny/absent verifier reaches us as a callback without one.
         assertEquals(OAuthCallback("req123", null),
             parseOAuthCallback("blaykie://oauth-callback?oauth_token=req123"))
