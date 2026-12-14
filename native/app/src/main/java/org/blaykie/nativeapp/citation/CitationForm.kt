@@ -114,6 +114,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
     val editing = state.editNumber != null
     val canSelect = state.hasKey || editing
     val selected = remember(state.selectedReferences, state.existingItems, editing) { state.selectedItems() }
+    val optionError = restriction ?: if (cslNote == null) apaOptionRestriction(state, selected.size) else null
     var details by rememberSaveable(state.editNumber) {
         mutableStateOf(editing && (state.page.isNotBlank() || state.prefix.isNotBlank() || state.options.needsApa))
     }
@@ -264,10 +265,10 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                         }
                     }
                     if (selected.isEmpty() && restriction != null) item { Text(restriction, style = typography.bodySmall) }
-                    if (selected.isNotEmpty()) item { CitationPreview(state, cslNote, cslPreview, restriction) }
+                    if (selected.isNotEmpty()) item { CitationPreview(state, cslNote, cslPreview, optionError) }
                 }
             }
-            CitationActions(editing, !state.exiting && citationSubmitEnabled(selected.size, state.loading, inserting, restriction != null), { dismiss(CitationOverlayAction.CANCEL) }, onSubmit)
+            CitationActions(editing, !state.exiting && citationSubmitEnabled(selected.size, state.loading, inserting, optionError != null), { dismiss(CitationOverlayAction.CANCEL) }, onSubmit)
           }
         }
            }
@@ -282,9 +283,11 @@ private fun CitationPreview(state: SearchState, cslNote: String?, cslPreview: St
     Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Preview", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-            val preview = state.preview()
-            // Exactly one preview box, produced by the chosen style — the same text Insert writes.
-            if (preview.isNotEmpty()) Text(if (cslNote != null) cslPreview ?: cslNote else preview,
+            val preview = if (cslNote != null) cslPreview ?: cslNote else {
+                remember(state.selectedReferences, state.existingItems, state.editNumber,
+                    state.style, state.page, state.prefix, state.options) { state.preview() }
+            }
+            if (preview.isNotEmpty()) Text(preview,
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (restriction != null) Text(restriction, style = MaterialTheme.typography.bodySmall)
         }
