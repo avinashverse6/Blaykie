@@ -273,6 +273,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         else updateController.cancelAutomatic()
     }
     var message by remember { mutableStateOf("") }
+    var citationNotice by rememberCitationNotice(activeId, message)
+    var legacyDismissed by rememberSaveable(activeId) { mutableStateOf(false) }
     var crashText by remember { mutableStateOf("") }
 
     fun accept(loaded: Loaded) {
@@ -294,6 +296,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         writer.record(documents, id, value, null, null, mobile.position(), activeCitations = project?.citations(), view = mobile.view, lightPrintPage = mobile.lightPrintPage, citationLibraryGroupId = citationSearch.lastLibraryGroupId)
     }
     fun navigate(target: Screen) {
+        if (target == Screen.HOME) citationNotice = null
         EvidenceHook.event("route ${target.name}")
         if (screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW) && target != screen && !loading) session?.let(::recordDocumentState)
         screen = target; screenName = target.name
@@ -397,6 +400,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             try {
                 when (val result = writer.undo(store, current, draftBlock)) {
                     is UndoResult.Success -> {
+                        citationNotice = null
                         project = result.project; session = result.session
                         mobile.changed(current.edits.lastOrNull()?.block)
                         recordDocumentState(result.session)
@@ -468,7 +472,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             val updated = current.copy(edits = current.edits + EditOperation(block, type = "removeCitation", position = number),
                 draft = current.draft?.takeUnless { it.block == block })
             if (!persist(updated)) p.undo()
-            else { mobile.changed(block); message = "Citation removed." }
+            else {
+                mobile.changed(block)
+                message = ""
+                citationNotice = CitationNotice("Citation removed.")
+            }
         } catch (_: NotEditable) { message = "This citation cannot be removed safely." }
     }
     fun back() {
@@ -668,7 +676,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                             selectionBlock = savedBlock; selectionStart = cursor; selectionEnd = cursor
                         }
                     }
-                    message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50)
+                    message = ""
+                    citationNotice = CitationNotice(if (edit == null) "Citation added" else "Citation updated")
                 }
             } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }
         }
@@ -712,11 +721,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 },
             )
             val legacyCount = remember(p, mobile.revision) { p?.legacyCitationCount() ?: 0 }
-            val hasBibliography = remember(p) { p?.hasBlaykieBibliography() == true }
-            if (legacyCount > 0 || hasBibliography) DocumentTonalBanner {
-                Text("$legacyCount earlier marked citation(s). Citation data may be incomplete; text without citation markers is not protected.", style = MaterialTheme.typography.bodySmall)
+            if (showLegacyBanner(legacyCount, legacyDismissed)) {
+                LegacyCitationsBanner(legacyCount) { legacyDismissed = true }
             }
             if (message.isNotEmpty()) DocumentTonalBanner { AppErrorState(message) }
+            else citationNotice?.let { DocumentSuccessBanner(it.text) }
             if (p != null && current != null && store != null) {
                 val bibliography = if (!current.bibliography.enabled) null else rememberBibliographyView(
                     p, Unit, current.bibliography, revision = mobile.revision, bibliographyOnly = true,

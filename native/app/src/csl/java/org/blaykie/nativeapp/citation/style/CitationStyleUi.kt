@@ -405,14 +405,6 @@ internal fun CitationStyleSession(context: Context, session: Session?, enabled: 
 }
 
 @Composable
-internal fun CitationStyleSubtitle(context: Context, session: Session?, enabled: Boolean) {
-    val state by controller(context).state.collectAsState()
-    val text = citationSubtitle(enabled, session?.debugCitationStyleId, state.ready,
-        session?.debugCitationLanguage ?: "en-US", state.choices)
-    if (text != null) Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-}
-
-@Composable
 internal fun CitationStyleBanner(context: Context, session: Session?, enabled: Boolean, configuredStyle: String?, onFallback: () -> Boolean) {
     val vm = controller(context)
     val state by vm.state.collectAsState()

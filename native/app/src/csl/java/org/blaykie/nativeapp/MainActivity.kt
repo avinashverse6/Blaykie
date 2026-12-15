@@ -70,7 +70,6 @@ import org.blaykie.nativeapp.citation.style.SettingsExtraSection
 import org.blaykie.nativeapp.citation.CitationSearchController
 import org.blaykie.nativeapp.citation.style.builtInSession
 import org.blaykie.nativeapp.citation.style.CitationStyleBanner
-import org.blaykie.nativeapp.citation.style.CitationStyleSubtitle
 import org.blaykie.nativeapp.citation.style.reconcileAvailableSelections
 import org.blaykie.nativeapp.citation.style.sessionStyle
 import org.blaykie.nativeapp.citation.style.withSessionSelection
@@ -298,6 +297,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     var documentLanguageExplicit by remember { mutableStateOf(false) }
     var observedSettingsSelection by remember { mutableStateOf(settings.styleId to settings.languageTag) }
     var message by remember { mutableStateOf("") }
+    var citationNotice by rememberCitationNotice(activeId, message)
+    var legacyDismissed by rememberSaveable(activeId) { mutableStateOf(false) }
     var crashText by remember { mutableStateOf("") }
     var inserting by remember { mutableStateOf(false) }
     val cslAvailable = citationStylesAvailable(settings.customCitationStyles, StyleRegistry.hasBundledStyles)
@@ -349,6 +350,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         writer.record(documents, id, value, documentStyle ?: "apa", documentLanguage, mobile.position(), documentLanguageExplicit, project?.citations(), view = mobile.view, lightPrintPage = mobile.lightPrintPage, citationLibraryGroupId = citationSearch.lastLibraryGroupId)
     }
     fun navigate(target: Screen) {
+        if (target == Screen.HOME) citationNotice = null
         EvidenceHook.event("route ${target.name}")
         if (screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW) && target != screen && !loading) session?.let(::recordDocumentState)
         screen = target; screenName = target.name
@@ -452,6 +454,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             try {
                 when (val result = writer.undo(store, current, draftBlock)) {
                     is UndoResult.Success -> {
+                        citationNotice = null
                         project = result.project; session = result.session
                         mobile.changed(current.edits.lastOrNull()?.block)
                         recordDocumentState(result.session)
@@ -523,7 +526,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             val updated = current.copy(edits = current.edits + EditOperation(block, type = "removeCitation", position = number),
                 draft = current.draft?.takeUnless { it.block == block })
             if (!persist(updated)) p.undo()
-            else { mobile.changed(block); message = "Citation removed." }
+            else {
+                mobile.changed(block)
+                message = ""
+                citationNotice = CitationNotice("Citation removed.")
+            }
         } catch (_: NotEditable) { message = "This citation cannot be removed safely." }
     }
     fun back() {
@@ -772,8 +779,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                                 selectionBlock = snapshot.block; selectionStart = cursor; selectionEnd = cursor
                             }
                         }
-                        message = (if (edit == null) "Citation added: " else "Citation updated: ") + citation.take(50) +
-                            citationInsertionNote(preview != null)
+                        message = ""
+                        val action = if (edit == null) "Citation added" else "Citation updated"
+                        citationNotice = CitationNotice(action + citationInsertionNote(preview != null))
                     }
                 } catch (error: NotEditable) { citationSearch.message(error.message?.take(100) ?: "This spot is protected.") }
                 catch (_: IllegalArgumentException) { citationSearch.message("Citation could not be inserted.") }
@@ -835,15 +843,14 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                     if (current != null) BibliographyMenu(current.bibliography,
                         onChange = { persist(current.copy(bibliography = it)) }, onPreview = { leaveDocument(Screen.BIBLIOGRAPHY) })
                 },
-                extraSubtitle = { CitationStyleSubtitle(context, effectiveSession, cslAvailable) },
             )
             CitationStyleBanner(context, effectiveSession, cslAvailable, configuredStyle, useBuiltInForCurrentSession)
             val legacyCount = remember(p, mobile.revision) { p?.legacyCitationCount() ?: 0 }
-            val hasBibliography = remember(p) { p?.hasBlaykieBibliography() == true }
-            if (legacyCount > 0 || hasBibliography) DocumentTonalBanner {
-                Text("$legacyCount earlier marked citation(s). Citation data may be incomplete; text without citation markers is not protected.", style = MaterialTheme.typography.bodySmall)
+            if (showLegacyBanner(legacyCount, legacyDismissed)) {
+                LegacyCitationsBanner(legacyCount) { legacyDismissed = true }
             }
             if (message.isNotEmpty()) DocumentTonalBanner { AppErrorState(message) }
+            else citationNotice?.let { DocumentSuccessBanner(it.text) }
             if (p != null && current != null && store != null) {
                 val bibliography = if (!current.bibliography.enabled) null else rememberBibliographyView(
                     p, Triple(effectiveSession?.debugCitationStyleId, effectiveSession?.debugCitationLanguage, cslAvailable), current.bibliography, revision = mobile.revision, bibliographyOnly = true,
