@@ -1,0 +1,65 @@
+name: Blaykie Zotero preview
+
+on:
+  push:
+    branches: [ui-polish]
+    paths:
+      - '.github/workflows/zotero-preview.yml'
+      - 'native/**'
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    if: >-
+      github.repository == 'avinashverse6/Blaykie' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Ensure Android SDK 35 is available
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+      # These are public mobile client credentials. Never include a personal Zotero API key.
+      - name: Test Zotero and build the OAuth-enabled debug APK
+        working-directory: native
+        env:
+          ZOTERO_OAUTH_CLIENT_KEY: ${{ secrets.ZOTERO_OAUTH_CLIENT_KEY }}
+          ZOTERO_OAUTH_CLIENT_SECRET: ${{ secrets.ZOTERO_OAUTH_CLIENT_SECRET }}
+        run: |
+          set -eu
+          if [[ -z "${ZOTERO_OAUTH_CLIENT_KEY//[[:space:]]/}" || -z "${ZOTERO_OAUTH_CLIENT_SECRET//[[:space:]]/}" ]]; then
+            echo "::error::Both Zotero OAuth client credentials are required for this preview."
+            exit 1
+          fi
+          ./gradlew --no-daemon :app:testDebugUnitTest \
+            --tests 'org.blaykie.nativeapp.zotero.ZoteroOAuthTest' \
+            --tests 'org.blaykie.nativeapp.account.*' :app:assembleDebug
+          python3 - <<'PY'
+          import os, zipfile
+          with zipfile.ZipFile('app/build/outputs/apk/debug/app-debug.apk') as apk:
+              expected = {os.environ[name].encode() for name in ('ZOTERO_OAUTH_CLIENT_KEY', 'ZOTERO_OAUTH_CLIENT_SECRET')}
+              for path in apk.namelist():
+                  if path.endswith('.dex'):
+                      dex = apk.read(path)
+                      expected = {value for value in expected if value not in dex}
+              if expected:
+                  raise SystemExit('OAuth configuration missing from debug APK')
+          PY
+      - name: Upload Zotero preview for phone testing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Blaykie-debug-Zotero
+          path: native/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 1
