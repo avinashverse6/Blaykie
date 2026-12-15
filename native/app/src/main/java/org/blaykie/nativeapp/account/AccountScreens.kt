@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.blaykie.nativeapp.AppErrorState
 import org.blaykie.nativeapp.pressFeedback
@@ -63,7 +64,7 @@ internal fun AccountGate(activity: Activity, controller: AccountController, cont
         AccountRoute.LOADING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         AccountRoute.APP -> holder.SaveableStateProvider("application") { content() }
         AccountRoute.FIRST_RUN -> {
-            BackHandler { }
+            BackHandler(enabled = state.checking) { }
             if (controller.oauthAvailable) {
                 SignInScreen(state, onSignIn = { controller.startOAuth() },
                     onAdvanced = { controller.openKey(true) }, onSkip = { controller.skip() })
@@ -106,9 +107,6 @@ private fun SignInScreen(state: AccountState, onSignIn: () -> Unit, onAdvanced: 
         }
         Spacer(Modifier.height(Space.medium))
         Text("Connect your Zotero library", style = MaterialTheme.typography.headlineMedium)
-        Text("Sign in with Zotero to insert citations from your library.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(Space.small))
         Button(onClick = onSignIn, enabled = !state.checking,
             modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp), shape = CircleShape) {
             if (state.checking) {
@@ -117,18 +115,14 @@ private fun SignInScreen(state: AccountState, onSignIn: () -> Unit, onAdvanced: 
             }
             Text("Sign in with Zotero")
         }
-        Text("Blaykie asks for read-only access to your library and your groups.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Stored encrypted on this phone", modifier = Modifier.align(Alignment.CenterHorizontally),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Read-only access. Your key is encrypted on this device.", modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (state.message.isNotEmpty()) AppErrorState(state.message, Modifier.appearMotion())
         SignInDetails(state.details)
         TextButton(onClick = onAdvanced, enabled = !state.checking,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Use an API key instead (Advanced)") }
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Use an API key instead") }
         TextButton(onClick = onSkip, enabled = !state.checking,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Skip for now") }
-        Text("You can add a key later in Settings → Account.", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -149,16 +143,18 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
                 Spacer(Modifier.width(Space.small))
             }
             if (firstRun) {
-                BlaykieLogo(96.dp)
+                BlaykieLogo(64.dp)
                 Spacer(Modifier.width(Space.medium))
             }
             Text("Blaykie", style = MaterialTheme.typography.headlineSmall)
         }
         Spacer(Modifier.height(Space.medium))
-        Text(if (firstRun) "Connect your Zotero library" else "Change your key", style = MaterialTheme.typography.headlineMedium)
-        Text("Paste your Zotero API key to insert citations.", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(Space.small))
+        val heading = when {
+            firstRun -> "Connect your Zotero library"
+            state.account == null -> "Use a Zotero API key"
+            else -> "Change your key"
+        }
+        Text(heading, style = MaterialTheme.typography.headlineMedium)
         OutlinedTextField(value = key, onValueChange = { key = it }, label = { Text("Zotero API key") },
             enabled = !state.checking && !state.warning, singleLine = true, shape = RoundedCornerShape(16.dp),
             visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -177,22 +173,14 @@ private fun KeyScreen(state: AccountState, firstRun: Boolean, onOpenBrowser: () 
             }
             Text("Connect")
         }
-        Text("Stored encrypted on this phone", modifier = Modifier.align(Alignment.CenterHorizontally),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Your key is encrypted on this device.", modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (state.message.isNotEmpty()) AppErrorState(state.message, Modifier.appearMotion())
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            HorizontalDivider(Modifier.weight(1f))
-            Text("or", Modifier.padding(horizontal = Space.medium), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            HorizontalDivider(Modifier.weight(1f))
-        }
-        OutlinedButton(onClick = onOpenBrowser, enabled = !state.checking && !state.warning,
-            modifier = Modifier.fillMaxWidth().pressFeedback().heightIn(min = 48.dp), shape = CircleShape) { Text("Get a key on zotero.org") }
+        TextButton(onClick = onOpenBrowser, enabled = !state.checking && !state.warning,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Get a key on zotero.org") }
         if (firstRun) {
             TextButton(onClick = { key = ""; onSkip() }, enabled = !state.checking && !state.warning,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Skip for now") }
-            Text("You can add a key later in Settings → Account.", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (state.warning) AlertDialog(

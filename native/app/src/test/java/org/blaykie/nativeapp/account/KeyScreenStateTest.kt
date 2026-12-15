@@ -22,6 +22,9 @@ class KeyScreenStateTest {
         val root = listOf(File("../.."), File("."), File("../../.."))
             .first { File(it, "native/app/build.gradle.kts").isFile }
         val source = File(root, "native/app/src/main/java/org/blaykie/nativeapp/account/AccountScreens.kt").readText()
+        val firstRun = source.substringAfter("AccountRoute.FIRST_RUN ->").substringBefore("AccountRoute.KEY ->")
+        assertTrue(firstRun.contains("BackHandler(enabled = state.checking)"))
+        assertTrue(firstRun.contains("controller.skip()"))
         val screen = source.substringAfter("private fun KeyScreen(").substringBefore("internal fun AccountSection")
         assertTrue(screen.contains("var key by remember { mutableStateOf(\"\") }"))
         assertFalse(screen.contains("rememberSaveable"))
