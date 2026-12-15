@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="26dp" android:height="26dp"
+    android:viewportWidth="32" android:viewportHeight="32">
+    <!-- Simplified Zotero document mark for the OAuth action. -->
+    <path android:fillColor="#D7D9DF" android:pathData="M2,1H30V21L21,31H2Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M2.7,1.7H29.3V20.5L20.5,30.3H2.7Z"/>
+    <path android:fillColor="#D56C95" android:pathData="M0,0H10V2H0Z"/>
+    <path android:fillColor="#F78A56" android:pathData="M0,15H3V24H0Z"/>
+    <path android:fillColor="#7D90EA" android:pathData="M29,7H32V17H29Z"/>
+    <path android:fillColor="#E33A43" android:pathData="M9,7H23L24,9L14.5,21H24V23L22.5,25H9L8,23L17,11H9Z"/>
+    <path android:fillColor="#F6D15C" android:pathData="M23,22H28V27H23Z"/>
+    <path android:fillColor="#DEE0E5" android:pathData="M20,31Q22,22 30,20Q24,24 20,31Z"/>
+</vector>
