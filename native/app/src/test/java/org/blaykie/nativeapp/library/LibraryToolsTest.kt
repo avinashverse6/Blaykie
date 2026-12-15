@@ -1,0 +1,86 @@
+package org.blaykie.nativeapp.library
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.blaykie.nativeapp.account.*
+import org.blaykie.nativeapp.zotero.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class LibraryToolsTest {
+    @get:Rule val temp = TemporaryFolder()
+    private val cipher = object : SecretCipher {
+        override fun encrypt(plaintext: ByteArray) = plaintext.map { (it.toInt() xor 90).toByte() }.toByteArray()
+        override fun decrypt(ciphertext: ByteArray) = encrypt(ciphertext)
+        override fun removeKey() = Unit
+    }
+    private fun account(id: Long) = AccountSecret("test", VerifiedKey(id, KeyPermissions(true,false,true,true,false)))
+    private val record = Json.parseToJsonElement("""{"key":"ABC12345","version":12,"itemType":"book","title":"Rural studies","date":"2018","collections":["DEFG2345"],"tags":[{"tag":"keep"}]}""").jsonObject
+    private fun transport(server: MockWebServer) = ZoteroClient.forTesting(OkHttpClient.Builder().addInterceptor { chain ->
+        val url = chain.request().url
+        chain.proceed(chain.request().newBuilder().url(server.url(url.encodedPath + (url.encodedQuery?.let { "?$it" } ?: ""))).build())
+    }.build())
+
+    @Test fun updatesPreserveUneditedMetadataAndStopOnConflicts() {
+        val patch = metadataPatch(record, mapOf("title" to "New", "date" to "2018"))
+        assertEquals(setOf("title"), patch.keys)
+        assertThrows(IllegalArgumentException::class.java) { metadataPatch(record, mapOf("tags" to "")) }
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setResponseCode(412))
+            val lib = PersonalLibrary(account(42), transport(server))
+            assertThrows(LibraryProblem::class.java) { lib.update("items", record, patch) }
+            val request = server.takeRequest()
+            assertEquals("PATCH", request.method)
+            assertEquals("/users/42/items/ABC12345", request.path)
+            assertEquals("12", request.getHeader("If-Unmodified-Since-Version"))
+            assertEquals(patch.toString(), request.body.readUtf8())
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test fun notesAreEscapedAndCollectionChangesPreserveOtherMemberships() {
+        val note = noteBody("<b>& नमस्ते\nગુજરાત", "ABC12345")
+        assertEquals("<p>&lt;b&gt;&amp; नमस्ते<br/>ગુજરાત</p>", note.field("note"))
+        assertEquals("ABC12345", note.field("parentItem"))
+        val add = membershipPatch(record, "BCDE2345", true)
+        assertEquals(listOf("DEFG2345","BCDE2345"), add["collections"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(0, membershipPatch(record, "DEFG2345", false)["collections"]!!.jsonArray.size)
+        assertEquals(setOf("collections"), add.keys)
+    }
+
+    @Test fun standaloneBibliographyUsesExistingApaAndDeduplicates() {
+        val item = ZoteroItem("ABC12345", record)
+        val result = standaloneReferences(listOf(item, item))
+        assertTrue(result.contains("Rural studies"))
+        assertEquals(standaloneReferences(listOf(item)), result)
+    }
+
+    @Test fun downloadSurvivesFailedRefreshAndNeverCrossesAccounts() {
+        MockWebServer().use { server ->
+            server.start()
+            val store = AccountStore(temp.root, cipher)
+            assertTrue(store.save(account(42)))
+            val tools = LibraryTools(store) { transport(server) }
+            fun page(version: Int, total: Int) = MockResponse().addHeader("Last-Modified-Version", version)
+                .addHeader("Total-Results", total).setBody("""[{"data":$record}]""")
+            server.enqueue(page(12, 1))
+            runBlocking { tools.download(42) }
+            assertFalse(temp.root.resolve("references.enc").readText().contains("Rural studies"))
+            server.enqueue(page(13, 2))
+            server.enqueue(page(14, 2))
+            assertThrows(LibraryProblem::class.java) { runBlocking { tools.download(42) } }
+            assertEquals("ABC12345", runBlocking { tools.offline(42, "RURAL").items.single().key })
+            assertTrue(runBlocking { tools.offline(42, "missing").items.isEmpty() })
+            assertTrue(store.save(account(24)))
+            assertNull(runBlocking { tools.offline(24, "").updated })
+            assertTrue(store.remove())
+            assertFalse(temp.root.resolve("references.enc").exists())
+        }
+    }
+}

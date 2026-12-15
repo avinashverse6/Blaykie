@@ -130,7 +130,7 @@ class ZoteroClient private constructor(private val calls: Call.Factory, private 
         } catch (_: java.text.ParseException) { null }
     }.maxOrNull()?.coerceIn(0, MAX_WAIT_SECONDS) ?: 0L
 
-    internal data class PagedBody(val body: String, val totalResults: Int?)
+    internal data class PagedBody(val body: String, val totalResults: Int?, val version: Long? = null)
     private fun request(path: List<String>, params: Map<String, String>, apiKey: String): ZoteroResult<String> =
         when (val paged = requestPaged(path, params, apiKey)) {
             is ZoteroResult.Success -> ZoteroResult.Success(paged.value.body)
@@ -142,7 +142,7 @@ class ZoteroClient private constructor(private val calls: Call.Factory, private 
             is ZoteroResult.RateLimited -> paged
             is ZoteroResult.HttpError -> paged
         }
-    private fun requestPaged(path: List<String>, params: Map<String, String>, apiKey: String): ZoteroResult<PagedBody> {
+    internal fun requestPaged(path: List<String>, params: Map<String, String>, apiKey: String): ZoteroResult<PagedBody> {
         val url = BASE.newBuilder().apply {
             path.forEach { addPathSegment(it) }
             params.forEach { (key, value) -> addQueryParameter(key, value) }
@@ -184,7 +184,8 @@ class ZoteroClient private constructor(private val calls: Call.Factory, private 
                     if (it.code == 401 || it.code == 403) return ZoteroResult.InvalidKey
                     if (!it.isSuccessful) return ZoteroResult.HttpError(it.code)
                     pendingWaitSeconds = delay
-                    return try { ZoteroResult.Success(PagedBody(it.body?.string() ?: "", it.header("Total-Results")?.toIntOrNull())) } catch (_: IOException) {
+                    return try { ZoteroResult.Success(PagedBody(it.body?.string() ?: "", it.header("Total-Results")?.toIntOrNull(),
+                        it.header("Last-Modified-Version")?.toLongOrNull())) } catch (_: IOException) {
                         if (cancelled) ZoteroResult.Cancelled else ZoteroResult.NetworkFailure
                     }
                 }
@@ -369,6 +370,36 @@ class ZoteroClient private constructor(private val calls: Call.Factory, private 
     }
 
     /** Outcome of the single-item write; descriptions never include the key or item contents. */
+    /** Apply only the fields the person changed. Never retry a stale edit against a newer version. */
+    internal fun changeRecord(userId: Long, apiKey: String, resource: String, key: String,
+                              version: Long, patch: JsonObject?): WriteResult {
+        require(resource == "items" || resource == "collections")
+        require(key.matches(Regex("[A-Z0-9]{8}")) && version >= 0)
+        require(patch != null || resource == "collections")
+        val url = BASE.newBuilder().addPathSegment("users").addPathSegment(userId.toString())
+            .addPathSegment(resource).addPathSegment(key).build()
+        val builder = Request.Builder().url(url).header("Zotero-API-Key", apiKey)
+            .header("Zotero-API-Version", "3").header("User-Agent", blaykieUserAgent())
+            .header("If-Unmodified-Since-Version", version.toString())
+        if (patch == null) builder.delete() else builder.patch(patch.toString().toRequestBody(jsonMedia))
+        val call = synchronized(cancellationLock) {
+            if (cancelled) return WriteResult.Cancelled
+            calls.newCall(builder.build()).also { activeCall = it }
+        }
+        return try {
+            call.execute().use {
+                when (it.code) {
+                    204 -> WriteResult.Success(key)
+                    403 -> WriteResult.Forbidden
+                    412 -> WriteResult.PreconditionFailed
+                    429 -> WriteResult.RateLimited(retryDelay(it.header("Retry-After")))
+                    else -> WriteResult.HttpError(it.code)
+                }
+            }
+        } catch (_: IOException) { WriteResult.NetworkFailure }
+        finally { synchronized(cancellationLock) { activeCall = null } }
+    }
+
     sealed class WriteResult {
         data class Success(val itemKey: String) : WriteResult()
         object PreconditionFailed : WriteResult()
@@ -386,8 +417,12 @@ class ZoteroClient private constructor(private val calls: Call.Factory, private 
      * Creates ONE item in the personal library. The caller supplies the write token and
      * reuses the same one when retrying this save, so a retry cannot create duplicates.
      */
-    fun createItem(userId: Long, apiKey: String, oneItemJsonArray: String, writeToken: String): WriteResult {
-        val url = BASE.newBuilder().apply { addPathSegment("users"); addPathSegment(userId.toString()); addPathSegment("items") }.build()
+    fun createItem(userId: Long, apiKey: String, oneItemJsonArray: String, writeToken: String): WriteResult =
+        createRecord(userId, apiKey, "items", oneItemJsonArray, writeToken)
+
+    internal fun createRecord(userId: Long, apiKey: String, resource: String, oneItemJsonArray: String, writeToken: String): WriteResult {
+        require(resource == "items" || resource == "collections")
+        val url = BASE.newBuilder().addPathSegment("users").addPathSegment(userId.toString()).addPathSegment(resource).build()
         val request = try {
             Request.Builder().url(url).header("Zotero-API-Key", apiKey).header("Zotero-API-Version", "3")
                 .header("Content-Type", "application/json").header("User-Agent", blaykieUserAgent())

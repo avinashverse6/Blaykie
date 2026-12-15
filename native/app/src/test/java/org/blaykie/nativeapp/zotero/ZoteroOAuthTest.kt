@@ -46,6 +46,7 @@ class ZoteroOAuthTest {
         assertEquals("https://www.zotero.org/oauth/authorize?oauth_token=req123" +
             "&name=Blaykie&library_access=1&notes_access=0&write_access=1&all_groups=read",
             client.authorizeUrl("req123", writeAccess = true))
+        assertTrue(client.authorizeUrl("req123", writeAccess = true, notesAccess = true).contains("notes_access=1&write_access=1"))
     }
 
     @Test fun callbackParsingAcceptsOnlyOwnSchemeAndHost() {

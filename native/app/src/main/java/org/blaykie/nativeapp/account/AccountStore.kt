@@ -39,6 +39,12 @@ sealed class AccountRead {
 
 /** Key and metadata are encrypted together. Only the onboarding marker is plaintext. */
 class AccountStore(private val root: File, private val cipher: SecretCipher) {
+    internal val metadata = MetadataArchive(root, cipher)
+    @Synchronized internal fun publishMetadata(user: Long, next: File, target: File) {
+        check((read() as? AccountRead.Present)?.account?.verified?.userId == user)
+        check(next.renameTo(target))
+    }
+
     private val accountFile = File(root, "account.enc")
     private val temporary = File(root, "account.enc.tmp")
     private val skippedFile = File(root, "account-skipped")
@@ -78,6 +84,7 @@ class AccountStore(private val root: File, private val cipher: SecretCipher) {
         finally { plaintext?.fill(0) }
     }
     @Synchronized fun remove(): Boolean {
+        metadata.clear()
         val accountRemoved = !accountFile.exists() || accountFile.delete()
         val temporaryRemoved = !temporary.exists() || temporary.delete()
         val filesRemoved = accountRemoved && temporaryRemoved

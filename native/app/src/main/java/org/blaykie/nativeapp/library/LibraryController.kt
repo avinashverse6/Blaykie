@@ -191,7 +191,15 @@ internal class LibraryController(private val accounts: AccountStore,
                                  private val schemaFactory: () -> ZoteroSchemaClient = ::ZoteroSchemaClient) {
     private val mutable = MutableStateFlow(LibraryState())
     val state: StateFlow<LibraryState> = mutable
+    internal val tools = LibraryTools(accounts, clientFactory)
     private val cache = LibraryCache()
+
+    fun refreshAfterWrite() {
+        cache.clear()
+        if (mutable.value.route is LibraryRoute.Detail) back()
+        if (mutable.value.route is LibraryRoute.Node) loadFirstPage()
+        retryCollections()
+    }
     private val stack = mutableListOf<LibraryRoute>(LibraryRoute.Libraries)
     private var groupsGeneration = 0
     private var collectionsGeneration = 0

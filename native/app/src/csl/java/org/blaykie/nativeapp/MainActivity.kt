@@ -830,6 +830,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             libraryController = libraryController, libraryGroupId = settings.libraryGroupId,
             onLibraryChoice = { id -> scope.launch { settingsStore.setLibraryGroupId(id) } },
             onSignIn = { account.openKey(false) }, onAllowEditing = { account.startOAuth(writeAccess = true) },
+            onAllowNotes = { account.startOAuth(writeAccess = true, notesAccess = true) },
             selectedTab = selectedTab, screenName = screen.name, update = update,
             onSelectTab = { tab ->
                 val (next, reselected) = rootTabSelection(selectedTab, tab)

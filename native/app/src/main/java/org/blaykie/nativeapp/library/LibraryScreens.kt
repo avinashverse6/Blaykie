@@ -15,6 +15,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -72,15 +73,18 @@ private val plusIcon = ImageVector.Builder("Add", 24.dp, 24.dp, 24f, 24f).apply 
 
 @Composable
 internal fun LibraryScreen(state: LibraryState, controller: LibraryController, onSignIn: () -> Unit,
-                           onAllowEditing: () -> Unit = {}) {
+                           onAllowEditing: () -> Unit = {}, onAllowNotes: () -> Unit = {}) {
     BackHandler(enabled = state.route !is LibraryRoute.Libraries) { controller.back() }
-    key(state.route) {
+    key(state.route, controller) {
+        var toolsOpen by remember { mutableStateOf(false) }
+        val tools: () -> Unit = { toolsOpen = true }
+        if (toolsOpen) LibraryToolsSheet(state, controller, { toolsOpen = false }, onSignIn, onAllowEditing, onAllowNotes)
         Box(Modifier.fillMaxSize().navigationEntrance()) {
             when (state.route) {
-                is LibraryRoute.Libraries -> LibrariesScreen(state, controller, onSignIn)
-                is LibraryRoute.Root -> LibraryRootScreen(state, controller)
-                is LibraryRoute.Node -> LibraryNodeScreen(state, controller)
-                is LibraryRoute.Detail -> ItemDetailScreen(state, controller)
+                is LibraryRoute.Libraries -> LibrariesScreen(state, controller, onSignIn, tools)
+                is LibraryRoute.Root -> LibraryRootScreen(state, controller, tools)
+                is LibraryRoute.Node -> LibraryNodeScreen(state, controller, tools)
+                is LibraryRoute.Detail -> ItemDetailScreen(state, controller, tools)
             }
         }
     }
@@ -92,11 +96,14 @@ internal fun LibraryScreen(state: LibraryState, controller: LibraryController, o
 }
 
 @Composable
-private fun LibraryHeader(title: String, onBack: (() -> Unit)? = null, onAdd: (() -> Unit)? = null) {
+private fun LibraryHeader(title: String, onBack: (() -> Unit)? = null, onAdd: (() -> Unit)? = null, tools: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_arrow_back), "Back") }
         Text(title, Modifier.weight(1f).padding(horizontal = if (onBack == null) 8.dp else 0.dp),
             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+        if (tools != null) IconButton(onClick = tools, modifier = Modifier.size(48.dp)) {
+            Icon(androidx.compose.material.icons.Icons.Default.MoreVert, "Library tools")
+        }
         if (onAdd != null) IconButton(onClick = onAdd, modifier = Modifier.size(48.dp)) {
             Surface(Modifier.size(46.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary) {
@@ -149,10 +156,10 @@ private fun EmptyState(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun LibrariesScreen(state: LibraryState, controller: LibraryController, onSignIn: () -> Unit) {
+private fun LibrariesScreen(state: LibraryState, controller: LibraryController, onSignIn: () -> Unit, tools: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
-        LibraryHeader("Library")
+        LibraryHeader("Library", tools = if (state.signedIn) tools else null)
         val animateItems = LocalAnimationsEnabled.current
         val entrances = rememberListEntrances()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Space.large, vertical = Space.medium),
@@ -226,7 +233,7 @@ private fun libraryTileMotionKey(tile: LibraryTile): String = when (tile) {
 }
 
 @Composable
-private fun LibraryRootScreen(state: LibraryState, controller: LibraryController) {
+private fun LibraryRootScreen(state: LibraryState, controller: LibraryController, tools: () -> Unit) {
     val library = state.library ?: return
     var collectionsOpen by rememberSaveable { mutableStateOf(false) }
     var sortOpen by rememberSaveable { mutableStateOf(false) }
@@ -237,7 +244,7 @@ private fun LibraryRootScreen(state: LibraryState, controller: LibraryController
     val animateItems = LocalAnimationsEnabled.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.medium),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { LibraryHeader(title, onBack = { controller.back() }, onAdd = if (libraryAddVisible(state.route)) controller::addTapped else null) }
+        item { LibraryHeader(title, tools = tools, onBack = { controller.back() }, onAdd = if (libraryAddVisible(state.route)) controller::addTapped else null) }
         item { LibrarySearch(state.query, controller::query, onSearch = { controller.openNode(BrowseNode.All, "All Items") },
             onClear = { controller.query("") }) }
         item { LibraryFilterChips(state, onCollections = { collectionsOpen = true }, onClearCollection = {},
@@ -300,7 +307,7 @@ private fun LibraryFilterChips(state: LibraryState, onCollections: () -> Unit, o
 }
 
 @Composable
-private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController) {
+private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController, tools: () -> Unit) {
     val route = state.route as? LibraryRoute.Node ?: return
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -322,7 +329,7 @@ private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController
     val entrances = rememberListEntrances()
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.medium),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { LibraryHeader(route.title, onBack = { controller.back() }, onAdd = if (libraryAddVisible(route)) controller::addTapped else null) }
+        item { LibraryHeader(route.title, tools = tools, onBack = { controller.back() }, onAdd = if (libraryAddVisible(route)) controller::addTapped else null) }
         item { LibrarySearch(state.query, controller::query, controller::search, onClear = { controller.query(""); controller.search() }) }
         item { LibraryFilterChips(state, onCollections = { collectionsOpen = true }, onClearCollection = { controller.openNode(BrowseNode.All, "All Items") },
             onTags = { tagsOpen = true; controller.loadTags("") }, onClearTag = { controller.setTag(null) }, onSort = { sortOpen = true }) }
@@ -484,7 +491,7 @@ private fun TagsSheet(state: LibraryState, controller: LibraryController, onDism
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ItemDetailScreen(state: LibraryState, controller: LibraryController) {
+private fun ItemDetailScreen(state: LibraryState, controller: LibraryController, tools: () -> Unit) {
     val route = state.route as? LibraryRoute.Detail ?: return
     val item = route.item
     val clipboard = LocalClipboardManager.current
@@ -503,7 +510,7 @@ private fun ItemDetailScreen(state: LibraryState, controller: LibraryController)
     var abstractOverflow by remember(item.key) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
-        LibraryHeader("Item details", onBack = { controller.back() })
+        LibraryHeader("Item details", tools = tools, onBack = { controller.back() })
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Space.large, vertical = Space.medium),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             (route.library as? ZoteroLibrary.Group)?.let { group -> item {
