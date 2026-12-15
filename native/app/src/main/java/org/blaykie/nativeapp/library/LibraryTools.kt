@@ -58,21 +58,32 @@ internal class LibraryTools(private val accounts: AccountStore, private val fact
         }
     }
 
-    suspend fun offline(user: Long, query: String): OfflineList {
+    /** Check encrypted storage locally. Opening a download does not need a network client. */
+    suspend fun offline(user: Long, query: String, limit: Int = 10000): OfflineList = withContext(Dispatchers.IO) {
+        val owner = (accounts.read() as? org.blaykie.nativeapp.account.AccountRead.Present)?.account?.verified?.userId
+        if (owner != user) throw LibraryProblem("Account changed. Please reopen My Library.")
         val job = currentCoroutineContext()
-        return run(user) {
-            val items = mutableListOf<ZoteroItem>()
-            val term = query.trim()
-            val updated = accounts.metadata.read(user) { page ->
-                job.ensureActive()
-                for (entry in Json.parseToJsonElement(page).jsonArray) {
-                    val data = entry.jsonObject
-                    if (term.isEmpty() || data.values.any { it.toString().contains(term, ignoreCase = true) })
-                        items.add(ZoteroItem(data.field("key"), data))
-                }
+        val items = mutableListOf<ZoteroItem>()
+        val term = query.trim()
+        val updated = accounts.metadata.read(user) { page ->
+            job.ensureActive()
+            if (items.size >= limit) return@read
+            for (entry in Json.parseToJsonElement(page).jsonArray) {
+                if (items.size >= limit) break
+                val data = entry.jsonObject
+                if (term.isEmpty() || data.values.any { value ->
+                        when (value) {
+                            is JsonPrimitive -> value.content.contains(term, ignoreCase = true)
+                            is JsonArray -> value.any { creator -> (creator as? JsonObject)?.values?.any {
+                                (it as? JsonPrimitive)?.contentOrNull?.contains(term, ignoreCase = true) == true
+                            } == true }
+                            else -> false
+                        }
+                    })
+                    items.add(ZoteroItem(data.field("key"), data))
             }
-            OfflineList(updated, if (updated == null) emptyList() else items)
         }
+        OfflineList(updated, if (updated == null) emptyList() else items)
     }
 
     suspend fun clear(user: Long) = run(user) { check(accounts.metadata.clear()) }

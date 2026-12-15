@@ -9,6 +9,7 @@ import java.util.UUID
 internal class MetadataArchive(private val root: File, private val cipher: SecretCipher) {
     private val file = File(root, "references.enc")
     private val pageLimit = 4 * 1024 * 1024
+    fun exists() = file.isFile
     fun clear() = !file.exists() || file.delete()
 
     fun replace(user: Long, publish: (File, File) -> Unit, produce: ((String) -> Unit) -> Unit) {
@@ -47,7 +48,8 @@ internal class MetadataArchive(private val root: File, private val cipher: Secre
                 val parts = cipher.decrypt(encrypted).toString(Charsets.UTF_8).split(':', limit = 4)
                 if (parts[0] != user.toString()) return null
                 if (batch == null) batch = parts[1]
-                check(parts[1] == batch && parts[2] == (index++).toString())
+                check(parts[1] == batch && parts[2] == index.toString())
+                index++
                 if (parts[3] == "end") {
                     check(input.read() == -1)
                     return timestamp

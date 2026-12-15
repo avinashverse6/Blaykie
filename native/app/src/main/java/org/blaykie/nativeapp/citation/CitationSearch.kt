@@ -14,6 +14,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.blaykie.nativeapp.account.AccountRead
 import org.blaykie.nativeapp.account.AccountStore
+import org.blaykie.nativeapp.library.LibraryTools
+import kotlinx.coroutines.CancellationException
 import org.blaykie.nativeapp.docx.Citation
 import org.blaykie.nativeapp.docx.CitationOptions
 import org.blaykie.nativeapp.docx.LocatorLabel
@@ -57,6 +59,7 @@ internal data class SearchState(
     val loading: Boolean = false, val hasKey: Boolean = true, val message: String = "", val shown: Int = 20,
     val library: ZoteroLibrary = ZoteroLibrary.Personal, val groups: List<ZoteroGroup> = emptyList(),
     val groupsLoaded: Boolean = false, val groupsError: String? = null, val exiting: Boolean = false,
+    val hasDownload: Boolean = false,
 ) {
     override fun toString() = "SearchState(redacted)"
     fun selectedItems(): List<CitationItem> = if (editNumber != null) existingItems else selectedReferences.map { it.citationItem() }
@@ -77,8 +80,8 @@ internal fun SearchState.toggleReference(item: ZoteroItem): SearchState {
 internal fun SearchState.startSearch(): SearchState = copy(loading = true, results = emptyList(), shown = 20, message = "Searching Zotero...")
 internal fun SearchState.withLibrary(value: ZoteroLibrary): SearchState {
     if (library == value) return this
-    return copy(library = value, results = emptyList(), selectedReferences = emptyList(), shown = 20,
-        message = if (selectedReferences.isNotEmpty()) "Selection cleared. Items in one citation must come from one library." else message)
+    return copy(library = value, loading = false, results = emptyList(), selectedReferences = emptyList(), shown = 20,
+        message = if (selectedReferences.isNotEmpty()) "Selection cleared. Items in one citation must come from one library." else "")
 }
 
 /** Retains only search data across rotation. Credentials are read for each request, never in state. */
@@ -149,6 +152,8 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
         val state = mutable.value
         if (state.library == library) return
         lastLibraryGroupId = (library as? ZoteroLibrary.Group)?.group?.id ?: 0
+        client?.cancel()
+        job?.cancel()
         // One citation never mixes libraries: switching clears the current selection.
         mutable.value = state.withLibrary(library)
     }
@@ -162,8 +167,11 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
         if (!mutable.value.open || mutable.value.editNumber != null) return
         val current = generation
         scope.launch {
-            val present = withContext(Dispatchers.IO) { hasUsableKey(accounts.read()) }
-            if (current == generation && mutable.value.open) mutable.value = mutable.value.copy(hasKey = present)
+            val (present, downloaded) = withContext(Dispatchers.IO) {
+                hasUsableKey(accounts.read()) to accounts.metadata.exists()
+            }
+            if (current == generation && mutable.value.open)
+                mutable.value = mutable.value.copy(hasKey = present, hasDownload = present && downloaded)
         }
     }
     fun close() {
@@ -188,6 +196,32 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
     fun removeReference(key: String) { mutable.value = mutable.value.copy(selectedReferences = mutable.value.selectedReferences.filterNot { it.key == key }) }
     fun message(value: String) { mutable.value = mutable.value.copy(message = value) }
     fun showMore() { mutable.value = mutable.value.copy(shown = (mutable.value.shown + 20).coerceAtMost(mutable.value.results.size)) }
+    fun searchOffline() {
+        val state = mutable.value
+        if (!state.open || state.library != ZoteroLibrary.Personal || !state.hasDownload) return
+        client?.cancel()
+        job?.cancel()
+        val current = ++generation
+        mutable.value = state.startSearch().copy(message = "Searching downloaded references…")
+        job = scope.launch {
+            try {
+                val user = withContext(Dispatchers.IO) { (accounts.read() as? AccountRead.Present)?.account?.verified?.userId }
+                    ?: error("Account unavailable")
+                val result = LibraryTools(accounts, ::ZoteroClient).offline(user, state.query, 201)
+                if (current != generation || !mutable.value.open || mutable.value.library != state.library) return@launch
+                val whenSaved = result.updated?.let { java.text.DateFormat.getDateInstance().format(java.util.Date(it)) }
+                mutable.value = mutable.value.copy(loading = false, results = result.items.take(200),
+                    message = if (whenSaved == null) "Download My Library first."
+                    else if (result.items.size > 200) "First 200 offline matches · $whenSaved. Refine the search."
+                    else "Offline · ${result.items.size} matches · $whenSaved")
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (current == generation) mutable.value = mutable.value.copy(loading = false,
+                    message = "Offline references unavailable. Refresh the download in My Library.")
+            }
+        }
+    }
+
     fun search() {
         val query = searchQueryForRequest(mutable.value.query)
         if (query.isEmpty()) { message("Type something to search."); return }

@@ -215,6 +215,9 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { EvidenceHook.event("keyboard search"); keyboard?.hide(); controller.search() }))
                     }
+                    if (!editing && state.hasDownload && state.library == org.blaykie.nativeapp.zotero.ZoteroLibrary.Personal) item {
+                        TextButton(onClick = { keyboard?.hide(); controller.searchOffline() }) { Text("Search offline references") }
+                    }
                     if (state.loading) item { CircularProgressIndicator() }
                     if (state.message.isNotEmpty()) item {
                         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -61,6 +61,24 @@ class LibraryToolsTest {
         assertEquals(standaloneReferences(listOf(item)), result)
     }
 
+    @Test fun offlinePickerLimitsMatchesAndIgnoresUnrelatedFields() {
+        val store = AccountStore(temp.root, cipher)
+        assertTrue(store.save(account(42)))
+        val tools = LibraryTools(store, ::ZoteroClient)
+        store.metadata.replace(42, { next, file -> store.publishMetadata(42, next, file) }) { write ->
+            write("""[{"key":"ABC12345","title":"Paper","creators":[{"lastName":"पटेल"}]}]""")
+            write("""[{"key":"XYZ12345","title":"Another paper","creators":[{"lastName":"पटेल"}]}]""")
+        }
+        runBlocking {
+            assertEquals("ABC12345", tools.offline(42, "पटेल", 1).items.single().key)
+            assertEquals(2, tools.offline(42, "पटेल").items.size)
+            assertTrue(tools.offline(42, "lastName").items.isEmpty())
+            assertTrue(store.metadata.exists())
+            tools.clear(42)
+            assertFalse(store.metadata.exists())
+        }
+    }
+
     @Test fun downloadSurvivesFailedRefreshAndNeverCrossesAccounts() {
         MockWebServer().use { server ->
             server.start()
