@@ -21,7 +21,7 @@ internal fun HomeScreen(documents: List<StoredDocument>, message: String, onAdd:
                         onOpen: (String) -> Unit, onRename: (String, String) -> Unit, onDelete: (String) -> Unit,
                         textSize: TextSize, extraStep: HomeExtraStep? = null,
                         libraryController: LibraryController, libraryGroupId: Long,
-                        onLibraryChoice: (Long) -> Unit, onSignIn: () -> Unit, onAllowEditing: () -> Unit,
+                        onLibraryChoice: (Long) -> Unit, onSignIn: () -> Unit, onAllowEditing: () -> Unit, onAllowNotes: () -> Unit,
                         selectedTab: RootTab, onSelectTab: (RootTab) -> Unit, screenName: String, update: UpdatePresentation,
                         settingsContent: @Composable () -> Unit) {
     val holder = rememberSaveableStateHolder()
@@ -46,7 +46,7 @@ internal fun HomeScreen(documents: List<StoredDocument>, message: String, onAdd:
                     when (tab) {
                         RootTab.DOCUMENTS -> DocumentsScreen(documents, message, onAdd, onOpen, onRename, onDelete,
                             textSize, extraStep, update)
-                        RootTab.LIBRARY -> LibraryScreen(libraryState, libraryController, onSignIn, onAllowEditing)
+                        RootTab.LIBRARY -> LibraryScreen(libraryState, libraryController, onSignIn, onAllowEditing, onAllowNotes)
                         RootTab.SETTINGS -> settingsContent()
                     }
                 }

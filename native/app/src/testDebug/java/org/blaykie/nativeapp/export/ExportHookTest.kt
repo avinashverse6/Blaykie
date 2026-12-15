@@ -26,7 +26,11 @@ class ExportHookTest {
         assertEquals("Test style", details.title)
         assertEquals("Language: xx-XX", details.languageSummary)
         assertEquals(0, details.legacyCount)
-        assertEquals(" Style: Test style. 0 earlier citation(s) left unchanged.", PlatformExportHook.completionSuffix(details))
+        assertEquals(" Style: Test style.", PlatformExportHook.completionSuffix(details))
+        assertEquals(" Style: Test style. One earlier citation was left unchanged.",
+            PlatformExportHook.completionSuffix(details.copy(legacyCount = 1)))
+        assertEquals(" Style: Test style. 2 earlier citations were left unchanged.",
+            PlatformExportHook.completionSuffix(details.copy(legacyCount = 2)))
         DocxProject(output)
         assertArrayEquals(before, source.readBytes())
         ZipFile(source).use { from -> ZipFile(output).use { to ->

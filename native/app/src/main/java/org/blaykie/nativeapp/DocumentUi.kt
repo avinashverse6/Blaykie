@@ -5,12 +5,19 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -22,11 +29,16 @@ internal fun documentMarkers(edits: List<EditOperation>): Map<Int, DocumentMarke
     edits.groupBy { it.block }.mapValues { (_, operations) ->
         DocumentMarker(operations.any { it.type == "edit" }, operations.count { it.type == "citation" })
     }
-internal fun documentSummary(citations: Int, edits: Int): String = "$citations citations added · $edits edits"
+internal fun documentCount(count: Int, singular: String): String = "$count ${if (count == 1) singular else singular + "s"}"
+internal fun documentSummary(citations: Int, edits: Int): String = "${documentCount(citations, "citation")} · ${documentCount(edits, "edit")}"
+internal fun showLegacyBanner(count: Int, dismissed: Boolean) = count > 0 && !dismissed
+internal fun legacyBannerText(count: Int): String =
+    if (count == 1) "1 citation in this file was added by an older version of Blaykie. Its data may be incomplete."
+    else "$count citations in this file were added by an older version of Blaykie. Their data may be incomplete."
 
 @Composable
 internal fun DocumentTopBar(filename: String, citations: Int, edits: Int, onClose: () -> Unit,
-                            onUndo: () -> Unit, onExport: () -> Unit, menu: @Composable () -> Unit = {}, extraSubtitle: @Composable () -> Unit = {}) {
+                            onUndo: () -> Unit, onExport: () -> Unit, menu: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
             Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Close")
@@ -34,8 +46,7 @@ internal fun DocumentTopBar(filename: String, citations: Int, edits: Int, onClos
         Column(Modifier.weight(1f)) {
             Text(filename, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(documentSummary(citations, edits), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            extraSubtitle()
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = onUndo, enabled = edits > 0, modifier = Modifier.size(48.dp)) {
             Icon(painterResource(R.drawable.ic_undo), contentDescription = "Undo")
@@ -43,6 +54,42 @@ internal fun DocumentTopBar(filename: String, citations: Int, edits: Int, onClos
         Button(onClick = onExport, modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape,
             contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Export", maxLines = 1) }
         menu()
+    }
+}
+
+// Identity matters when two identical actions happen within the timeout.
+internal class CitationNotice(val text: String)
+
+@Composable
+internal fun rememberCitationNotice(documentId: String?, error: String): MutableState<CitationNotice?> {
+    val notice = remember(documentId) { mutableStateOf<CitationNotice?>(null) }
+    val accessibility = LocalAccessibilityManager.current
+    val current = notice.value
+    LaunchedEffect(current, error) {
+        if (current == null) return@LaunchedEffect
+        if (error.isEmpty()) {
+            delay(accessibility?.calculateRecommendedTimeoutMillis(3_000L, containsText = true) ?: 3_000L)
+        }
+        if (notice.value === current) notice.value = null
+    }
+    return notice
+}
+
+@Composable
+internal fun DocumentSuccessBanner(message: String) {
+    DocumentTonalBanner {
+        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        Text(message, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+internal fun LegacyCitationsBanner(count: Int, onDismiss: () -> Unit) {
+    DocumentTonalBanner {
+        Text(legacyBannerText(count), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Dismiss") }
     }
 }
 
@@ -90,7 +137,7 @@ internal fun DocumentBlock(kind: String, text: String, marker: DocumentMarker?, 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (marker?.edited == true) DocumentChip("Edited")
                     val count = marker?.citations ?: 0
-                    if (count > 0) DocumentChip("$count citations")
+                    if (count > 0) DocumentChip(documentCount(count, "citation"))
                 }
             }
         }

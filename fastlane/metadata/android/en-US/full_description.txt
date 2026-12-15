@@ -1,8 +1,12 @@
 Blaykie helps you add citations and a reference list to a Word document on your Android device. Open a DOCX file, edit its paragraphs, find references in your personal Zotero library and export a new DOCX without changing the original.
 
-To search Zotero and recover references, sign in with Zotero or add an API key. Library data comes from api.zotero.org; sign-in uses www.zotero.org. Sign-in asks for read-only access. If you choose Allow editing to add items, Blaykie requests write access. A key you add yourself can have broader access.
+To search Zotero and recover references, sign in with Zotero or add an API key. Library data comes from api.zotero.org; sign-in uses www.zotero.org. Sign-in asks for read-only access. Allow editing requests write access for changes to your personal library. A key you add yourself can have broader access.
 
-Your Zotero key is stored encrypted on your phone and sent only to Zotero over HTTPS. When you add a reference by DOI, Blaykie sends only the DOI as reference data to api.crossref.org. Update checks use api.github.com; automatic checks can be turned off in Settings.
+Your Zotero key is stored encrypted on your phone and sent only to Zotero over HTTPS. Fetch details sends the selected identifier to Crossref (DOI), Open Library (ISBN), Europe PMC (PMID) or arXiv (arXiv ID). Barcode photos are decoded on this device. Review shared URLs before saving them to Zotero.
+
+Offline downloads contain encrypted personal reference metadata. Refresh or remove them under Library tools. Allow notes and editing requests both notes and write access. Saving a note sends its text to Zotero.
+
+Lookup hosts are api.crossref.org, openlibrary.org, www.ebi.ac.uk and export.arxiv.org. Update checks use api.github.com; automatic checks can be turned off in Settings.
 
 Documents are processed on your phone. Sharing or saving through another app or cloud provider may send them elsewhere. Links you choose to open use your browser.
 

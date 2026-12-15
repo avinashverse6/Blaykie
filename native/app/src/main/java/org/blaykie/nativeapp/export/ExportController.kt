@@ -33,6 +33,7 @@ internal enum class ExportPhase { IDLE, PREPARING, FALLBACK, CHOOSE, WAITING, WR
 internal data class ExportState(
     val phase: ExportPhase = ExportPhase.IDLE, val line: String = "match", val name: String = "",
     val message: String = "", val needsKey: Boolean = false, val omitted: Int = 0,
+    val isError: Boolean = false,
     val shareFile: File? = null, val styleTitle: String = "", val legacyCount: Int = 0, val languageSummary: String = "",
 ) { override fun toString() = "ExportState(redacted)" }
 private data class Prepared(val store: SessionStore, val project: DocxProject, val session: Session, val sourceUri: String, val name: String, val omitted: Int, val details: ExportDetails? = null)
@@ -89,7 +90,7 @@ internal class ExportController(private val context: Context, private val sessio
             if (token != preparationGeneration) return@launch
             client = null
             val ready = result.first
-            if (ready == null) mutable.value = mutable.value.copy(phase = ExportPhase.IDLE, message = result.second, needsKey = result.second.startsWith("Some earlier citations"))
+            if (ready == null) mutable.value = mutable.value.copy(phase = ExportPhase.IDLE, message = result.second, isError = !cancelled, needsKey = result.second.startsWith("Some earlier citations"))
             else {
                 prepared = ready
                 if (selection == null) {
@@ -186,10 +187,10 @@ internal class ExportController(private val context: Context, private val sessio
                 }
             }
             prepared = null
-            mutable.value = mutable.value.copy(phase = if (result.first == null) ExportPhase.IDLE else ExportPhase.DONE, message = result.second, shareFile = result.first)
+            mutable.value = mutable.value.copy(phase = if (result.first == null) ExportPhase.IDLE else ExportPhase.DONE, message = result.second, isError = result.first == null, shareFile = result.first)
         }
     }
-    fun message(value: String) { mutable.value = mutable.value.copy(message = value) }
+    fun message(value: String) { mutable.value = mutable.value.copy(message = value, isError = true) }
     fun reset() { if (mutable.value.phase in setOf(ExportPhase.IDLE, ExportPhase.DONE)) { prepared = null; mutable.value = ExportState() } }
     override fun onCleared() { client?.cancel(); scope.cancel() }
     class Factory(private val context: Context, private val sessions: SessionStore, private val accounts: AccountStore) : ViewModelProvider.Factory {

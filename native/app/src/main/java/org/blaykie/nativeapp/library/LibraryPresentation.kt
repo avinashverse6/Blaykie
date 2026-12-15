@@ -32,3 +32,12 @@ internal fun libraryAddVisible(route: LibraryRoute): Boolean = when (route) {
     else -> false
 }
 internal fun libraryQueryForRequest(query: String): String = query.trim()
+
+
+internal fun emptyLibraryText(node: BrowseNode, query: String, tag: String?): String = when {
+    query.isNotBlank() || tag != null -> "No items match your search or filters."
+    node is BrowseNode.Trash -> "Trash is empty."
+    node is BrowseNode.Publications -> "No publications yet."
+    node is BrowseNode.Collection -> "No items directly in this collection."
+    else -> "This library has no items yet."
+}

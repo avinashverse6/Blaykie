@@ -118,10 +118,10 @@ internal class ZoteroOAuthClient(
     private val timestampSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
 ) {
     /** Sign-in is read-only; writeAccess is only requested when the user allows editing. Groups stay read-only either way. */
-    fun authorizeUrl(requestToken: String, writeAccess: Boolean = false): String =
+    fun authorizeUrl(requestToken: String, writeAccess: Boolean = false, notesAccess: Boolean = false): String =
         "https://www.zotero.org/oauth/authorize" +
             "?oauth_token=${OAuth1.percentEncode(requestToken)}" +
-            "&name=Blaykie&library_access=1&notes_access=0&write_access=${if (writeAccess) 1 else 0}&all_groups=read"
+            "&name=Blaykie&library_access=1&notes_access=${if (notesAccess) 1 else 0}&write_access=${if (writeAccess) 1 else 0}&all_groups=read"
 
     fun requestToken(): OAuthResult<OAuthRequestToken> {
         val url = baseUrl + "request"

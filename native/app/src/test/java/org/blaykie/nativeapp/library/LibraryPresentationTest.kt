@@ -38,6 +38,14 @@ class LibraryPresentationTest {
         assertTrue(libraryTagActive("History"))
     }
 
+    @Test fun emptySearchDoesNotSuggestAddingToAnEmptyLibrary() {
+        val noMatch = "No items match your search or filters."
+        assertEquals(noMatch, emptyLibraryText(BrowseNode.All, "shah", null))
+        assertEquals(noMatch, emptyLibraryText(BrowseNode.Collection("x"), "", "History"))
+        assertEquals("Trash is empty.", emptyLibraryText(BrowseNode.Trash, "", null))
+        assertEquals("This library has no items yet.", emptyLibraryText(BrowseNode.All, " ", null))
+    }
+
     @Test fun searchTrimsRequestButNotTypedText() {
         val state = LibraryState(query = "  Thorat ")
         assertEquals("Thorat", libraryQueryForRequest(state.query))

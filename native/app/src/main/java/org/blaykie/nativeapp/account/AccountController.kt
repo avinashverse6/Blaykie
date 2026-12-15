@@ -56,6 +56,12 @@ internal data class AccountState(
 }
 internal fun redactedKeySuffix(key: String): String = if (key.length > 4) key.takeLast(4) else ""
 
+internal fun cancelKeyEntry(state: AccountState, fromFirstRun: Boolean): AccountState {
+    val stayOnWelcome = state.route == AccountRoute.FIRST_RUN || fromFirstRun
+    return state.copy(route = if (stayOnWelcome) AccountRoute.FIRST_RUN else AccountRoute.APP,
+        warning = false, message = "", details = "")
+}
+
 internal fun removalResult(state: AccountState, removed: Boolean): AccountState =
     if (removed) state.copy(route = AccountRoute.FIRST_RUN, checking = false, account = null, message = "", groupsCount = null)
     else state.copy(checking = false, message = "Could not remove the key. Please try again.")
@@ -112,7 +118,7 @@ internal class AccountController(private val store: AccountStore, private val lo
         groupsLoadedForUserId = -1
     }
 
-    fun startOAuth(writeAccess: Boolean = false) {
+    fun startOAuth(writeAccess: Boolean = false, notesAccess: Boolean = false) {
         val client = oauth ?: return
         if (mutable.value.checking || !gate.begin()) return
         mutable.value = mutable.value.copy(checking = true, message = "", details = "")
@@ -121,7 +127,7 @@ internal class AccountController(private val store: AccountStore, private val lo
             when (result) {
                 is OAuthResult.Success -> {
                     pendingOAuth = result.value
-                    mutable.value = mutable.value.copy(checking = false, authorizeUrl = client.authorizeUrl(result.value.token, writeAccess))
+                    mutable.value = mutable.value.copy(checking = false, authorizeUrl = client.authorizeUrl(result.value.token, writeAccess, notesAccess))
                 }
                 else -> mutable.value = mutable.value.copy(checking = false,
                     message = OAuthStage.RequestToken.message,
@@ -197,8 +203,8 @@ internal class AccountController(private val store: AccountStore, private val lo
                             details = "${OAuthStage.KeyCheck.step}: different user")
                         return@launch
                     }
-                    // OAuth only ever grants the read-only scopes Blaykie requested, so the
-                    // broader-access warning used for manually pasted keys does not apply here.
+                    // OAuth permissions were presented during authorization. The broader-access
+                    // warning is for keys pasted manually.
                     pending = AccountSecret(access.apiKey, result.secret.verified, access.username)
                     savePending()
                 }
@@ -212,9 +218,10 @@ internal class AccountController(private val store: AccountStore, private val lo
     fun cancelKey() {
         if (mutable.value.checking) return
         pending = null
-        mutable.value = mutable.value.copy(route = if (fromFirstRun) AccountRoute.FIRST_RUN else AccountRoute.APP, warning = false, message = "")
+        mutable.value = cancelKeyEntry(mutable.value, fromFirstRun)
     }
     fun skip() {
+        pendingOAuth = null
         scope.launch {
             if (withContext(Dispatchers.IO) { store.skip() }) mutable.value = mutable.value.copy(route = AccountRoute.APP, message = "")
             else mutable.value = mutable.value.copy(message = "Could not save your choice. Please try again.")
@@ -225,7 +232,9 @@ internal class AccountController(private val store: AccountStore, private val lo
         val key = value.trim()
         if (key.isEmpty()) { mutable.value = mutable.value.copy(message = "Paste your Zotero API key."); return }
         if (!gate.begin()) return
-        mutable.value = mutable.value.copy(checking = true, message = "")
+        // A late browser callback must not replace a manually chosen account.
+        pendingOAuth = null
+        mutable.value = mutable.value.copy(checking = true, message = "", details = "")
         scope.launch {
             val result = try { withContext(Dispatchers.IO) { logic.verify(key) } } finally { gate.end() }
             when (result) {

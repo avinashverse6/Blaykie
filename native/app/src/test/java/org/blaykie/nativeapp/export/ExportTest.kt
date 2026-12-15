@@ -42,6 +42,16 @@ class ExportTest {
         assertEquals(a.keys.toList(), b.keys.toList())
         for (name in a.keys) assertArrayEquals(name, a.getValue(name), b.getValue(name))
     }
+    @Test fun shareAndOpenOnlyAppearAfterSuccessfulExport() {
+        val file = temp.newFile()
+        val done = ExportState(phase = ExportPhase.DONE, shareFile = file)
+        assertTrue(done.canShare)
+        assertFalse(done.copy(shareFile = null).canShare)
+        for (phase in ExportPhase.values().filterNot { it == ExportPhase.DONE }) {
+            assertFalse(done.copy(phase = phase).canShare)
+        }
+    }
+
     @Test fun cslPreparationFailsClosedAndBuiltInFallbackIsExplicit() = kotlinx.coroutines.runBlocking {
         val source = file("source.docx"); val original = source.readBytes(); val project = DocxProject(source)
         val position = project.blockText(1).length
