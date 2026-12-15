@@ -16,11 +16,13 @@ class AccessibilityControlsTest {
         assertTrue(bar.contains("Text(tab.label,"))
     }
 
-    @Test fun exportRadioRowsAreSelectableAndKeepTheVisualButtonSize() {
+    @Test fun exportSpacingRowsHaveRadioSemanticsAndA48DpTouchTarget() {
         val export = source("export/ExportScreen.kt")
         assertTrue(export.contains("Column(Modifier.selectableGroup())"))
         assertTrue(export.contains("heightIn(min = 48.dp).selectable(selected = state.line == value"))
         assertTrue(export.contains("enabled = idle, role = Role.RadioButton, onClick = { controller.setLine(value) }"))
-        assertTrue(export.contains("enabled = idle, onClick = null, modifier = Modifier.size(48.dp)"))
+        assertTrue(export.contains("Icons.Filled.Check, contentDescription = null"))
+        assertTrue(export.contains("contentDescription = \"Back\""))
+        assertTrue(export.contains("liveRegion = LiveRegionMode.Polite"))
     }
 }

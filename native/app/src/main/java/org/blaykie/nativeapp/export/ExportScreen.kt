@@ -4,53 +4,121 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.blaykie.nativeapp.R
 import org.blaykie.nativeapp.docx.DocxProject
+import org.blaykie.nativeapp.documentCount
 
-@OptIn(ExperimentalMaterial3Api::class)
+private data class ExportSummary(val references: Int, val heading: Boolean, val tracked: Boolean, val zotero: Boolean)
+
+internal val ExportState.canShare: Boolean get() = phase == ExportPhase.DONE && shareFile != null
+
 @Composable
 internal fun ExportScreen(project: DocxProject, state: ExportState, controller: ExportController, onExport: () -> Unit, onClose: () -> Unit, onAddKey: () -> Unit, onShare: () -> Unit, onOpen: () -> Unit) {
-    var shareMenu by rememberSaveable { mutableStateOf(false) }
     val idle = state.phase == ExportPhase.IDLE || state.phase == ExportPhase.DONE
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Export a new .docx", style = MaterialTheme.typography.headlineSmall)
-        Text("Citations added now: ${project.citations().size}")
-        Text("Blaykie references in the file: ${project.presentKeys().size}")
-        val (removed, added) = project.editSummary()
-        Text("Your own edits: $removed character(s) removed, $added added. Citations never remove text.")
-        if (project.existingReferenceHeadings().isNotEmpty() && !project.hasBlaykieBibliography()) Text("Note: the file already has a References heading. Blaykie adds its own list at the end.")
-        if (project.hasTrackedChanges()) Text("Note: the file has tracked changes. Citations are inserted as normal text.")
-        if (project.hasZoteroFields()) Text("Zotero plugin citations are left untouched.")
-        if (state.omitted > 0) Text("References not found: ${state.omitted}")
-        Text("References line spacing", style = MaterialTheme.typography.titleSmall)
-        Column(Modifier.selectableGroup()) {
-            listOf("match" to "Like my document", "1.5" to "1.5 lines", "double" to "Double").forEach { (value, label) ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = state.line == value,
-                    enabled = idle, role = Role.RadioButton, onClick = { controller.setLine(value) })) {
-                    RadioButton(selected = state.line == value, enabled = idle, onClick = null, modifier = Modifier.size(48.dp))
-                    Text(label, modifier = Modifier.padding(top = 12.dp))
+    val exported = state.canShare
+    val (removed, added) = project.editSummary()
+    val citationCount = remember(project) { project.citations().size }
+    // Inspect a stable snapshot once per visit, independent of line-spacing changes.
+    val summary by produceState<ExportSummary?>(null, project) {
+        val snapshot = project.copyForBibliographyPreview()
+        value = withContext(Dispatchers.Default) {
+            ExportSummary(snapshot.presentKeys().size,
+                !snapshot.hasBlaykieBibliography() && snapshot.existingReferenceHeadings().isNotEmpty(),
+                snapshot.hasTrackedChanges(), snapshot.hasZoteroFields())
+        }
+    }
+    val scroll = rememberScrollState()
+    LaunchedEffect(state.message) {
+        if (state.message.isNotEmpty()) scroll.scrollTo(0)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val footerLimit = maxHeight * 0.5f
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose, enabled = idle, modifier = Modifier.size(48.dp)) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                }
+                Text("Export a DOCX copy", style = MaterialTheme.typography.titleMedium)
+            }
+            Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state.message.isNotEmpty() && state.phase != ExportPhase.FALLBACK) {
+                    Text(if (state.message == "Zotero error: 404") "User ID not found. Check your Zotero User ID." else state.message,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (state.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                }
+                if (!idle && state.phase != ExportPhase.FALLBACK) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (state.phase == ExportPhase.PREPARING) TextButton(onClick = controller::cancelLookup) { Text("Cancel lookup") }
+                if (state.needsKey) OutlinedButton(onClick = onAddKey) { Text("Add Zotero key") }
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(documentCount(citationCount, "citation") + " added", style = MaterialTheme.typography.titleSmall)
+                        Text(summary?.let { documentCount(it.references, "reference") + " in the document" } ?: "Checking references…",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (removed != 0 || added != 0) {
+                            Text(documentCount(added, "character") + " added · " + documentCount(removed, "character") + " removed",
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (summary?.heading == true) ExportNote("This document already has a References heading. Check for duplicate lists after export.")
+                if (summary?.tracked == true) ExportNote("The file has tracked changes. Citations are inserted as normal text.")
+                if (summary?.zotero == true) ExportNote("Zotero plugin citations are left untouched.")
+                if (state.omitted > 0) ExportNote("References not found: ${state.omitted}")
+                Text("References line spacing", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                Column(Modifier.selectableGroup()) {
+                    HorizontalDivider()
+                    listOf("match" to "Like my document", "1.5" to "1.5 lines", "double" to "Double").forEach { (value, label) ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = state.line == value,
+                            enabled = idle, role = Role.RadioButton, onClick = { controller.setLine(value) }).padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, modifier = Modifier.weight(1f))
+                            if (state.line == value) Icon(Icons.Filled.Check, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        }
+                        HorizontalDivider()
+                    }
+                }
+                PlatformExportHook.Summary(state)
+                Spacer(Modifier.height(4.dp))
+            }
+            HorizontalDivider()
+            Column(Modifier.fillMaxWidth().heightIn(max = footerLimit).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (exported) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onShare, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Share") }
+                        OutlinedButton(onClick = onOpen, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Open") }
+                    }
+                    TextButton(onClick = onExport, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Export again") }
+                } else {
+                    Button(enabled = idle, onClick = onExport, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Export now") }
                 }
             }
         }
-        if (state.phase != ExportPhase.FALLBACK && !idle) CircularProgressIndicator()
-        PlatformExportHook.Summary(state)
-        if (state.message.isNotEmpty()) Text(if (state.message == "Zotero error: 404") "User ID not found. Check your Zotero User ID." else state.message, style = MaterialTheme.typography.bodyMedium)
-        if (state.needsKey) Button(onClick = onAddKey) { Text("Add Zotero key") }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = idle, onClick = onExport) { Text("Export now") }
-            OutlinedButton(enabled = state.shareFile != null && idle, onClick = { shareMenu = true }) { Text("Share / open") }
-        }
-        if (state.phase == ExportPhase.PREPARING) TextButton(onClick = controller::cancelLookup) { Text("Cancel lookup") }
-        TextButton(enabled = idle, onClick = onClose) { Text("Close") }
     }
     PlatformExportHook.Fallback(state, controller::fallbackToApa, controller::cancelFallback)
-    if (shareMenu) AlertDialog(onDismissRequest = { shareMenu = false }, title = { Text("Share / open") }, text = { Text("Choose an action for the exported document.") }, confirmButton = {
-        TextButton(onClick = { shareMenu = false; onShare() }) { Text("Share") }
-    }, dismissButton = { TextButton(onClick = { shareMenu = false; onOpen() }) { Text("Open") } })
+}
+
+@Composable
+private fun ExportNote(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

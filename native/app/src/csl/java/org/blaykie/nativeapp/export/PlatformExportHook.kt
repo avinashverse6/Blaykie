@@ -19,10 +19,19 @@ internal object PlatformExportHook : ExportHook {
     override fun preparationFailed(state: ExportState) = org.blaykie.nativeapp.export.preparationFailed(state)
     override fun chooseBuiltIn(state: ExportState, omitted: Int) = org.blaykie.nativeapp.export.chooseBuiltIn(state, omitted)
     override fun cancelPreparation(state: ExportState) = org.blaykie.nativeapp.export.cancelPreparation(state)
+    private fun styleSummary(title: String, count: Int): String = when {
+        count <= 0 -> "Style: $title."
+        count == 1 -> "Style: $title. One earlier citation was left unchanged."
+        else -> "Style: $title. $count earlier citations were left unchanged."
+    }
+
     override fun completionSuffix(details: ExportDetails?) = if (details != null && details.title.isNotEmpty())
-        " Style: ${details.title}. ${details.legacyCount} earlier citation(s) left unchanged." else ""
+        " " + styleSummary(details.title, details.legacyCount) else ""
+
     @Composable override fun Summary(state: ExportState) {
-        if (state.styleTitle.isNotEmpty()) Text("Style: ${state.styleTitle}. Earlier citations left unchanged: ${state.legacyCount}")
+        if (state.styleTitle.isNotEmpty() && (state.phase != ExportPhase.DONE || state.isError)) {
+            Text(styleSummary(state.styleTitle, state.legacyCount))
+        }
         if (state.languageSummary.isNotEmpty()) Text(state.languageSummary)
     }
     @Composable override fun Fallback(state: ExportState, onConfirm: () -> Unit, onCancel: () -> Unit) {
