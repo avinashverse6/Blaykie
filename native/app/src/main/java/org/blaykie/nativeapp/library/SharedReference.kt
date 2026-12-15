@@ -1,6 +1,9 @@
 package org.blaykie.nativeapp.library
 
 import android.content.Intent
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
@@ -32,7 +35,8 @@ internal class ShareInbox : ViewModel() {
     var invalid by mutableStateOf(false)
         private set
     fun accept(intent: Intent) {
-        if (intent.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        if (intent.action != Intent.ACTION_SEND || intent.type != "text/plain" ||
+            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         pending = runCatching {
             val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: return@runCatching null
             if (text.length > 8192) return@runCatching null
@@ -49,18 +53,21 @@ internal fun ShareReview(inbox: ShareInbox, account: AccountSummary?, controller
     val shared = inbox.pending
     if (shared == null && !inbox.invalid) return
     val canWrite = account?.permissions?.personalWrite == true
-    val permission = if (account?.username.isNullOrBlank()) "Use a write-enabled key" else "Allow editing"
+    val needsKey = account?.username.isNullOrBlank() || org.blaykie.nativeapp.BuildConfig.ZOTERO_OAUTH_CLIENT_KEY.isBlank() ||
+        org.blaykie.nativeapp.BuildConfig.ZOTERO_OAUTH_CLIENT_SECRET.isBlank()
+    val permission = if (needsKey) "Use a write-enabled key" else "Allow editing"
     AlertDialog(onDismissRequest = inbox::dismiss,
         title = { Text(if (shared == null) "Unsupported share" else "Add to My Library?") },
         text = {
             Text(if (shared == null) "Share a web link, DOI, ISBN, PMID or arXiv ID."
                 else shared.source + "\n\n" + if (canWrite) "Review the link and remove private parameters before saving."
-                else "Write access is required. You can review the reference before saving.")
+                else "Write access is required. You can review the reference before saving.",
+                modifier = Modifier.verticalScroll(rememberScrollState()))
         },
         confirmButton = { TextButton(onClick = {
             when {
                 shared == null -> inbox.dismiss()
-                !canWrite -> if (account?.username.isNullOrBlank()) useKey() else allowEditing()
+                !canWrite -> if (needsKey) useKey() else allowEditing()
                 else -> {
                     inbox.dismiss()
                     openLibrary()

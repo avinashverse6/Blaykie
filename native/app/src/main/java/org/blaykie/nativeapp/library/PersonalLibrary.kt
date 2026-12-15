@@ -96,6 +96,8 @@ internal class PersonalLibrary(private val account: AccountSecret, val client: Z
     }
     fun create(resource: String, body: JsonObject, token: String) {
         checkWrite()
+        if (body.field("itemType") == "note" && !permissions.personalNotes)
+            throw LibraryProblem("Allow access to notes first.")
         client.createRecord(userId, apiKey, resource, JsonArray(listOf(body)).toString(), token).requireSaved()
     }
     fun notes(key: String): List<String> {

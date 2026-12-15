@@ -76,6 +76,42 @@ class LibraryToolsTest {
         assertEquals(standaloneReferences(listOf(item)), result)
     }
 
+    @Test fun personalLibraryWritesUseVersionChecksOrWriteTokensAndEnforcePermissions() {
+        MockWebServer().use { server ->
+            server.start()
+            val client = transport(server)
+            val readOnly = AccountSecret("read-only", VerifiedKey(42, KeyPermissions(true, false, false, false, false)))
+            val limited = PersonalLibrary(readOnly, client)
+            assertThrows(LibraryProblem::class.java) { limited.notes("ABC12345") }
+            assertThrows(LibraryProblem::class.java) { limited.update("collections", record, null) }
+            val noNotes = PersonalLibrary(AccountSecret("test", VerifiedKey(42,
+                KeyPermissions(true, false, false, true, false))), client)
+            assertThrows(LibraryProblem::class.java) {
+                noNotes.create("items", noteBody("Note", "ABC12345"), newWriteToken())
+            }
+            assertEquals(0, server.requestCount)
+            val lib = PersonalLibrary(account(42), client)
+            val created = MockResponse().setBody("""{"successful":{"0":{"key":"NOTE1234"}}}""")
+            server.enqueue(created)
+            val token = newWriteToken()
+            lib.create("items", noteBody("A < B", "ABC12345"), token)
+            val note = server.takeRequest()
+            assertEquals("POST", note.method)
+            assertEquals("/users/42/items", note.path)
+            assertEquals(token, note.getHeader("Zotero-Write-Token"))
+            assertEquals("ABC12345", Json.parseToJsonElement(note.body.readUtf8()).jsonArray.single().jsonObject.field("parentItem"))
+            server.enqueue(created)
+            lib.create("collections", buildJsonObject { put("name", "Thesis") }, newWriteToken())
+            assertEquals("/users/42/collections", server.takeRequest().path)
+            server.enqueue(MockResponse().setResponseCode(204))
+            lib.update("collections", record, null)
+            val delete = server.takeRequest()
+            assertEquals("DELETE", delete.method)
+            assertEquals("12", delete.getHeader("If-Unmodified-Since-Version"))
+            assertEquals("/users/42/collections/ABC12345", delete.path)
+        }
+    }
+
     @Test fun offlinePickerLimitsMatchesAndIgnoresUnrelatedFields() {
         val store = AccountStore(temp.root, cipher)
         assertTrue(store.save(account(42)))
