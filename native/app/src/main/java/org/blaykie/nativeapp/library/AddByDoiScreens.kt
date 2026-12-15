@@ -75,7 +75,7 @@ internal fun AddMenuSheet(controller: LibraryController, onDismiss: () -> Unit) 
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.large).padding(bottom = Space.large),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Add to My Library", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            AddMenuRow("Add by DOI", "Look up a reference using its DOI", R.drawable.ic_search, controller::openAddByDoi)
+            AddMenuRow("Add by identifier", "DOI, ISBN, PMID, arXiv or book barcode", R.drawable.ic_search, controller::openAddByDoi)
             AddMenuRow("Add manually", "Enter the reference details yourself", R.drawable.ic_document_plus, controller::openAddManually)
         }
     }
@@ -111,7 +111,7 @@ internal fun AddByDoiSheet(state: LibraryState, controller: LibraryController, o
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f).imePadding()) {
-            AddItemHeader(when { add.savedKey != null -> "Added to My Library"; add.draft != null -> "Review and save"; else -> "Add by DOI" }, { close() })
+            AddItemHeader(when { add.savedKey != null -> "Added to My Library"; add.draft != null -> "Review and save"; else -> "Add by identifier" }, { close() })
             when {
                 add.savedKey != null -> AddItemSuccess(add.savedKey, add.savedItem, controller::viewSavedItem, controller::addAnother, controller::closeAdd)
                 add.draft != null -> ReviewContent(state, controller, onCancel = { close() })
@@ -130,18 +130,23 @@ private fun EnterDoiContent(state: LibraryState, controller: LibraryController, 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             LineTextField(value = add.doi, onValueChange = controller::setDoi,
-                label = "DOI or doi.org link", singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = "DOI, ISBN, PMID or arXiv ID", singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
                 trailingIcon = if (add.doi.isNotEmpty()) { { IconButton(onClick = { controller.setDoi("") }) {
-                    Icon(painterResource(R.drawable.ic_close), "Clear DOI")
+                    Icon(painterResource(R.drawable.ic_close), "Clear identifier")
                 } } } else null)
-            TextButton(onClick = { clipboard.getText()?.text?.let(controller::setDoi) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Paste") }
+            if (!add.fetching) Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { clipboard.getText()?.text?.let(controller::setDoi) }) { Text("Paste") }
+                BookBarcodeButton(controller::setDoi)
+            }
             Surface(shape = RoundedCornerShape(16.dp), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("ⓘ", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.width(12.dp))
-                    Text("Blaykie will look up this DOI at Crossref (api.crossref.org). Only the DOI is sent as reference data.",
+                    val service = identify(add.doi)?.source?.service
+                    Text(if (service == null) "DOI · Crossref   •   ISBN · Open Library   •   PMID · Europe PMC   •   arXiv ID · arXiv"
+                        else "Fetch details sends this identifier to $service. Review the result before saving.",
                         style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
                 }
             }
@@ -188,6 +193,7 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
     var issue by rememberSaveable(base) { mutableStateOf(f["issue"].orEmpty()) }
     var pages by rememberSaveable(base) { mutableStateOf(f["pages"].orEmpty()) }
     var doi by rememberSaveable(base) { mutableStateOf(f["DOI"].orEmpty()) }
+    var isbn by rememberSaveable(base) { mutableStateOf(f["ISBN"].orEmpty()) }
     var url by rememberSaveable(base) { mutableStateOf(f["url"].orEmpty()) }
     var publisher by rememberSaveable(base) { mutableStateOf(f["publisher"].orEmpty()) }
     var abstract by rememberSaveable(base) { mutableStateOf(f["abstractNote"].orEmpty()) }
@@ -200,6 +206,7 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
     fun edited(): ItemDraft {
         val fields = LinkedHashMap(base.fields)
         fun set(name: String, value: String) { if (value.isBlank()) fields.remove(name) else fields[name] = value }
+        if (itemType == "book") set("ISBN", isbn)
         set("title", title); set("date", date); set("publicationTitle", publication)
         set("volume", volume); set("issue", issue); set("pages", pages)
         set("DOI", doi); set("url", url); set("publisher", publisher); set("abstractNote", abstract)
@@ -265,6 +272,7 @@ private fun ReviewContent(state: LibraryState, controller: LibraryController, on
             item {
                 AddItemSection("Details") {
                     ReviewField(date, "Date") { date = it }
+                    if (itemType == "book") ReviewField(isbn, "ISBN") { isbn = it }
                     ReviewField(volume, "Volume") { volume = it }
                     ReviewField(issue, "Issue") { issue = it }
                     ReviewField(publication, "Publication") { publication = it }

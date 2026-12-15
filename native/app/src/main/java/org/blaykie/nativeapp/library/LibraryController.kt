@@ -17,11 +17,9 @@ import kotlinx.serialization.json.contentOrNull
 import org.blaykie.nativeapp.account.AccountRead
 import org.blaykie.nativeapp.account.AccountStore
 import org.blaykie.nativeapp.crossref.CrossrefClient
-import org.blaykie.nativeapp.crossref.CrossrefResult
 import org.blaykie.nativeapp.crossref.ItemDraft
 import org.blaykie.nativeapp.crossref.buildItemJson
 import org.blaykie.nativeapp.crossref.canonicalDoi
-import org.blaykie.nativeapp.crossref.crossrefToDraft
 import org.blaykie.nativeapp.zotero.BrowseNode
 import org.blaykie.nativeapp.zotero.BrowseQuery
 import org.blaykie.nativeapp.zotero.BrowseSort
@@ -519,31 +517,24 @@ internal class LibraryController(private val accounts: AccountStore,
             collectionKey = current.collectionKey, collectionName = current.collectionName))
     }
 
-    fun setDoi(value: String) { mutable.value = mutable.value.copy(add = mutable.value.add.copy(doi = value, error = null)) }
+    fun setDoi(value: String) {
+        if (!mutable.value.add.fetching) mutable.value = mutable.value.copy(add = mutable.value.add.copy(doi = value.take(512), error = null))
+    }
 
     fun fetchDetails() {
-        val input = mutable.value.add.doi
-        val canonical = canonicalDoi(input)
-        if (canonical == null) {
-            mutable.value = mutable.value.copy(add = mutable.value.add.copy(error = "That does not look like a DOI."))
+        val add = mutable.value.add
+        if (!add.open || add.fetching || add.saving) return
+        val id = identify(add.doi)
+        if (id == null) {
+            mutable.value = mutable.value.copy(add = add.copy(error = "Enter a valid DOI, ISBN, PMID or arXiv ID."))
             return
         }
-        mutable.value = mutable.value.copy(add = mutable.value.add.copy(fetching = true, error = null, draft = null))
+        val pending = add.copy(fetching = true, error = null, draft = null)
+        mutable.value = mutable.value.copy(add = pending)
         scope.launch {
-            val result = withContext(Dispatchers.IO) { crossrefFactory().fetch(canonical) }
-            mutable.value = when (result) {
-                is CrossrefResult.Success -> mutable.value.copy(
-                    add = mutable.value.add.copy(fetching = false,
-                        draft = crossrefToDraft(result.work)))
-                is CrossrefResult.NotFound -> mutable.value.copy(
-                    add = mutable.value.add.copy(fetching = false, error = "DOI not found in Crossref"))
-                is CrossrefResult.HttpError -> mutable.value.copy(
-                    add = mutable.value.add.copy(fetching = false, error = "Crossref lookup failed: HTTP ${result.status}"))
-                is CrossrefResult.NetworkFailure -> mutable.value.copy(
-                    add = mutable.value.add.copy(fetching = false, error = "Crossref lookup failed. Check your connection."))
-                is CrossrefResult.Malformed -> mutable.value.copy(
-                    add = mutable.value.add.copy(fetching = false, error = "Crossref returned invalid data."))
-            }
+            val result = withContext(Dispatchers.IO) { lookupReference(id, crossrefFactory) }
+            if (mutable.value.add === pending) mutable.value = mutable.value.copy(
+                add = pending.copy(fetching = false, draft = result.draft, error = result.error))
         }
     }
 
