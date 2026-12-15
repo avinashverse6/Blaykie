@@ -142,7 +142,8 @@ class ZoteroClient private constructor(private val calls: Call.Factory, private 
             is ZoteroResult.RateLimited -> paged
             is ZoteroResult.HttpError -> paged
         }
-    internal fun requestPaged(path: List<String>, params: Map<String, String>, apiKey: String): ZoteroResult<PagedBody> {
+    internal fun requestPaged(path: List<String>, params: Map<String, String>, apiKey: String,
+                              maxBytes: Long? = null): ZoteroResult<PagedBody> {
         val url = BASE.newBuilder().apply {
             path.forEach { addPathSegment(it) }
             params.forEach { (key, value) -> addQueryParameter(key, value) }
@@ -184,8 +185,13 @@ class ZoteroClient private constructor(private val calls: Call.Factory, private 
                     if (it.code == 401 || it.code == 403) return ZoteroResult.InvalidKey
                     if (!it.isSuccessful) return ZoteroResult.HttpError(it.code)
                     pendingWaitSeconds = delay
-                    return try { ZoteroResult.Success(PagedBody(it.body?.string() ?: "", it.header("Total-Results")?.toIntOrNull(),
-                        it.header("Last-Modified-Version")?.toLongOrNull())) } catch (_: IOException) {
+                    return try {
+                        val body = it.body
+                        if (maxBytes != null && body?.source()?.request(maxBytes + 1) == true)
+                            return ZoteroResult.HttpError(413)
+                        ZoteroResult.Success(PagedBody(body?.string().orEmpty(), it.header("Total-Results")?.toIntOrNull(),
+                            it.header("Last-Modified-Version")?.toLongOrNull()))
+                    } catch (_: IOException) {
                         if (cancelled) ZoteroResult.Cancelled else ZoteroResult.NetworkFailure
                     }
                 }

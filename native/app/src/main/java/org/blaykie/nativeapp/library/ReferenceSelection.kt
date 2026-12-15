@@ -71,16 +71,17 @@ internal fun ReferenceSelection(entries: List<ZoteroItem>, hint: String) {
     Column(Modifier.fillMaxSize()) {
         Text(hint, style = MaterialTheme.typography.bodySmall)
         Row {
-            TextButton(onClick = { distinct.take(500).forEach { selected[it.key] = true } }) {
+            TextButton(onClick = { selected.clear(); distinct.take(500).forEach { selected[it.key] = true } }) {
                 Text(if (distinct.size > 500) "Select first 500" else "Select all")
             }
             TextButton(onClick = { selected.clear() }) { Text("Clear") }
         }
+        if (selected.size == 500) Text("Up to 500 references per list.", style = MaterialTheme.typography.bodySmall)
         LazyColumn(Modifier.weight(1f)) {
             items(distinct, key = { it.key }) { item ->
                 val checked = selected[item.key] == true
                 val data = remember(item) { item.citationItem() }
-                Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = {
+                Row(Modifier.fillMaxWidth().toggleable(checked, enabled = checked || selected.size < 500, role = Role.Checkbox, onValueChange = {
                     if (it) selected[item.key] = true else selected.remove(item.key)
                 }).padding(vertical = 12.dp)) {
                     Checkbox(checked, onCheckedChange = null)

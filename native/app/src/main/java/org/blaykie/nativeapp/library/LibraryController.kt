@@ -194,8 +194,12 @@ internal class LibraryController(private val accounts: AccountStore,
     internal val tools = LibraryTools(accounts, clientFactory)
     private val cache = LibraryCache()
 
-    fun refreshAfterWrite() {
+    fun refreshAfterWrite(resetRoot: Boolean = false) {
         cache.clear()
+        if (resetRoot) {
+            openLibrary(ZoteroLibrary.Personal)
+            return
+        }
         if (mutable.value.route is LibraryRoute.Detail) back()
         if (mutable.value.route is LibraryRoute.Node) loadFirstPage()
         retryCollections()

@@ -16,9 +16,11 @@ internal fun ReferenceEditor(tools: LibraryTools, task: ToolTask, user: Long, it
                              collections: List<ZoteroCollection>?, done: () -> Unit) {
     var original by remember { mutableStateOf<JsonObject?>(null) }
     val changes = remember { mutableStateMapOf<String, String>() }
+    val names = remember { mutableStateMapOf<NameField, String>() }
     LaunchedEffect(itemKey) { task.launch { original = tools.run(user) { it.record("items", itemKey) } } }
     val record = original ?: return
-    fun save(patch: JsonObject) = task.launch(write = true) {
+    fun save(buildPatch: () -> JsonObject) = task.launch(write = true) {
+        val patch = buildPatch()
         tools.run(user) { it.update("items", record, patch) }
         done()
     }
@@ -30,7 +32,7 @@ internal fun ReferenceEditor(tools: LibraryTools, task: ToolTask, user: Long, it
             for (collection in collections) {
                 val member = collection.key in members
                 ToolAction((if (member) "Remove from " else "Add to ") + collection.name, !task.busy) {
-                    save(membershipPatch(record, collection.key, !member))
+                    save { membershipPatch(record, collection.key, !member) }
                 }
             }
         } else {
@@ -40,8 +42,26 @@ internal fun ReferenceEditor(tools: LibraryTools, task: ToolTask, user: Long, it
                     if (it == record.field(field)) changes.remove(field) else changes[field] = it
                 }, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, enabled = !task.busy)
             }
-            Button(onClick = { save(metadataPatch(record, changes)) }, modifier = Modifier.fillMaxWidth(),
-                enabled = !task.busy && changes.isNotEmpty() && changes["title"]?.isBlank() != true) { Text("Save to Zotero") }
+            val creators = (record["creators"] as? JsonArray).orEmpty()
+            if (creators.isNotEmpty()) {
+                var expanded by remember { mutableStateOf(false) }
+                ToolAction("Creators (${creators.size})") { expanded = !expanded }
+                if (expanded) creators.forEachIndexed { index, value ->
+                    val creator = value.jsonObject
+                    Text("${index + 1}. ${creator.field("creatorType")}", style = MaterialTheme.typography.titleSmall)
+                    for ((key, label) in listOf("firstName" to "Given name", "lastName" to "Family name", "name" to "Name")) {
+                        if (key !in creator) continue
+                        val field = NameField(index, key)
+                        OutlinedTextField(names[field] ?: creator.field(key), {
+                            if (it == creator.field(key)) names.remove(field) else names[field] = it
+                        }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !task.busy,
+                            label = { Text(label) }, isError = key != "firstName" && names[field]?.isBlank() == true)
+                    }
+                }
+            }
+            Button(onClick = { save { metadataPatch(record, changes, names) } }, modifier = Modifier.fillMaxWidth(),
+                enabled = !task.busy && (changes.isNotEmpty() || names.isNotEmpty()) && changes["title"]?.isBlank() != true &&
+                    names.none { it.key.field != "firstName" && it.value.isBlank() }) { Text("Save to Zotero") }
         }
         Spacer(Modifier.height(18.dp))
     }
@@ -51,7 +71,7 @@ internal fun ReferenceEditor(tools: LibraryTools, task: ToolTask, user: Long, it
 internal fun ReferenceNotes(tools: LibraryTools, task: ToolTask, user: Long, itemKey: String, write: Boolean) {
     var notes by remember { mutableStateOf<List<String>>(emptyList()) }
     var draft by remember { mutableStateOf("") }
-    val token = remember(draft) { newWriteToken() }
+    val token = remember(draft) { lazy { newWriteToken() } }
     suspend fun load() {
         notes = tools.run(user) { library ->
             library.notes(itemKey).map { Html.fromHtml(it, Html.FROM_HTML_MODE_COMPACT).toString().trim() }
@@ -65,7 +85,7 @@ internal fun ReferenceNotes(tools: LibraryTools, task: ToolTask, user: Long, ite
             Button(enabled = draft.isNotBlank() && !task.busy, onClick = {
                 val body = noteBody(draft, itemKey)
                 task.launch(write = true) {
-                    tools.run(user) { it.create("items", body, token) }
+                    tools.run(user) { it.create("items", body, token.value) }
                     draft = ""
                     load()
                 }
@@ -84,7 +104,7 @@ internal fun CollectionEditor(tools: LibraryTools, task: ToolTask, user: Long,
     var target by remember { mutableStateOf<JsonObject?>(null) }
     var name by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
-    val token = remember(name, parent) { newWriteToken() }
+    val token = remember(name, parent) { lazy { newWriteToken() } }
     val record = target
     val parentName = collections.find { it.key == parent }?.name
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,7 +119,7 @@ internal fun CollectionEditor(tools: LibraryTools, task: ToolTask, user: Long,
             }
             task.launch(write = true) {
                 tools.run(user) {
-                    if (record == null) it.create("collections", patch, token)
+                    if (record == null) it.create("collections", patch, token.value)
                     else it.update("collections", record, patch)
                 }
                 done()

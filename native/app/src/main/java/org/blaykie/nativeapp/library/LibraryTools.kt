@@ -28,6 +28,7 @@ internal class LibraryTools(private val accounts: AccountStore, private val fact
             }) { append ->
                 var start = 0
                 var version: Long? = null
+                var expectedTotal: Int? = null
                 var size = 0L
                 val keys = hashSetOf<String>()
                 do {
@@ -35,11 +36,13 @@ internal class LibraryTools(private val accounts: AccountStore, private val fact
                     val page = library.read(listOf("items", "top"), mapOf("start" to start.toString(), "limit" to "100",
                         "sort" to "dateAdded", "direction" to "asc", "format" to "json"))
                     val total = page.totalResults ?: throw LibraryProblem("Zotero did not report a library size.")
-                    if (page.version == null || (version != null && page.version != version))
+                    if (page.version == null || (version != null && page.version != version) ||
+                        (expectedTotal != null && total != expectedTotal))
                         throw LibraryProblem("The library changed during download. Try again.")
                     version = page.version
+                    expectedTotal = total
                     val rows = Json.parseToJsonElement(page.body).jsonArray
-                    if (rows.isEmpty() && start < total) throw LibraryProblem("Incomplete download. Try again.")
+                    if (start + rows.size > total || (rows.isEmpty() && start < total)) throw LibraryProblem("Incomplete download. Try again.")
                     val records = rows.mapNotNull { entry ->
                         val raw = entry.jsonObject.getValue("data").jsonObject
                         if (raw.field("itemType") in setOf("attachment", "annotation", "note")) return@mapNotNull null

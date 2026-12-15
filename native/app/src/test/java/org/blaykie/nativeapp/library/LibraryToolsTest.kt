@@ -54,6 +54,21 @@ class LibraryToolsTest {
         assertEquals(setOf("collections"), add.keys)
     }
 
+    @Test fun creatorEditPreservesOrderRolesAndOrganisations() {
+        val data = Json.parseToJsonElement("""{"creators":[
+            {"creatorType":"author","firstName":"A","lastName":"Old"},
+            {"creatorType":"editor","name":"ગુજરાત"}
+        ]}""").jsonObject
+        val patch = metadataPatch(data, emptyMap(), mapOf(NameField(0, "lastName") to "Patel"))
+        val creators = patch.getValue("creators").jsonArray
+        assertEquals("Patel", creators[0].jsonObject.field("lastName"))
+        assertEquals("author", creators[0].jsonObject.field("creatorType"))
+        assertEquals(data.getValue("creators").jsonArray[1], creators[1])
+        assertThrows(IllegalArgumentException::class.java) {
+            metadataPatch(data, emptyMap(), mapOf(NameField(1, "creatorType") to "author"))
+        }
+    }
+
     @Test fun standaloneBibliographyUsesExistingApaAndDeduplicates() {
         val item = ZoteroItem("ABC12345", record)
         val result = standaloneReferences(listOf(item, item))

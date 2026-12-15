@@ -37,7 +37,21 @@ internal val editableFields = linkedMapOf(
     "pages" to "Pages", "language" to "Language", "abstractNote" to "Abstract", "extra" to "Extra"
 )
 
-internal fun metadataPatch(data: JsonObject, edits: Map<String, String>): JsonObject = buildJsonObject {
+internal data class NameField(val index: Int, val field: String)
+
+internal fun metadataPatch(data: JsonObject, edits: Map<String, String>,
+                           names: Map<NameField, String> = emptyMap()): JsonObject = buildJsonObject {
+    if (names.isNotEmpty()) {
+        // Zotero replaces the entire creator array. Keep every other role, name and position.
+        val creators = data.getValue("creators").jsonArray.toMutableList()
+        for ((key, value) in names) {
+            val creator = creators[key.index].jsonObject
+            require(key.field in listOf("firstName", "lastName", "name") && key.field in creator)
+            require(key.field == "firstName" || value.isNotBlank())
+            creators[key.index] = JsonObject(creator + (key.field to JsonPrimitive(value)))
+        }
+        put("creators", JsonArray(creators))
+    }
     for ((name, value) in edits) {
         require(name in editableFields && name in data)
         if (value != data.field(name)) {
@@ -65,7 +79,9 @@ internal class PersonalLibrary(private val account: AccountSecret, val client: Z
         if (!permissions.personalWrite) throw LibraryProblem("Allow editing to make changes in My Library.")
     }
     fun read(path: List<String>, params: Map<String, String> = emptyMap()): ZoteroClient.PagedBody {
-        val result = client.requestPaged(listOf("users", userId.toString()) + path, params, apiKey)
+        val result = client.requestPaged(listOf("users", userId.toString()) + path, params, apiKey, maxBytes = 4L * 1024 * 1024)
+        if (result is ZoteroResult.HttpError && result.status == 413)
+            throw LibraryProblem("This page exceeds the 4 MiB download limit.")
         if (result !is ZoteroResult.Success) throw LibraryProblem(libraryError("Couldn't load from Zotero", result))
         return result.value
     }

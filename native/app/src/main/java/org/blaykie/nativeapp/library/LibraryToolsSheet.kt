@@ -81,8 +81,7 @@ internal fun LibraryToolsSheet(state: LibraryState, controller: LibraryControlle
             if (id != null && grant != null) key(page) {
                 val done: () -> Unit = {
                     dismiss()
-                    if (page == Tool.Collections) controller.openLibrary(ZoteroLibrary.Personal)
-                    controller.refreshAfterWrite()
+                    controller.refreshAfterWrite(resetRoot = page == Tool.Collections)
                 }
                 when (page) {
                     Tool.Menu -> Column(Modifier.verticalScroll(rememberScrollState())) {
