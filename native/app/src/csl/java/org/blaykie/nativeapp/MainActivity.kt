@@ -19,6 +19,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModelProvider
+import org.blaykie.nativeapp.library.ShareInbox
+import org.blaykie.nativeapp.library.ShareReview
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -144,7 +146,8 @@ class MainActivity : ComponentActivity() {
         val accountStore = AccountStore(filesDir, AndroidKeyCipher())
         val account = ViewModelProvider(this, AccountController.Factory(accountStore))[AccountController::class.java]
         accountController = account
-        account.handleOAuthCallback(intent.data)
+        if (savedInstanceState == null) ViewModelProvider(this)[ShareInbox::class.java].accept(intent)
+        if (intent.action != Intent.ACTION_SEND) account.handleOAuthCallback(intent.data)
         val citationSearch = ViewModelProvider(this, CitationSearchController.Factory(accountStore))[CitationSearchController::class.java]
         val exportController = ViewModelProvider(this, ExportController.Factory(applicationContext, sessions, accountStore))[ExportController::class.java]
         setContent {
@@ -215,7 +218,8 @@ class MainActivity : ComponentActivity() {
         EvidenceHook.event("activity new intent")
         super.onNewIntent(intent)
         setIntent(intent)
-        accountController?.handleOAuthCallback(intent.data)
+        ViewModelProvider(this)[ShareInbox::class.java].accept(intent)
+        if (intent.action != Intent.ACTION_SEND) accountController?.handleOAuthCallback(intent.data)
     }
 }
 
@@ -354,6 +358,15 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         EvidenceHook.event("route ${target.name}")
         if (screen in setOf(Screen.DOCUMENT, Screen.MOBILE_VIEW) && target != screen && !loading) session?.let(::recordDocumentState)
         screen = target; screenName = target.name
+    }
+    val inbox = remember(context) { ViewModelProvider(context as ComponentActivity)[ShareInbox::class.java] }
+    if (!loading && !accountState.checking && !searchState.open && (inbox.pending != null || inbox.invalid)) {
+        val library by libraryController.state.collectAsState()
+        if (!library.add.open && !library.manual.open && !library.showAddMenu && !library.showPermissionSheet) {
+            ShareReview(inbox, accountState.account, libraryController,
+                allowEditing = { account.startOAuth(writeAccess = true) }, useKey = { account.openKey(false) },
+                openLibrary = { navigate(Screen.HOME); selectedTab = RootTab.LIBRARY })
+        }
     }
     val draftSaver = writer.saver
     val saveFailed by writer.failed.collectAsState()

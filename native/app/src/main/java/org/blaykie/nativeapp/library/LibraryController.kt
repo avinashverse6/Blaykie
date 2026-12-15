@@ -492,6 +492,13 @@ internal class LibraryController(private val accounts: AccountStore,
     fun dismissAddMenu() { mutable.value = mutable.value.copy(showAddMenu = false) }
     fun dismissPermissionSheet() { mutable.value = mutable.value.copy(showPermissionSheet = false) }
 
+    fun openSharedReference(shared: SharedReference) {
+        openLibrary(ZoteroLibrary.Personal)
+        openAddByDoi()
+        mutable.value = mutable.value.copy(add = if (shared.identifier) AddState(open = true, doi = shared.source)
+            else AddState(open = true, draft = shared.draft()))
+    }
+
     fun openAddByDoi() {
         val route = mutable.value.route
         val (key, name) = when (route) {
