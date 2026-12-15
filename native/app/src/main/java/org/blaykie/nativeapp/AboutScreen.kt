@@ -40,6 +40,7 @@ internal object AboutInfo {
         AboutLibrary("AndroidX Compose UI", "Apache-2.0", "https://github.com/androidx/androidx"),
         AboutLibrary("AndroidX Compose Material 3", "Apache-2.0", "https://github.com/androidx/androidx"),
         AboutLibrary("AndroidX DataStore Preferences", "Apache-2.0", "https://github.com/androidx/androidx"),
+        AboutLibrary("ZXing Core 3.5.3", "Apache-2.0", "https://github.com/zxing/zxing/tree/zxing-3.5.3"),
         AboutLibrary("OkHttp", "Apache-2.0", "https://github.com/square/okhttp"),
         AboutLibrary("kotlinx.serialization JSON", "Apache-2.0", "https://github.com/Kotlin/kotlinx.serialization"),
         AboutLibrary("Kotlin standard library", "Apache-2.0", "https://github.com/JetBrains/kotlin"),
@@ -92,7 +93,7 @@ internal fun AboutScreen(onBack: () -> Unit, update: UpdatePresentation) {
             SettingsCard {
                 SelectionContainer { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(AboutInfo.privacy, style = MaterialTheme.typography.bodyMedium)
-                    Text("Your key is sent only to Zotero over HTTPS. Library data comes from api.zotero.org; sign-in uses www.zotero.org. Sign-in asks for read-only access. Allow editing requests write access to add items; a key you add yourself can have broader access.\n\nWhen you add a reference by DOI, only the DOI is sent as reference data to api.crossref.org. Update checks use api.github.com; automatic checks can be turned off in Settings.\n\nDocuments are processed on your phone. Sharing or saving through another app or cloud provider may send them elsewhere. Links open in your browser.", style = MaterialTheme.typography.bodyMedium)
+                    Text("Your key is sent only to Zotero over HTTPS. Library data comes from api.zotero.org; sign-in uses www.zotero.org. Sign-in asks for read-only access. Allow editing requests write access to your personal library. A key you enter may have broader access.\n\nFetch details sends the selected identifier to Crossref (DOI), Open Library (ISBN), Europe PMC (PMID) or arXiv (arXiv ID). Barcode photos are decoded on this device. Review shared URLs before saving them to Zotero.\n\nOffline downloads contain encrypted personal reference metadata. Refresh or remove them under Library tools. Allow notes and editing requests both notes and write access. Saving a note sends its text to Zotero.\n\nLookup hosts are api.crossref.org, openlibrary.org, www.ebi.ac.uk and export.arxiv.org. Update checks use api.github.com; automatic checks can be turned off in Settings.\n\nDocuments are processed on your phone. Sharing or saving through another app or cloud provider may send them elsewhere. Links open in your browser.", style = MaterialTheme.typography.bodyMedium)
                 } }
             }
             AboutExtraCredits()

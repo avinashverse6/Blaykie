@@ -203,8 +203,8 @@ internal class AccountController(private val store: AccountStore, private val lo
                             details = "${OAuthStage.KeyCheck.step}: different user")
                         return@launch
                     }
-                    // OAuth only ever grants the read-only scopes Blaykie requested, so the
-                    // broader-access warning used for manually pasted keys does not apply here.
+                    // OAuth permissions were presented during authorization. The broader-access
+                    // warning is for keys pasted manually.
                     pending = AccountSecret(access.apiKey, result.secret.verified, access.username)
                     savePending()
                 }

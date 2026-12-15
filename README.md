@@ -82,25 +82,40 @@ APA 7 is built in and works out of the box. If your field uses something else, y
 
 ## How is this different?
 
-Short answer: Blaykie is for **placing citations into your Word file on a phone**. It is not a library manager and not a word processor.
+Blaykie focuses on **placing citations into your Word file on a phone**. It also supports common personal-library tasks.
 
 | | **Blaykie** | **Zotero for Android** | **Word mobile app** |
 |---|---|---|---|
 | Insert a citation from your Zotero library into your Word file on the phone | Yes | Not listed among its features | Not available, as far as we know |
 | Bibliography built and updated automatically | Yes | Not listed among its features | Not available, as far as we know |
 | Hanging indent and italics in the bibliography | Yes | Not listed among its features | Manual formatting |
-| Manage and organise your library, read and annotate PDFs | No | Yes | No |
+| Organise collections and edit personal references | Yes | Yes | No |
+| Read and annotate PDFs | No | Yes | No |
 | Full word processing (tables, review tools, and more) | No | No | Yes |
 
 *Comparison based on public documentation as of November 2026. Apps change, so please check each app's current features. Zotero's documentation describes inserting items into a word processor as something done from the Zotero desktop app, with the word-processor plugin.*
 
 Blaykie works best **together** with the apps above: keep your library in Zotero, write in Word, and use Blaykie to put the citations in when you are on your phone.
 
+## Library tools
+
+These features are in testing on the library-tools branch. In **Library**, open the three-dot menu. The available actions depend on the current library, selected item and account permissions. Group libraries remain read-only.
+
+- **Add by identifier** under **+** accepts DOI, ISBN, PMID, arXiv IDs and supported links. Scan a book's EAN-13 barcode with the system camera or type the number. Check publisher data, author names and item type before saving. Some services return a single display name per author.
+- **Share to Blaykie** from a browser accepts plain text containing a link or identifier. For webpages, check the title and URL and remove any private query parameters before saving. It does not scrape pages or capture PDFs.
+- **Edit reference** lets you change existing fields and creator names. If another device has changed the record, refresh and review the newer version before retrying. Changes do not rewrite existing document sessions.
+- **Manage collections** creates, renames and deletes collections and subcollections. Use **Change collections** on an item to add or remove its membership. Deleting a collection removes its subcollections across devices and leaves the items in My Library.
+- **Reference notes** displays up to 100 child notes as text. Adding a plain-text note requires notes and write access. Existing rich notes cannot be edited here.
+- **Offline references** downloads an encrypted copy of personal reference metadata, up to 10,000 records or 12 MiB, with a 4 MiB limit per network page. This excludes attachments, notes, tags, collections and abstracts. Refresh manually after changes. Use **Search offline references** in the citation picker for up to 200 matches. Other actions such as refreshing references during export can still require a connection.
+- **Create bibliography** works with loaded or downloaded items. Select up to 500 to copy a plain-text list in built-in APA 7, independently of your document's style.
+
 ## Privacy and safety
 
 - Blaykie includes no analytics. Your personal Zotero key is encrypted using Android Keystore and sent to `api.zotero.org` to authenticate requests. Searching sends search terms. Adding or editing items sends the metadata you submit and needs write permission. Read-only keys work for reading.
 - Key setup opens Zotero in your browser. Builds configured for OAuth also use `www.zotero.org` for authorization and token exchange. Treat the app's OAuth client credentials as public because APKs contain them. Never use personal API keys as build credentials.
-- DOI lookup sends the DOI to `api.crossref.org`. Manual and enabled automatic update checks request the latest release from `api.github.com`. Following release links opens GitHub. Services receive normal connection information such as your IP address.
+- **Fetch details** sends the identifier to `api.crossref.org` (DOI), `openlibrary.org` (ISBN), `www.ebi.ac.uk` (Europe PMC for PMID) or `export.arxiv.org` (arXiv). The system camera receives a temporary photo destination. Blaykie decodes the photo locally and attempts to delete it after scanning.
+- Saving references, collection changes and notes sends the submitted data to Zotero. Notes access is requested separately from initial sign-in. Shared links require review. Remove offline metadata under **Offline references**. Removing the account clears its offline download.
+- Manual and enabled automatic update checks request the latest release from `api.github.com`. Following release links opens GitHub. Services receive normal connection information such as your IP address.
 - Imported DOCX files and session journals are stored locally. Export to a **new** destination. Exported files can include citation metadata and existing document content. A cloud storage provider you choose may sync files.
 
 
