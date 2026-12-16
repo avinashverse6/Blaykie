@@ -66,17 +66,20 @@ class PrintLayoutTestRunner : Instrumentation() {
         check(book.pages.size > 1)
         val pdf = java.io.File.createTempFile("print-check", ".pdf", targetContext.cacheDir)
         try {
-            android.graphics.pdf.PdfDocument().use { output ->
+            val output = android.graphics.pdf.PdfDocument()
+            try {
                 book.pages.forEachIndexed { index, page ->
                     val sheet = output.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, index).create())
                     try { book.draw(sheet.canvas, page) } finally { output.finishPage(sheet) }
                 }
                 pdf.outputStream().use { output.writeTo(it) }
-            }
-            android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(pdf,
-                android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { reader ->
+            } finally { output.close() }
+            val reader = android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(pdf,
+                android.os.ParcelFileDescriptor.MODE_READ_ONLY))
+            try {
                 check(reader.pageCount == book.pages.size)
-                reader.openPage(0).use { page ->
+                val page = reader.openPage(0)
+                try {
                     val image = android.graphics.Bitmap.createBitmap(612, 792, android.graphics.Bitmap.Config.ARGB_8888)
                     image.eraseColor(android.graphics.Color.WHITE)
                     page.render(image, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -84,8 +87,8 @@ class PrintLayoutTestRunner : Instrumentation() {
                         image.getPixel(x, y) != android.graphics.Color.WHITE
                     } })
                     image.recycle()
-                }
-            }
+                } finally { page.close() }
+            } finally { reader.close() }
         } finally { pdf.delete() }
         val cache = PrintMeasurements()
         val measure = PrintMeasure(TextMeasurer(createFontFamilyResolver(targetContext), Density(4f), LayoutDirection.Ltr),

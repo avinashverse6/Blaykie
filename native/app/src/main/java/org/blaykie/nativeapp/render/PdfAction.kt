@@ -80,7 +80,8 @@ private class PdfAdapter(
             try {
                 withContext(Dispatchers.IO) {
                     ParcelFileDescriptor.AutoCloseOutputStream(destination).use { stream ->
-                        PrintedPdfDocument(app, attrs).use { pdf ->
+                        val pdf = PrintedPdfDocument(app, attrs)
+                        try {
                             for ((index, page) in book.pages.withIndex()) {
                                 ensureActive()
                                 if (cancellationSignal.isCanceled) return@withContext
@@ -89,7 +90,7 @@ private class PdfAdapter(
                                 try { book.draw(sheet.canvas, page) } finally { pdf.finishPage(sheet) }
                             }
                             if (!cancellationSignal.isCanceled) pdf.writeTo(stream)
-                        }
+                        } finally { pdf.close() }
                     }
                 }
                 if (cancellationSignal.isCanceled) callback.onWriteCancelled()

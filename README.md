@@ -73,10 +73,16 @@ You can keep several documents in the app (for example, a paper and a proposal) 
 ## Editing a Word document
 
 - Choose **New document** for a blank A4 file, or open an existing DOCX. Blaykie saves edits privately. Use Export to write a separate Word file.
-- In Mobile view, tap a paragraph and choose **Format**. Select text first to format a range. With no selection, text formatting applies to the paragraph. Alignment and spacing affect the entire paragraph.
+- In Mobile view, tap a paragraph. Use the quick formatting buttons or the up arrow to expand **Home**. Select text first to format a range. With no selection, text formatting applies to the paragraph. Alignment and spacing affect the entire paragraph.
 - Press Enter or paste several lines to make separate paragraphs. **Join with previous paragraph** keeps the first paragraph's layout. Some edits involving protected fields, citations, complex objects or section breaks are restricted.
 - **Find and replace** searches body paragraphs without matching case. Review each match before replacing or deleting it.
-- Choose **Format → Fonts → Add font** to import a single-face TTF or OTF file you are allowed to use. Add regular, bold and italic faces separately. The limit is 16 MiB per file and 64 MiB or 48 faces in total. Fonts stay in private device storage and are excluded from Android backup.
+- Choose **Home → Styles** for Normal or Heading 1–3. **Bullets and numbering** creates single-level Word lists. Enter continues a list. Enter on an empty list item returns to body text.
+- **Redo** appears beside Undo. A new edit or opening another document clears the redo history. Saved edits survive closing the app. Redo history stays in memory only.
+- **Insert → Table** adds a grid below the current paragraph. To update it, tap the paragraph just above it and choose **Insert → Edit table below**. The grid supports up to 20 rows and 6 columns with 500 characters per cell. Empty the last row or column before removing it. Imported tables with custom formatting or merged cells remain read-only.
+- **Insert → Picture** adds a still JPEG, PNG or WebP image below the paragraph. Choose a file up to 16 MiB. Large pictures are downsampled for mobile use.
+- In **Layout**, choose A4 or Letter, orientation and margins. You can add a one-line header, footer and page numbers. Use the page icon to check Print view. Multi-section layouts and existing header or footer parts are protected from replacement.
+- After a Word export, choose **Print / Save as PDF** and select **Save as PDF** in Android's print dialog if available. Check the preview before saving. Complex layouts can differ from Word. Nested tables and oversized table rows can prevent PDF output.
+- Choose **Home → Font → Add font** to import a single-face TTF or OTF file you are allowed to use. Add regular, bold and italic faces separately. The limit is 16 MiB per file and 64 MiB or 48 faces in total. Fonts stay in private device storage and are excluded from Android backup.
 - DOCX export records the family name. The font file is never embedded by this importer. Other devices may substitute a font if it is missing. Blaykie uses Tinos when Times New Roman is unavailable.
 
 ## Works beyond APA
@@ -119,6 +125,9 @@ These features are in testing on the library-tools branch. In **Library**, open 
 - **Create bibliography** works with loaded or downloaded items. Select up to 500 to copy a plain-text list in built-in APA 7, independently of your document's style.
 
 ## Privacy and safety
+
+- Blaykie re-encodes inserted pictures locally. Private working copies can remain in the document folder after Undo until that document is deleted. Export embeds the inserted picture data in the new DOCX.
+- Printing passes the rendered pages to the Android print system. Choose a trusted print service or save locally as PDF.
 
 - Blaykie includes no analytics. Your personal Zotero key is encrypted using Android Keystore and sent to `api.zotero.org` to authenticate requests. Searching sends search terms. Adding or editing items sends the metadata you submit and needs write permission. Read-only keys work for reading.
 - Key setup opens Zotero in your browser. Builds configured for OAuth also use `www.zotero.org` for authorization and token exchange. Treat the app's OAuth client credentials as public because APKs contain them. Never use personal API keys as build credentials.

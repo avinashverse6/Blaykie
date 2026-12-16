@@ -38,8 +38,15 @@ internal fun editLayout(blocks: List<Block>, previous: PageText, op: WordEdit, s
     if (op.tool == WordTool.Layout) {
         val word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
         val rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-        val parsed = SafeDocumentXml.parseSnapshot("""<w:body xmlns:w="$word" xmlns:r="$rel">$xml</w:body>""", 256 * 1024)
-        val setup = readPageSetup(parsed.documentElement.firstChild as org.w3c.dom.Element)
+        // Read only dimensions. Vendor extensions elsewhere in sectPr can use prefixes
+        // declared at the document root, and must survive layout changes verbatim.
+        val settings = children(xml, tagPattern.find(xml)!!.range.last + 1, xml.lastIndexOf("</w:sectPr>"))
+            .filter { it.tag == "w:pgSz" || it.tag == "w:pgMar" }
+            .joinToString("") { xml.substring(it.start, it.end) }
+        val setup = try {
+            val parsed = SafeDocumentXml.parseSnapshot("""<w:sectPr xmlns:w="$word" xmlns:r="$rel">$settings</w:sectPr>""", 65536)
+            readPageSetup(parsed.documentElement)
+        } catch (_: Exception) { throw NotEditable("This file uses unsupported page settings.") }
         if (value in setOf("narrow", "normal", "wide")) {
             val side = when (value) { "narrow" -> 720; "wide" -> 2880; else -> 1440 }
             val edge = minOf(side, 1440)

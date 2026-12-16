@@ -34,6 +34,17 @@ class WordEditorTest {
         assertNull(paragraphBreak("x", TextRange(1), "xx"))
     }
 
+    @Test fun enterReturnsToBodyTextAfterAHeadingAndExitsEmptyLists() {
+        val enter = WordEdit(WordTool.Break, 1, 1, "\n")
+        val heading = """<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>A</w:t></w:r></w:p>"""
+        val blocks = listOf(Block("w:p", "", heading))
+        assertEquals("<w:p/>", wordChange(blocks, 0, enterAction(heading, 1, enter)).paragraphs.last())
+        assertTrue(wordChange(blocks, 0, enter).paragraphs.last().contains("Heading1"))
+        val list = """<w:p><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:p>"""
+        assertEquals(WordTool.ListStyle, enterAction(list, 0, enter.copy(start = 0, end = 0)).tool)
+        assertEquals(enter, enterAction(list, 1, enter))
+    }
+
     @Test fun journalRefusalRollsBackAndJoinPlacesCaretAtBoundary() {
         val ready = SessionStore(temp.root).open("local", "draft.docx") { it.writeBytes(blankDocx()) }
         val p = ready.project

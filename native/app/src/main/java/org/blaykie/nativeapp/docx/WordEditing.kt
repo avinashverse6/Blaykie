@@ -7,7 +7,8 @@ enum class WordTool { Bold, Italic, Underline, Font, Size, Colour, Highlight, Al
 
 /** Offsets use the same UTF-16 coordinates as the Android editor. Never journal raw XML. */
 @Serializable
-data class WordEdit(val tool: WordTool, val start: Int, val end: Int, val value: String = "")
+data class WordEdit(val tool: WordTool, val start: Int, val end: Int, val value: String = "",
+                    val plainNext: Boolean = false)
 
 internal data class WordResult(val paragraphs: List<String>, val consumed: Int = 1)
 internal data class WordMatch(val block: Int, val start: Int, val end: Int)
@@ -167,6 +168,10 @@ private fun split(xml: String, p: Paragraph, op: WordEdit): WordResult {
         throw NotEditable("Paste up to 500 paragraphs at a time.")
     if ("<w:sectPr" in xml || "<w:pPrChange" in xml) reject()
     val props = p.segments.firstOrNull { it.tag == "w:pPr" }?.let { xml.substring(it.start, it.end) }.orEmpty()
+    if (op.plainNext) {
+        require(op.value == "\n" && op.start == op.end && op.end == p.text.length)
+        return WordResult(listOf(xml, "<w:p/>"))
+    }
     val style = p.format(op.start, op.end)
     val lines = op.value.split('\n')
     if ((props.length.toLong() + style.length) * lines.size > 1024 * 1024)

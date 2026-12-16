@@ -72,6 +72,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         else add(blocks[onlyBlock].xml)
         add(tail); add(suffix)
     }, parts)
+    internal fun paragraphMarkup(index: Int): String = blocks[index].xml
     internal fun followingTable(index: Int): String? = blocks.getOrNull(index + 1)
         ?.takeIf { it.tag == "w:tbl" }?.let { editableGrid(it.xml) }
     internal val pictureSource get() = source

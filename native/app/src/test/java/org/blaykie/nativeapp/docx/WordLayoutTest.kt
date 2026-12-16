@@ -52,6 +52,8 @@ class WordLayoutTest {
         val changed = editLayout(listOf(final), PageText(), op, false)
         assertTrue(changed.section.contains("w:gutter=\"400\""))
         assertTrue(changed.section.contains("<w:cols"))
+        val extended = final.copy(xml = final.xml.replace("</w:sectPr>", "<w15:extension/></w:sectPr>"))
+        assertTrue(editLayout(listOf(extended), PageText(), op, false).section.contains("<w15:extension/>"))
         val section = Block("w:p", "", "<w:p><w:pPr><w:sectPr/></w:pPr></w:p>")
         assertThrows(NotEditable::class.java) { editLayout(listOf(section, final), PageText(), op, false) }
     }
