@@ -25,7 +25,15 @@ internal class MobileDocumentState(position: DocumentPosition = DocumentPosition
     val printScroll = LazyListState()
     val printPan = ScrollState(0)
     var printZoom by mutableFloatStateOf(1f)
-    val printMeasurements = PrintMeasurements()
+    private var printMeasurements = PrintMeasurements()
+    private var measuredFonts = DocumentFonts.families.value
+    fun measurementsFor(fonts: Map<String, androidx.compose.ui.text.font.FontFamily>): PrintMeasurements {
+        if (measuredFonts != fonts) {
+            measuredFonts = fonts
+            printMeasurements = PrintMeasurements()
+        }
+        return printMeasurements
+    }
     private var rawPage: MobilePage? = null
     var view by mutableStateOf(initialView)
         private set
