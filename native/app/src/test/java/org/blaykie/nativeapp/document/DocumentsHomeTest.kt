@@ -1,5 +1,6 @@
 package org.blaykie.nativeapp.document
 
+import org.blaykie.nativeapp.documentTitle
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.Calendar
@@ -7,6 +8,12 @@ import java.util.Locale
 import java.util.TimeZone
 
 class DocumentsHomeTest {
+    @Test fun titlesHideOnlyTheFinalWordExtension() {
+        assertEquals("Research.v2", documentTitle("Research.v2.DOCX"))
+        assertEquals("a.docx.bak", documentTitle("a.docx.bak"))
+        assertEquals(".docx", documentTitle(".docx"))
+    }
+
     private val zone = TimeZone.getTimeZone("UTC")
     private val locale = Locale.US
     private fun date(day: Int, hour: Int = 12, minute: Int = 0): Long =
@@ -32,5 +39,21 @@ class DocumentsHomeTest {
         assertEquals("Edited lun., 18:18", editedDateLabel(date(7, 18, 18), date(10), zone, french, true))
         assertEquals("Edited 3 avr. 2025, 18:18", editedDateLabel(date(3, 18, 18), date(10), zone, french, true))
     }
-    @Test fun tintCycles() { assertEquals(listOf(0, 1, 2, 0, 1, 2), (0..5).map(::documentTintIndex)) }
+    @Test fun groupsUseLocalMidnightAcrossDaylightSaving() {
+        val local = TimeZone.getTimeZone("America/New_York")
+        val morning = Calendar.getInstance(local).apply { clear(); set(2025, Calendar.MARCH, 10, 8, 30) }
+        val bounds = recentBoundaries(morning.timeInMillis, local)
+        assertEquals(23 * 3600_000L, bounds.today - bounds.yesterday)
+        assertEquals("Today", bounds.group(bounds.today))
+        assertEquals("Yesterday", bounds.group(bounds.today - 1))
+        assertEquals("Yesterday", bounds.group(bounds.yesterday))
+        assertEquals("Earlier", bounds.group(bounds.yesterday - 1))
+    }
+
+    @Test fun searchMatchesSavedNamesAndMultilingualTitles() {
+        assertTrue(matchesDocument("शोध Draft.docx", " draft "))
+        assertTrue(matchesDocument("शोध Draft.docx", "शोध"))
+        assertTrue(matchesDocument("ગુજરાતી.docx", "ગુજરાતી"))
+        assertFalse(matchesDocument("Paper.docx", "report"))
+    }
 }

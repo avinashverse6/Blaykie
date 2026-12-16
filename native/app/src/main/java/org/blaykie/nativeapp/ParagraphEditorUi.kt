@@ -6,7 +6,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.TextRange
+import androidx.compose.runtime.remember
+import org.blaykie.nativeapp.docx.DocxProject
+import org.blaykie.nativeapp.docx.WordEdit
+import org.blaykie.nativeapp.docx.WordTool
+import org.blaykie.nativeapp.render.MobileDocumentState
+import org.blaykie.nativeapp.render.MobilePageItem
+import org.blaykie.nativeapp.render.RenderParagraph
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,24 +45,53 @@ internal fun ParagraphEditorActions(onFormat: () -> Unit, onInsert: () -> Unit, 
     }
 }
 
-/** Compact bar for in-place paragraph editing. Cite opens the sheet at the cursor, Undo
- * reverts the last applied edit exactly like the editor's Undo, and the check finishes
- * through the same operation as the editor's Done. */
+/** The quick strip and expanded ribbon share the editor's selection and commands. */
 @Composable
-internal fun ParagraphEditBar(onFormat: () -> Unit, onCite: () -> Unit, onUndo: () -> Unit, onDone: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalButton(onClick = onCite, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                shape = CircleShape, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Icon(painterResource(R.drawable.ic_insert_citation), contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Cite", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            TextButton(onClick = onFormat, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Format") }
-            TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") }
-            TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)) {
-                Icon(Icons.Filled.Check, contentDescription = "Done editing", modifier = Modifier.size(20.dp))
+internal fun ParagraphEditBar(
+    project: DocxProject, mobile: MobileDocumentState, block: Int, selection: TextRange, length: Int,
+    page: RibbonPage?, onPage: (RibbonPage) -> Unit, onClose: () -> Unit,
+    onCite: () -> Unit, onUndo: () -> Unit, apply: (Int, WordEdit?, TextRange) -> Unit,
+) {
+    val content = mobile.page
+    val paragraph = remember(content, block) {
+        content?.items?.firstOrNull { it.blockIndex == block && it is MobilePageItem.Block && it.content is RenderParagraph }
+            ?.let { (it as MobilePageItem.Block).content as RenderParagraph }
+    }
+    // Moving the cursor alone doesn't change the whole-paragraph formatting target.
+    val target = if (selection.collapsed) TextRange.Zero else selection
+    val format = remember(paragraph, target) { editorFormat(paragraph, target) }
+    fun set(tool: WordTool, value: String) = apply(block, formatChange(tool, value, selection, length), selection)
+    if (page != null && page != RibbonPage.Find) {
+        WordTools(page, format, selection, block, onPage, onClose, onCite, onUndo, ::set) {
+            apply(block, it, selection)
+        }
+        return
+    }
+    if (page == RibbonPage.Find) FindText(project, block, selection.min, onClose, apply)
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center) {
+        val width = maxWidth
+        Surface(Modifier.widthIn(max = 460.dp).fillMaxWidth(), shape = CircleShape,
+            color = colors.surface, shadowElevation = 5.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .7f))) {
+            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+                IconButton(onClick = onCite) {
+                    Icon(painterResource(R.drawable.ic_insert_citation), "Insert citation", tint = colors.primary)
+                }
+                if (width >= 248.dp) {
+                    EmphasisButtons(format, ::set)
+                    if (width >= 296.dp) ColourButton(false, format.ink) { onPage(RibbonPage.Colour) }
+                    if (width >= 344.dp) ColourButton(true, format.highlight) { onPage(RibbonPage.Highlight) }
+                    if (width >= 392.dp) IconButton(onClick = { onPage(RibbonPage.Paragraph) }) {
+                        Icon(painterResource(R.drawable.ic_paragraph), "Paragraph formatting")
+                    }
+                }
+                IconButton(onClick = { onPage(RibbonPage.Home) }) {
+                    Icon(painterResource(R.drawable.ic_chevron_right), "Show formatting tools",
+                        Modifier.rotate(-90f), tint = colors.primary)
+                }
             }
         }
     }

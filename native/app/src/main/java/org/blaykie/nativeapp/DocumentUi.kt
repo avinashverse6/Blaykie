@@ -24,6 +24,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.blaykie.nativeapp.session.EditOperation
 
+internal fun documentTitle(name: String): String =
+    if (name.length > 5 && name.endsWith(".docx", ignoreCase = true)) name.dropLast(5) else name
+
 internal data class DocumentMarker(val edited: Boolean = false, val citations: Int = 0)
 internal fun documentMarkers(edits: List<EditOperation>): Map<Int, DocumentMarker> =
     edits.groupBy { it.block }.mapValues { (_, operations) ->
@@ -38,23 +41,39 @@ internal fun legacyBannerText(count: Int): String =
 
 @Composable
 internal fun DocumentTopBar(filename: String, citations: Int, edits: Int, onClose: () -> Unit,
-                            onUndo: () -> Unit, onExport: () -> Unit, menu: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Close")
+                            onUndo: () -> Unit, onExport: () -> Unit, editing: Boolean,
+                            onDone: () -> Unit, onFind: () -> Unit, onPrint: () -> Unit,
+                            menu: @Composable () -> Unit = {}) {
+    val colors = MaterialTheme.colorScheme
+    Surface(color = colors.surface) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = if (editing) onDone else onClose) {
+                if (editing) Icon(Icons.Filled.Check, "Done editing", tint = colors.primary)
+                else Icon(painterResource(R.drawable.ic_arrow_back), "Close document")
+            }
+            if (editing) {
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onFind) { Icon(painterResource(R.drawable.ic_search), "Find and replace") }
+                IconButton(onClick = onPrint) { Icon(painterResource(R.drawable.ic_document_outline), "Print view") }
+            } else {
+                Column(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 4.dp)) {
+                    Text(documentTitle(filename), style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    Text(documentSummary(citations, edits), style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            IconButton(onClick = onUndo, enabled = editing || edits > 0) {
+                Icon(painterResource(R.drawable.ic_undo), "Undo")
+            }
+            IconButton(onClick = onExport) {
+                Icon(painterResource(R.drawable.ic_export_arrow), "Export a copy", tint = colors.primary)
+            }
+            menu()
         }
-        Column(Modifier.weight(1f)) {
-            Text(filename, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(documentSummary(citations, edits), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        IconButton(onClick = onUndo, enabled = edits > 0, modifier = Modifier.size(48.dp)) {
-            Icon(painterResource(R.drawable.ic_undo), contentDescription = "Undo")
-        }
-        Button(onClick = onExport, modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape,
-            contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Export", maxLines = 1) }
-        menu()
     }
+    HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f))
 }
 
 // Identity matters when two identical actions happen within the timeout.
