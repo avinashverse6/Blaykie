@@ -3,7 +3,7 @@ package org.blaykie.nativeapp.docx
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class WordTool { Bold, Italic, Underline, Font, Size, Colour, Highlight, Alignment, Spacing, Replace, Break, Join, Heading, ListStyle, Layout, Header, Footer, PageNumber }
+enum class WordTool { Bold, Italic, Underline, Font, Size, Colour, Highlight, Alignment, Spacing, Replace, Break, Join, Heading, ListStyle, Layout, Header, Footer, PageNumber, InsertTable, EditTable }
 
 /** Offsets use the same UTF-16 coordinates as the Android editor. Never journal raw XML. */
 @Serializable

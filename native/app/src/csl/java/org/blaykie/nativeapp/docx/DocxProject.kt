@@ -78,6 +78,8 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         else add(blocks[onlyBlock].xml)
         add(tail); add(suffix)
     }, parts)
+    internal fun followingTable(index: Int): String? = blocks.getOrNull(index + 1)
+        ?.takeIf { it.tag == "w:tbl" }?.let { editableGrid(it.xml) }
     internal val pageText get() = parts.page
     val blockCount get() = blocks.size
     fun blockText(index: Int): String {
@@ -238,6 +240,17 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
     internal fun searchSnapshot(): List<Block> = blocks.toList()
 
     internal fun applyWordEdit(index: Int, op: WordEdit): Boolean {
+        if (op.tool == WordTool.InsertTable || op.tool == WordTool.EditTable) {
+            val change = objectChange(blocks, index, op)
+            if (change.replace && blocks[index + 1] == change.block) return false
+            history += snapshot()
+            if (change.replace) blocks[index + 1] = change.block else {
+                blocks.add(index + 1, change.block)
+                if (change.trailingParagraph) blocks.add(index + 2, Block("w:p", "", "<w:p/>"))
+                citationOperations = citationOperations.mapTo(mutableListOf()) { it.shiftedAfter(index, change.delta) }
+            }
+            return true
+        }
         if (op.tool.pageTool) {
             val change = editLayout(blocks, parts.page, op, "http://purl.oclc.org/ooxml/wordprocessingml/main" in prefix)
             val last = blocks.lastOrNull()?.takeIf { it.tag == "w:sectPr" }

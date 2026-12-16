@@ -146,7 +146,7 @@ internal fun WordTools(
                                 Modifier.size(18.dp).rotate(90f), tint = colors.primary)
                         }
                         DropdownMenu(expanded, { expanded = false }) {
-                            for (target in listOf(RibbonPage.Home, RibbonPage.Paragraph, RibbonPage.Layout, RibbonPage.Find)) {
+                            for (target in listOf(RibbonPage.Home, RibbonPage.Insert, RibbonPage.Paragraph, RibbonPage.Layout, RibbonPage.Find)) {
                                 DropdownMenuItem(text = { Text(target.title) }, onClick = { expanded = false; show(target) })
                             }
                         }
@@ -186,9 +186,11 @@ internal fun WordTools(
                                 value = if (format.heading == 0) "Normal" else "Heading ${format.heading}")
                             RibbonRow("Bullets and numbering", { show(RibbonPage.Lists) })
                             RibbonRow("Paragraph", { show(RibbonPage.Paragraph) }, icon = R.drawable.ic_paragraph)
+                            RibbonRow("Insert", { show(RibbonPage.Insert) })
                             RibbonRow("Page layout", { show(RibbonPage.Layout) }, icon = R.drawable.ic_document_outline)
                             RibbonRow("Find and replace", { show(RibbonPage.Find) }, icon = R.drawable.ic_search)
                         }
+                        RibbonPage.Insert -> InsertPanel(project, block, cite, set)
                         RibbonPage.Layout -> LayoutPanel(setup, project.pageText, set)
                         RibbonPage.Styles -> {
                             for (level in 0..3) {

@@ -9,11 +9,11 @@ import org.blaykie.nativeapp.render.RenderListKind
 import org.blaykie.nativeapp.render.RunFormat
 
 internal enum class RibbonPage(val title: String) {
-    Home("Home"), Layout("Layout"), Paragraph("Paragraph"), Styles("Styles"), Lists("Lists"), Fonts("Font"), Size("Font size"),
+    Home("Home"), Layout("Layout"), Insert("Insert"), Paragraph("Paragraph"), Styles("Styles"), Lists("Lists"), Fonts("Font"), Size("Font size"),
     Colour("Font colour"), Highlight("Highlight"), Spacing("Line spacing"), Find("Find and replace");
 
     val parent: RibbonPage? get() = when (this) {
-        Home, Layout, Paragraph, Find -> null
+        Home, Layout, Insert, Paragraph, Find -> null
         Spacing -> Paragraph
         else -> Home
     }
@@ -78,6 +78,6 @@ internal fun formatChange(tool: WordTool, value: String, selection: TextRange, l
     else WordEdit(tool, selection.min, selection.max, value)
 
 internal fun keepRibbonOpen(tool: WordTool?) = when (tool) {
-    null, WordTool.Join, WordTool.Break, WordTool.Replace -> false
+    null, WordTool.Join, WordTool.Break, WordTool.InsertTable, WordTool.EditTable, WordTool.Replace -> false
     else -> true
 }

@@ -37,6 +37,7 @@ internal fun changeWordDocument(
         else -> selection
     }
     return WordSelection(target, range, breaks > 0 || join || change?.tool?.pageTool == true ||
+        change?.tool == WordTool.InsertTable || change?.tool == WordTool.EditTable ||
         change?.tool == WordTool.ListStyle || change?.tool == WordTool.Heading)
 }
 

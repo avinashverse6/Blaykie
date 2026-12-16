@@ -1,0 +1,78 @@
+package org.blaykie.nativeapp
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import org.blaykie.nativeapp.docx.*
+
+@Composable
+internal fun InsertPanel(project: DocxProject, block: Int, cite: () -> Unit, set: (WordTool, String) -> Unit) {
+    var table by rememberSaveable { mutableStateOf<String?>(null) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    RibbonRow("Citation", cite, icon = R.drawable.ic_insert_citation)
+    RibbonRow("Table", { editing = false; table = "\t\n\t" })
+    val existing = project.followingTable(block)
+    if (existing != null) RibbonRow("Edit table below", { editing = true; table = existing })
+    Text("Tables are added below this paragraph. To edit one, place the cursor above it.",
+        Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    table?.let { value ->
+        TableDialog(value, editing, { table = null }) { grid ->
+            table = null
+            set(if (editing) WordTool.EditTable else WordTool.InsertTable, grid)
+        }
+    }
+}
+
+@Composable
+private fun TableDialog(initial: String, editing: Boolean, close: () -> Unit, apply: (String) -> Unit) {
+    var value by rememberSaveable { mutableStateOf(initial) }
+    val rows = remember(value) { value.split('\n').map { it.split('\t') } }
+    val columns = rows.first().size
+    fun update(grid: List<List<String>>) { value = grid.joinToString("\n") { it.joinToString("\t") } }
+    AlertDialog(onDismissRequest = close, title = { Text(if (editing) "Edit table" else "Insert table") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Dimension("Rows", rows.size, MAX_TABLE_ROWS, rows.last().all { it.isEmpty() }) { grow ->
+                    update(if (grow) rows + listOf(List(columns) { "" }) else rows.dropLast(1))
+                }
+                Dimension("Columns", columns, MAX_TABLE_COLUMNS, rows.all { it.last().isEmpty() }) { grow ->
+                    update(rows.map { if (grow) it + "" else it.dropLast(1) })
+                }
+                Column(Modifier.horizontalScroll(rememberScrollState())) {
+                    rows.forEachIndexed { r, row ->
+                        Row {
+                            row.forEachIndexed { c, cell ->
+                                OutlinedTextField(cell, { next ->
+                                    if (next.length <= MAX_CELL_TEXT && next.none { it.isISOControl() }) {
+                                        update(rows.mapIndexed { i, cells ->
+                                            if (i != r) cells else cells.mapIndexed { j, old -> if (j == c) next else old }
+                                        })
+                                    }
+                                }, Modifier.width(124.dp).padding(2.dp), singleLine = true,
+                                    label = { Text("${'A' + c}${r + 1}") })
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { apply(value) }) { Text(if (editing) "Save" else "Insert") } },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+}
+
+@Composable
+private fun Dimension(label: String, count: Int, max: Int, removable: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        TextButton(onClick = { change(false) }, enabled = count > 1 && removable) { Text("−") }
+        Text(count.toString())
+        TextButton(onClick = { change(true) }, enabled = count < max) { Text("+") }
+    }
+}
