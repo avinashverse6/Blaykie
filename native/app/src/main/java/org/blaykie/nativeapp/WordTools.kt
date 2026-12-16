@@ -87,7 +87,7 @@ internal fun ColourButton(highlight: Boolean, current: Int?, click: () -> Unit) 
 }
 
 @Composable
-private fun RibbonRow(label: String, click: () -> Unit, modifier: Modifier = Modifier,
+internal fun RibbonRow(label: String, click: () -> Unit, modifier: Modifier = Modifier,
                       value: String? = null, icon: Int? = null, checked: Boolean = false,
                       family: FontFamily? = null, drill: Boolean = true) {
     val colors = MaterialTheme.colorScheme
@@ -114,6 +114,7 @@ private fun Separator() = HorizontalDivider(color = MaterialTheme.colorScheme.ou
 @Composable
 internal fun WordTools(
     page: RibbonPage, format: EditorFormat, selection: TextRange, block: Int,
+    project: DocxProject, setup: org.blaykie.nativeapp.render.PageSetup?,
     show: (RibbonPage) -> Unit, dismiss: () -> Unit, cite: () -> Unit, undo: () -> Unit,
     set: (WordTool, String) -> Unit, structure: (WordEdit) -> Unit,
 ) {
@@ -145,7 +146,7 @@ internal fun WordTools(
                                 Modifier.size(18.dp).rotate(90f), tint = colors.primary)
                         }
                         DropdownMenu(expanded, { expanded = false }) {
-                            for (target in listOf(RibbonPage.Home, RibbonPage.Paragraph, RibbonPage.Find)) {
+                            for (target in listOf(RibbonPage.Home, RibbonPage.Paragraph, RibbonPage.Layout, RibbonPage.Find)) {
                                 DropdownMenuItem(text = { Text(target.title) }, onClick = { expanded = false; show(target) })
                             }
                         }
@@ -185,8 +186,10 @@ internal fun WordTools(
                                 value = if (format.heading == 0) "Normal" else "Heading ${format.heading}")
                             RibbonRow("Bullets and numbering", { show(RibbonPage.Lists) })
                             RibbonRow("Paragraph", { show(RibbonPage.Paragraph) }, icon = R.drawable.ic_paragraph)
+                            RibbonRow("Page layout", { show(RibbonPage.Layout) }, icon = R.drawable.ic_document_outline)
                             RibbonRow("Find and replace", { show(RibbonPage.Find) }, icon = R.drawable.ic_search)
                         }
+                        RibbonPage.Layout -> LayoutPanel(setup, project.pageText, set)
                         RibbonPage.Styles -> {
                             for (level in 0..3) {
                                 RibbonRow(if (level == 0) "Normal" else "Heading $level",

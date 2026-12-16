@@ -5,6 +5,7 @@ import org.blaykie.nativeapp.docx.DocxProject
 import org.blaykie.nativeapp.docx.NotEditable
 import org.blaykie.nativeapp.docx.WordEdit
 import org.blaykie.nativeapp.docx.WordTool
+import org.blaykie.nativeapp.docx.pageTool
 import org.blaykie.nativeapp.session.Draft
 import org.blaykie.nativeapp.session.EditOperation
 import org.blaykie.nativeapp.session.Session
@@ -35,7 +36,8 @@ internal fun changeWordDocument(
         WordTool.Replace -> TextRange(change.start + change.value.length)
         else -> selection
     }
-    return WordSelection(target, range, breaks > 0 || join || change?.tool == WordTool.ListStyle || change?.tool == WordTool.Heading)
+    return WordSelection(target, range, breaks > 0 || join || change?.tool?.pageTool == true ||
+        change?.tool == WordTool.ListStyle || change?.tool == WordTool.Heading)
 }
 
 /** Preserve repeated text on either side of the selected range when pasting lines. */

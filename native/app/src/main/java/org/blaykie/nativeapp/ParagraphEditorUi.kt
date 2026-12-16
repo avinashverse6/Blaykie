@@ -62,7 +62,7 @@ internal fun ParagraphEditBar(
     val format = remember(paragraph, target) { editorFormat(paragraph, target) }
     fun set(tool: WordTool, value: String) = apply(block, formatChange(tool, value, selection, length), selection)
     if (page != null && page != RibbonPage.Find) {
-        WordTools(page, format, selection, block, onPage, onClose, onCite, onUndo, ::set) {
+        WordTools(page, format, selection, block, project, content?.setup, onPage, onClose, onCite, onUndo, ::set) {
             apply(block, it, selection)
         }
         return

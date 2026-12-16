@@ -49,11 +49,17 @@ internal fun readDocumentRenderModel(source: File, workingXml: String, hideBibli
             val id = rel.getAttribute("Id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             packageTarget(rel.getAttribute("Target"))?.let { id to it }
         }.toMap()
+    val running = mutableMapOf<String, String>()
+    if (additions.page.active("header")) running[org.blaykie.nativeapp.docx.HEADER_ID] = "header"
+    if (additions.page.active("footer")) running[org.blaykie.nativeapp.docx.FOOTER_ID] = "footer"
     val evenAndOdd = part("settings.xml")?.get("evenAndOddHeaders")
         ?.let { it.attr("val") !in setOf("0", "false", "off") } == true
     fun formatted(name: String) = additions.augment(name, part(name), document.namespaceURI ?: WORD)
-    Renderer(formatted("styles.xml"), formatted("numbering.xml"), relationships, relTargets,
-        partElement = ::partElement,
+    Renderer(formatted("styles.xml"), formatted("numbering.xml"), relationships, relTargets + running,
+        partElement = { name ->
+            if (name in running.values) SafeDocumentXml.parseSnapshot(additions.page.xml(name, document.namespaceURI), 8192).documentElement
+            else partElement(name)
+        },
         partImages = { entry ->
             try {
                 val rels = entry.substringBeforeLast("/") + "/_rels/" + entry.substringAfterLast("/") + ".rels"

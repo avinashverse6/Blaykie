@@ -3,7 +3,7 @@ package org.blaykie.nativeapp.docx
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class WordTool { Bold, Italic, Underline, Font, Size, Colour, Highlight, Alignment, Spacing, Replace, Break, Join, Heading, ListStyle }
+enum class WordTool { Bold, Italic, Underline, Font, Size, Colour, Highlight, Alignment, Spacing, Replace, Break, Join, Heading, ListStyle, Layout, Header, Footer, PageNumber }
 
 /** Offsets use the same UTF-16 coordinates as the Android editor. Never journal raw XML. */
 @Serializable
@@ -18,7 +18,7 @@ private val paragraphOrder = "pStyle keepNext keepLines pageBreakBefore framePr 
 private val runOrder = "rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish oMath rPrChange".split(' ')
 
 // Only touch direct properties. Nested change history and unrelated attributes must survive.
-private fun property(xml: String, container: String, name: String, attrs: Map<String, String>, remove: Set<String> = emptySet(), inner: String? = null): String {
+internal fun property(xml: String, container: String, name: String, attrs: Map<String, String>, remove: Set<String> = emptySet(), inner: String? = null): String {
     val source = xml.ifEmpty { "<w:$container/>" }
     val open = tagPattern.find(source) ?: reject()
     val expanded = if (open.groupValues[4].isEmpty()) source else source.dropLast(2) + "></w:$container>"
@@ -27,7 +27,11 @@ private fun property(xml: String, container: String, name: String, attrs: Map<St
     if (until < from) reject()
     val nodes = children(expanded, from, until)
     val existing = nodes.firstOrNull { it.tag == "w:$name" }
-    val order = if (container == "pPr") paragraphOrder else runOrder
+    val order = when (container) {
+        "pPr" -> paragraphOrder
+        "sectPr" -> sectionOrder
+        else -> runOrder
+    }
     val pos = existing?.start ?: nodes.firstOrNull {
         order.indexOf(it.tag.removePrefix("w:")) > order.indexOf(name)
     }?.start ?: until

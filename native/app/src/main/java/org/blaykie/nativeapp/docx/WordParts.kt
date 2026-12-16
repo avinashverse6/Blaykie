@@ -47,6 +47,7 @@ private fun Element.bytes(): ByteArray {
 /** Immutable additions travel with the same undo snapshot as the edited paragraphs. */
 internal data class WordParts(
     val firstId: Int = 1,
+    val page: PageText = PageText(),
     val lists: Map<Int, String> = emptyMap(),
     val headings: Set<Int> = emptySet(),
 ) {
@@ -142,7 +143,7 @@ internal data class WordParts(
 
     fun export(zip: ZipFile, document: String): MutableMap<String, ByteArray> {
         val parts = mutableMapOf<String, ByteArray>()
-        if (lists.isEmpty() && headings.isEmpty()) return parts
+        if (lists.isEmpty() && headings.isEmpty() && page == PageText()) return parts
         val ns = if ("http://purl.oclc.org/ooxml/wordprocessingml/main" in document.substringBefore("<w:body"))
             "http://purl.oclc.org/ooxml/wordprocessingml/main" else WORD_NS
         val relBase = if (ns == WORD_NS) REL_NS else "http://purl.oclc.org/ooxml/officeDocument/relationships"
@@ -168,6 +169,16 @@ internal data class WordParts(
                 val id = generateSequence(1) { it + 1 }.first { "rId$it" !in ids }
                 rels.append("Relationship", "Id" to "rId$id", "Type" to "$relBase/$kind", "Target" to "$kind.xml")
             }
+        }
+        for (kind in listOf("header", "footer")) {
+            if (!page.active(kind)) continue
+            val id = if (kind == "header") HEADER_ID else FOOTER_ID
+            val name = "blaykie-$kind.xml"
+            require(zip.getEntry("word/$name") == null && rels.elements("Relationship").none { it.getAttribute("Id") == id })
+            rels.append("Relationship", "Id" to id, "Type" to "$relBase/$kind", "Target" to name)
+            types.append("Override", "PartName" to "/word/$name",
+                "ContentType" to "application/vnd.openxmlformats-officedocument.wordprocessingml.$kind+xml")
+            parts["word/$name"] = page.xml(kind, ns).toByteArray()
         }
         parts[relPath] = rels.bytes()
         parts["[Content_Types].xml"] = types.bytes()

@@ -9,11 +9,11 @@ import org.blaykie.nativeapp.render.RenderListKind
 import org.blaykie.nativeapp.render.RunFormat
 
 internal enum class RibbonPage(val title: String) {
-    Home("Home"), Paragraph("Paragraph"), Styles("Styles"), Lists("Lists"), Fonts("Font"), Size("Font size"),
+    Home("Home"), Layout("Layout"), Paragraph("Paragraph"), Styles("Styles"), Lists("Lists"), Fonts("Font"), Size("Font size"),
     Colour("Font colour"), Highlight("Highlight"), Spacing("Line spacing"), Find("Find and replace");
 
     val parent: RibbonPage? get() = when (this) {
-        Home, Paragraph, Find -> null
+        Home, Layout, Paragraph, Find -> null
         Spacing -> Paragraph
         else -> Home
     }

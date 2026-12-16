@@ -72,6 +72,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         else add(blocks[onlyBlock].xml)
         add(tail); add(suffix)
     }, parts)
+    internal val pageText get() = parts.page
     val blockCount get() = blocks.size
     fun blockText(index: Int): String {
         val block = blocks[index]
@@ -210,6 +211,16 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
     internal fun searchSnapshot(): List<Block> = blocks.toList()
 
     internal fun applyWordEdit(index: Int, op: WordEdit): Boolean {
+        if (op.tool.pageTool) {
+            val change = editLayout(blocks, parts.page, op, "http://purl.oclc.org/ooxml/wordprocessingml/main" in prefix)
+            val last = blocks.lastOrNull()?.takeIf { it.tag == "w:sectPr" }
+            if (change.section == last?.xml && change.text == parts.page) return false
+            history += snapshot()
+            if (last != null) blocks[blocks.lastIndex] = last.copy(xml = change.section)
+            else blocks += Block("w:sectPr", "", change.section)
+            parts = parts.copy(page = change.text)
+            return true
+        }
         val id = if (op.tool == WordTool.ListStyle) parts.listId(blocks, index, op.value) else 0
         val result = wordChange(blocks, index, op, id)
         if (result.consumed == 1 && result.paragraphs.singleOrNull() == blocks[index].xml) return false
