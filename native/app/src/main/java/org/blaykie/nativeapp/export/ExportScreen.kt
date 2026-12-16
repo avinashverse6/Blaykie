@@ -108,6 +108,9 @@ internal fun ExportScreen(project: DocxProject, state: ExportState, controller: 
                         Button(onClick = onShare, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Share") }
                         OutlinedButton(onClick = onOpen, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Open") }
                     }
+                    state.shareFile?.let { file ->
+                        org.blaykie.nativeapp.render.PdfAction(file, controller::message)
+                    }
                     TextButton(onClick = onExport, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Export again") }
                 } else {
                     Button(enabled = idle, onClick = onExport, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Export now") }

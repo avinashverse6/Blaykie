@@ -88,7 +88,7 @@ internal fun imagePlaceholderText(display: ImageDisplay): String? = if (display 
 private fun ImagePlaceholder(text: String) = Text(text, Modifier.padding(vertical = 4.dp),
     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 
-private fun decodeImage(source: File, name: String, targetWidth: Int): Bitmap? = try {
+internal fun decodeImage(source: File, name: String, targetWidth: Int): Bitmap? = try {
     if (name.startsWith("inserted:")) {
         val file = org.blaykie.nativeapp.docx.pictureFile(source, name.removePrefix("inserted:"))
         require(file.length() in 1..MAX_IMAGE_BYTES)
