@@ -89,7 +89,17 @@ private fun ImagePlaceholder(text: String) = Text(text, Modifier.padding(vertica
     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 
 private fun decodeImage(source: File, name: String, targetWidth: Int): Bitmap? = try {
-    readRenderPackage(source) { zip ->
+    if (name.startsWith("inserted:")) {
+        val file = org.blaykie.nativeapp.docx.pictureFile(source, name.removePrefix("inserted:"))
+        require(file.length() in 1..MAX_IMAGE_BYTES)
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, options)
+        imageSampleSize(options.outWidth, options.outHeight, targetWidth)?.let { sample ->
+            options.inSampleSize = sample
+            options.inJustDecodeBounds = false
+            BitmapFactory.decodeFile(file.path, options)
+        }
+    } else readRenderPackage(source) { zip ->
         val entry = zip.getEntry(name) ?: return@readRenderPackage null
         if (entry.isDirectory || entry.size !in 1..MAX_IMAGE_BYTES) return@readRenderPackage null
         // Read no more than the declared, bounded length even for a malformed compressed entry.

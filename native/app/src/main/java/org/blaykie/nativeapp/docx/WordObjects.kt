@@ -57,6 +57,10 @@ internal fun objectChange(blocks: List<Block>, index: Int, op: WordEdit): Object
     val replace = op.tool == WordTool.EditTable
     if (replace && (following?.tag != "w:tbl" || editableGrid(following.xml) == null))
         throw NotEditable("This table contains features the simple grid cannot edit.")
+    if (op.tool == WordTool.Picture) {
+        val image = InsertedPicture.parse(op.value)
+        return ObjectChange(Block("w:p", "", image.paragraph()), false, following?.tag != "w:p")
+    }
     val block = Block("w:tbl", if (replace) following!!.gap else "", tableXml(op.value))
     return ObjectChange(block, replace, following?.tag != "w:p")
 }

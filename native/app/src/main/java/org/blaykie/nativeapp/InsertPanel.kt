@@ -1,5 +1,13 @@
 package org.blaykie.nativeapp
 
+import android.content.ContentResolver
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +25,7 @@ internal fun InsertPanel(project: DocxProject, block: Int, cite: () -> Unit, set
     var table by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by rememberSaveable { mutableStateOf(false) }
     RibbonRow("Citation", cite, icon = R.drawable.ic_insert_citation)
+    PictureRow(project) { set(WordTool.Picture, it.value) }
     RibbonRow("Table", { editing = false; table = "\t\n\t" })
     val existing = project.followingTable(block)
     if (existing != null) RibbonRow("Edit table below", { editing = true; table = existing })
@@ -28,6 +37,36 @@ internal fun InsertPanel(project: DocxProject, block: Int, cite: () -> Unit, set
             set(if (editing) WordTool.EditTable else WordTool.InsertTable, grid)
         }
     }
+}
+
+@Composable
+private fun PictureRow(project: DocxProject, insert: (InsertedPicture) -> Unit) {
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            error = null
+            try {
+                val picture = withContext(Dispatchers.IO) {
+                    require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+                    requireNotNull(resolver.openInputStream(uri)).use { importPicture(project.pictureSource, it) }
+                }
+                insert(picture)
+            } catch (e: CancellationException) { throw e }
+            catch (_: OutOfMemoryError) { error = "Not enough memory. Choose a smaller picture." }
+            catch (_: Exception) { error = "Choose a valid JPEG, PNG or WebP picture up to 16 MiB." }
+            finally { busy = false }
+        }
+    }
+    RibbonRow("Picture", {
+        if (!busy) try { picker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }
+        catch (_: Exception) { error = "Could not open the file picker." }
+    })
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    error?.let { Text(it, Modifier.padding(14.dp), color = MaterialTheme.colorScheme.error) }
 }
 
 @Composable

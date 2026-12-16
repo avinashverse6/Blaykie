@@ -80,6 +80,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
     }, parts)
     internal fun followingTable(index: Int): String? = blocks.getOrNull(index + 1)
         ?.takeIf { it.tag == "w:tbl" }?.let { editableGrid(it.xml) }
+    internal val pictureSource get() = source
     internal val pageText get() = parts.page
     val blockCount get() = blocks.size
     fun blockText(index: Int): String {
@@ -240,10 +241,16 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
     internal fun searchSnapshot(): List<Block> = blocks.toList()
 
     internal fun applyWordEdit(index: Int, op: WordEdit): Boolean {
-        if (op.tool == WordTool.InsertTable || op.tool == WordTool.EditTable) {
+        if (op.tool == WordTool.Picture || op.tool == WordTool.InsertTable || op.tool == WordTool.EditTable) {
             val change = objectChange(blocks, index, op)
             if (change.replace && blocks[index + 1] == change.block) return false
+            val next = if (op.tool == WordTool.Picture) {
+                val image = InsertedPicture.parse(op.value)
+                require(image.id !in parts.pictures)
+                parts.copy(pictures = parts.pictures + (image.id to image))
+            } else parts
             history += snapshot()
+            parts = next
             if (change.replace) blocks[index + 1] = change.block else {
                 blocks.add(index + 1, change.block)
                 if (change.trailingParagraph) blocks.add(index + 2, Block("w:p", "", "<w:p/>"))

@@ -35,6 +35,29 @@ class WordObjectsTest {
         assertNull(removed.project.followingTable(0))
     }
 
+    @Test fun imageIsEmbeddedAsAPrivateInternalPartAndUndoRemovesIt() {
+        val opened = DocumentRepository(temp.root).newDocument("Pictures.docx")
+        val p = opened.ready.project
+        val picture = InsertedPicture("0".repeat(32) + ".png", 1, 1)
+        val asset = pictureFile(p.pictureSource, picture.name)
+        asset.parentFile!!.mkdirs()
+        val bytes = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        asset.writeBytes(bytes)
+        val op = WordEdit(WordTool.Picture, 0, 0, picture.value)
+        p.applyWordEdit(0, op)
+        val copy = File(temp.root, "picture.docx")
+        p.export(copy)
+        java.util.zip.ZipFile(copy).use { zip ->
+            assertArrayEquals(bytes, zip.getInputStream(zip.getEntry(picture.path)).use { it.readBytes() })
+        }
+        val image = DocxProject(copy).renderInput().read().blocks.filterIsInstance<org.blaykie.nativeapp.render.RenderImage>().single()
+        assertEquals(picture.path, image.entryName)
+        assertTrue(p.undo())
+        p.export(copy)
+        java.util.zip.ZipFile(copy).use { assertNull(it.getEntry(picture.path)) }
+        assertThrows(IllegalArgumentException::class.java) { InsertedPicture.parse("../unsafe.jpg:2:2") }
+    }
+
     @Test fun rejectsRaggedAndOversizedTablesAndLeavesCustomMarkupAlone() {
         assertThrows(IllegalArgumentException::class.java) { tableXml("a\tb\nc") }
         assertThrows(IllegalArgumentException::class.java) { tableXml("x".repeat(MAX_CELL_TEXT + 1)) }

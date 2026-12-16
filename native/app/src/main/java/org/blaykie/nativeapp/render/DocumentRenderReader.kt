@@ -55,7 +55,7 @@ internal fun readDocumentRenderModel(source: File, workingXml: String, hideBibli
     val evenAndOdd = part("settings.xml")?.get("evenAndOddHeaders")
         ?.let { it.attr("val") !in setOf("0", "false", "off") } == true
     fun formatted(name: String) = additions.augment(name, part(name), document.namespaceURI ?: WORD)
-    Renderer(formatted("styles.xml"), formatted("numbering.xml"), relationships, relTargets + running,
+    Renderer(formatted("styles.xml"), formatted("numbering.xml"), relationships + additions.pictures.mapValues { "inserted:" + it.value.name }, relTargets + running,
         partElement = { name ->
             if (name in running.values) SafeDocumentXml.parseSnapshot(additions.page.xml(name, document.namespaceURI), 8192).documentElement
             else partElement(name)

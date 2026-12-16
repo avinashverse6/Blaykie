@@ -78,6 +78,6 @@ internal fun formatChange(tool: WordTool, value: String, selection: TextRange, l
     else WordEdit(tool, selection.min, selection.max, value)
 
 internal fun keepRibbonOpen(tool: WordTool?) = when (tool) {
-    null, WordTool.Join, WordTool.Break, WordTool.InsertTable, WordTool.EditTable, WordTool.Replace -> false
+    null, WordTool.Join, WordTool.Break, WordTool.Picture, WordTool.InsertTable, WordTool.EditTable, WordTool.Replace -> false
     else -> true
 }

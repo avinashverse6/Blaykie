@@ -57,6 +57,7 @@ internal fun undoTransaction(session: Session, draftBlock: Int?, load: () -> Ses
         val draft = draftBlock?.let {
             val restored = session.edits.last().let { last ->
                 if (last.word?.tool == org.blaykie.nativeapp.docx.WordTool.Break ||
+                    last.word?.tool == org.blaykie.nativeapp.docx.WordTool.Picture ||
                     last.word?.tool == org.blaykie.nativeapp.docx.WordTool.InsertTable ||
                     last.word?.tool == org.blaykie.nativeapp.docx.WordTool.Join) last.block else it
             }

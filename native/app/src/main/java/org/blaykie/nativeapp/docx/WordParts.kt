@@ -48,6 +48,7 @@ private fun Element.bytes(): ByteArray {
 internal data class WordParts(
     val firstId: Int = 1,
     val page: PageText = PageText(),
+    val pictures: Map<String, InsertedPicture> = emptyMap(),
     val lists: Map<Int, String> = emptyMap(),
     val headings: Set<Int> = emptySet(),
 ) {
@@ -143,7 +144,7 @@ internal data class WordParts(
 
     fun export(zip: ZipFile, document: String): MutableMap<String, ByteArray> {
         val parts = mutableMapOf<String, ByteArray>()
-        if (lists.isEmpty() && headings.isEmpty() && page == PageText()) return parts
+        if (lists.isEmpty() && headings.isEmpty() && page == PageText() && pictures.isEmpty()) return parts
         val ns = if ("http://purl.oclc.org/ooxml/wordprocessingml/main" in document.substringBefore("<w:body"))
             "http://purl.oclc.org/ooxml/wordprocessingml/main" else WORD_NS
         val relBase = if (ns == WORD_NS) REL_NS else "http://purl.oclc.org/ooxml/officeDocument/relationships"
@@ -180,6 +181,12 @@ internal data class WordParts(
                 "ContentType" to "application/vnd.openxmlformats-officedocument.wordprocessingml.$kind+xml")
             parts["word/$name"] = page.xml(kind, ns).toByteArray()
         }
+        for (image in pictures.values) {
+            require(zip.getEntry(image.path) == null && rels.elements("Relationship").none { it.getAttribute("Id") == image.id })
+            rels.append("Relationship", "Id" to image.id, "Type" to "$relBase/image", "Target" to "media/${image.name}")
+            types.append("Override", "PartName" to "/${image.path}",
+                "ContentType" to if (image.name.endsWith(".png")) "image/png" else "image/jpeg")
+        }
         parts[relPath] = rels.bytes()
         parts["[Content_Types].xml"] = types.bytes()
         return parts
@@ -193,7 +200,9 @@ internal fun writeEditedPackage(source: java.io.File, target: java.io.File, text
     require(bytes.size <= DocxSafety.MAX_DOCUMENT_XML_BYTES)
     ZipFile(source).use { input ->
         val parts = additions.export(input, text)
-        require(input.size() + parts.keys.count { input.getEntry(it) == null } <= DocxSafety.MAX_ENTRIES)
+        require(input.size() + additions.pictures.size + parts.keys.count { input.getEntry(it) == null } <= DocxSafety.MAX_ENTRIES)
+        val pictures = additions.pictures.values.associate { it.path to pictureFile(source, it.name) }
+        require(pictures.values.all { it.isFile && it.length() in 1..16L * 1024 * 1024 }) { "Missing inserted picture." }
         parts["word/document.xml"] = bytes
         ZipOutputStream(target.outputStream().buffered()).use { output ->
             val entries = input.entries()
@@ -207,6 +216,11 @@ internal fun writeEditedPackage(source: java.io.File, target: java.io.File, text
                 val replacement = parts.remove(entry.name)
                 if (replacement != null) output.write(replacement)
                 else input.getInputStream(entry).use { it.copyTo(output) }
+                output.closeEntry()
+            }
+            for ((path, file) in pictures) {
+                output.putNextEntry(ZipEntry(path))
+                file.inputStream().use { it.copyTo(output) }
                 output.closeEntry()
             }
             for ((name, data) in parts) {
