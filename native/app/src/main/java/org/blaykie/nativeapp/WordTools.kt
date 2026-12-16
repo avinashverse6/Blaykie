@@ -321,6 +321,7 @@ private fun FontPanel(current: String?, choose: (String) -> Unit) {
     val families by DocumentFonts.families.collectAsState()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var showDownloads by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(context) { withContext(Dispatchers.IO) { DocumentFonts.load(context) } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -340,6 +341,8 @@ private fun FontPanel(current: String?, choose: (String) -> Unit) {
         if (!busy) try { picker.launch(arrayOf("*/*")) }
         catch (_: Exception) { error = "Could not open the file picker." }
     }, icon = R.drawable.ic_new_file, drill = false)
+    RibbonRow("Download fonts", { if (!busy) showDownloads = true })
+    if (showDownloads) FontDownloadDialog { showDownloads = false }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (error.isNotEmpty()) Text(error, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
     Separator()

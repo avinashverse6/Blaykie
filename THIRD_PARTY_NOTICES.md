@@ -52,6 +52,10 @@ Blaykie's own code remains AGPL-3.0-or-later. Styles imported by users stay on t
   - `Tinos-OFL.txt` / `tinos_ofl.txt`: 4394 bytes each; SHA-256 `07424db4089211e77dd8a0bca14fbf46e8801045d6db9061fbd6ce08e582594e`.
 - The native app does not bundle Poppins or Liberation Serif. The repository-root Poppins files remain for the Kivy app; see its inventory below.
 
+### Optional document fonts
+
+The [catalog](native/app/src/main/java/org/blaykie/nativeapp/render/FontCatalog.kt) lists 24 unmodified regular faces from [Google Fonts at a fixed revision](https://github.com/google/fonts/tree/99c71a05dd6b9e1224bd42d3ecef52ad91f72f65/ofl), all under the SIL Open Font License 1.1. Only the selected file is downloaded on request. None of these 24 files are in the APK. The app includes [copyright notices](native/app/src/main/res/raw/download_font_credits.txt) and the [OFL 1.1 text](native/app/src/main/res/raw/tinos_ofl.txt) under **Download fonts → Licenses**.
+
 ### Native test-only dependencies
 
 | Component | Declared version | SPDX license | Project |
