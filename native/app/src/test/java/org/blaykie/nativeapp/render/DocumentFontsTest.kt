@@ -5,7 +5,9 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.ResourceFont
 import org.blaykie.nativeapp.R
+import org.blaykie.nativeapp.fontSubstitutionNote
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 
@@ -16,6 +18,13 @@ class DocumentFontsTest {
                             "times new roman", "  Times New Roman  ")) {
             assertSame(name, documentTinos, resolveDocumentFont(name, device = null))
         }
+    }
+
+    @Test fun pickerDisclosesOnlyTheBundledTinosFallback() {
+        val name = "Times New Roman"
+        assertEquals("Using Tinos as a substitute", fontSubstitutionNote(resolveDocumentFont(name, device = null)))
+        assertNull(fontSubstitutionNote(resolveDocumentFont(name, device = FontFamily.Serif)))
+        assertNull(fontSubstitutionNote(resolveDocumentFont("Georgia", device = null)))
     }
 
     @Test fun tinosCoversRegularBoldItalicAndBoldItalic() {

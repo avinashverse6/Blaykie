@@ -45,6 +45,8 @@ import org.blaykie.nativeapp.docx.*
 import org.blaykie.nativeapp.render.DocumentFonts
 import org.blaykie.nativeapp.render.RenderListKind
 import org.blaykie.nativeapp.render.FontImportFailure
+import org.blaykie.nativeapp.render.availableFont
+import org.blaykie.nativeapp.render.documentTinos
 
 private val emphasis = listOf(WordTool.Bold, WordTool.Italic, WordTool.Underline)
 private val spacingValues = linkedMapOf("240" to "1.0", "276" to "1.15", "360" to "1.5", "480" to "2.0")
@@ -89,7 +91,7 @@ internal fun ColourButton(highlight: Boolean, current: Int?, click: () -> Unit) 
 @Composable
 internal fun RibbonRow(label: String, click: () -> Unit, modifier: Modifier = Modifier,
                       value: String? = null, icon: Int? = null, checked: Boolean = false,
-                      family: FontFamily? = null, drill: Boolean = true) {
+                      family: FontFamily? = null, drill: Boolean = true, supportingText: String? = null) {
     val colors = MaterialTheme.colorScheme
     Row(modifier.clickable(onClick = click).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -97,9 +99,13 @@ internal fun RibbonRow(label: String, click: () -> Unit, modifier: Modifier = Mo
             Icon(painterResource(icon), null, Modifier.size(21.dp), tint = colors.onSurfaceVariant)
             Spacer(Modifier.width(14.dp))
         }
-        Text(label, Modifier.weight(1f), color = if (checked) colors.primary else colors.onSurface,
-            style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp, fontFamily = family,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f)) {
+            Text(label, color = if (checked) colors.primary else colors.onSurface,
+                style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp, fontFamily = family,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (supportingText != null) Text(supportingText, color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall)
+        }
         if (value != null) Text(value, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         if (checked) Icon(Icons.Filled.Check, null, tint = colors.primary, modifier = Modifier.size(20.dp))
         else if (drill) Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp),
@@ -305,6 +311,9 @@ private fun Sizes(current: Float?, choose: (String) -> Unit) {
     }
 }
 
+internal fun fontSubstitutionNote(family: FontFamily?): String? =
+    if (family === documentTinos) "Using Tinos as a substitute" else null
+
 @Composable
 private fun FontPanel(current: String?, choose: (String) -> Unit) {
     val context = LocalContext.current.applicationContext
@@ -357,11 +366,12 @@ private fun FontPanel(current: String?, choose: (String) -> Unit) {
     if (families.isNotEmpty()) Separator()
     for (name in listOf("Times New Roman", "Lora", "Sans-serif", "Monospace")) {
         if (DocumentFonts.find(name) == null) {
-            RibbonRow(name, { choose(name) }, family = org.blaykie.nativeapp.render.availableFont(name),
+            val family = availableFont(name)
+            RibbonRow(name, { choose(name) }, family = family, supportingText = fontSubstitutionNote(family),
                 checked = current == name, drill = false)
         }
     }
-    Text("Imported TTF and OTF files stay on this device. DOCX files store the font name. Blaykie uses Tinos if Times New Roman is unavailable.",
+    Text("Imported TTF and OTF files stay on this device. DOCX files store the font name.",
         Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
