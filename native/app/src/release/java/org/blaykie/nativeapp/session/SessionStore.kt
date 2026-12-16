@@ -27,6 +27,20 @@ sealed class SessionRead {
     object Invalid : SessionRead()
 }
 
+internal fun replayEdit(project: DocxProject, session: Session, edit: EditOperation) {
+    when (edit.type) {
+        "word" -> require(project.applyWordEdit(edit.block, requireNotNull(edit.word)))
+        "edit" -> require(project.applyTextEdit(edit.block, edit.text))
+        "citation" -> {
+            require(session.version >= 2)
+            project.insertCitation(edit.block, edit.position, edit.position, edit.items, edit.style, edit.page, edit.prefix, edit.citationOptions)
+        }
+        "editCitation" -> project.editCitation(edit.block, edit.position, edit.style, edit.page, edit.prefix, edit.citationOptions)
+        "removeCitation" -> project.removeCitation(edit.block, edit.position)
+        else -> error("Unknown operation")
+    }
+}
+
 internal sealed class UndoResult {
     data class Success(val session: Session, val project: DocxProject) : UndoResult()
     object Empty : UndoResult()
@@ -76,19 +90,7 @@ class SessionStore(private val root: File, private val workingDocx: File? = null
             val file = source(session.sourceName)
             if (!file.isFile) return SessionRead.Invalid
             val project = DocxProject(file)
-            for (edit in session.edits) {
-                when (edit.type) {
-                    "word" -> require(project.applyWordEdit(edit.block, requireNotNull(edit.word)))
-                    "edit" -> require(project.applyTextEdit(edit.block, edit.text))
-                    "citation" -> {
-                        require(session.version >= 2)
-                        project.insertCitation(edit.block, edit.position, edit.position, edit.items, edit.style, edit.page, edit.prefix, edit.citationOptions)
-                    }
-                    "editCitation" -> project.editCitation(edit.block, edit.position, edit.style, edit.page, edit.prefix, edit.citationOptions)
-                    "removeCitation" -> project.removeCitation(edit.block, edit.position)
-                    else -> error("Unknown operation")
-                }
-            }
+            for (edit in session.edits) replayEdit(project, session, edit)
             if (session.draft != null) require(session.draft.block in 0 until project.blockCount)
             SessionRead.Ready(session, project)
         } catch (_: Exception) { SessionRead.Invalid }

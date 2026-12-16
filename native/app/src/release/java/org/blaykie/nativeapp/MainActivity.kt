@@ -342,6 +342,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     // Accept a complete in-memory snapshot. Only flush() establishes durability.
     fun persist(value: Session): Boolean {
         val store = activeStore ?: return false
+        if (session?.edits != value.edits) writer.redoHistory.clear()
         draftSaver.submit(store to value, immediate = true)
         session = value
         recordDocumentState(value)
@@ -461,18 +462,21 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         selectionStart = field.selection.start; selectionEnd = field.selection.end
         if (text != old) session?.draft?.let { draft -> session?.let { current ->
             val updated = current.copy(draft = draft.copy(text = text))
+            writer.redoHistory.clear()
             session = updated
             activeStore?.let { store -> draftSaver.submit(store to updated) }
         } }
     }
-    fun undoSession(draftBlock: Int? = null) {
+    fun undoSession(draftBlock: Int? = null, redo: Boolean = false) {
         val current = session ?: return
         val store = activeStore ?: return
         if (loading) return
         loading = true
         scope.launch {
             try {
-                when (val result = writer.undo(store, current, draftBlock)) {
+                val result = if (redo) writer.redo(store, current, draftBlock)
+                    else writer.undo(store, current, draftBlock)
+                when (result) {
                     is UndoResult.Success -> {
                         citationNotice = null
                         project = result.project; session = result.session
@@ -486,8 +490,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                         }
                         message = ""
                     }
-                    UndoResult.Empty -> message = "Nothing to undo."
-                    UndoResult.Failed -> message = "Could not save the session. Undo was not applied."
+                    UndoResult.Empty -> message = if (redo) "Nothing to redo." else "Nothing to undo."
+                    UndoResult.Failed -> message = if (redo) "Could not redo this change. Your document is unchanged."
+                        else "Could not save the session. Undo was not applied."
                 }
             } finally { loading = false }
         }
@@ -595,6 +600,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         }
     }
     suspend fun activate(opened: OpenDocument, restoring: Boolean) {
+        if (!restoring) writer.redoHistory.clear()
         val loaded = Loaded(opened.ready.session, opened.ready.project)
         activeStore = opened.store
         activeId = opened.id
@@ -831,6 +837,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 editing = current?.draft != null && mobile.view == DocumentView.Mobile,
                 onDone = { finishEditor() },
                 onFind = { openTools(RibbonPage.Find) },
+                canRedo = writer.redoHistory.next(current) != null,
+                onRedo = {
+                    closeTools()
+                    undoSession(session?.draft?.block, redo = true)
+                },
                 view = mobile.view,
                 onSwitchView = { target ->
                     if (!loading && finishEditor()) {

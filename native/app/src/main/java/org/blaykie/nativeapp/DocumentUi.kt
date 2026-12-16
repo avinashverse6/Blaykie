@@ -11,6 +11,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.painterResource
@@ -59,7 +61,7 @@ internal fun legacyBannerText(count: Int): String =
 internal fun DocumentTopBar(filename: String, citations: Int, edits: Int, onClose: () -> Unit,
                             onUndo: () -> Unit, onExport: () -> Unit, editing: Boolean,
                             onDone: () -> Unit, onFind: () -> Unit, view: DocumentView,
-                            onSwitchView: (DocumentView) -> Unit,
+                            onSwitchView: (DocumentView) -> Unit, canRedo: Boolean, onRedo: () -> Unit,
                             menu: @Composable () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.surface) {
@@ -71,7 +73,10 @@ internal fun DocumentTopBar(filename: String, citations: Int, edits: Int, onClos
             }
             if (editing) {
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onFind) { Icon(painterResource(R.drawable.ic_search), "Find and replace") }
+                // Find remains available from Home on narrow screens.
+                if (!canRedo || LocalConfiguration.current.screenWidthDp >= 352) {
+                    IconButton(onClick = onFind) { Icon(painterResource(R.drawable.ic_search), "Find and replace") }
+                }
             } else {
                 Column(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 4.dp)) {
                     Text(documentTitle(filename), style = MaterialTheme.typography.titleSmall, maxLines = 1,
@@ -92,6 +97,9 @@ internal fun DocumentTopBar(filename: String, citations: Int, edits: Int, onClos
             }
             IconButton(onClick = onUndo, enabled = editing || edits > 0) {
                 Icon(painterResource(R.drawable.ic_undo), "Undo")
+            }
+            if (canRedo) IconButton(onClick = onRedo) {
+                Icon(painterResource(R.drawable.ic_undo), "Redo", Modifier.graphicsLayer { scaleX = -1f })
             }
             IconButton(onClick = onExport) {
                 Icon(painterResource(R.drawable.ic_export_arrow), "Export a copy", tint = colors.primary)
