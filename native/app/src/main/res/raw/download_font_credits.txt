@@ -1,0 +1,75 @@
+Arimo
+Copyright 2026 The Arimo Project Authors (https://github.com/googlefonts/arimo)
+Copyright 2020 The Arimo Project Authors (https://github.com/googlefonts/arimo)
+
+Caladea
+Copyright 2012 The Caladea Project Authors (https://github.com/huertatipografica/Caladea)
+
+Carlito
+Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito), with Reserved Font Name "Carlito"
+
+Cousine
+Copyright 2026 The Cousine Project Authors (https://github.com/googlefonts/cousine)
+
+Crimson Text
+Copyright 2010 The Crimson Text Project Authors (https://github.com/googlefonts/Crimson)
+
+EB Garamond
+Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12)
+
+Gelasio
+Copyright 2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio)
+
+Hind
+Copyright (c) 2014, Indian Type Foundry (info@indiantypefoundry.com).
+Copyright (c) 2014 Indian Type Foundry (info@indiantypefoundry.com)
+
+Hind Vadodara
+Copyright (c) 2015 Indian Type Foundry (info@indiantypefoundry.com)
+
+Inconsolata
+Copyright 2006 The Inconsolata Project Authors (https://github.com/cyrealtype/Inconsolata)
+
+Inter
+Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+
+Libre Baskerville
+Copyright 2012 The Libre Baskerville Project Authors (https://github.com/impallari/Libre-Baskerville) with Reserved Font Name Libre Baskerville.
+
+Mukta
+Copyright (c) 2014, Girish Dalvi, Ek Type. All rights reserved.
+
+Mukta Vaani
+Copyright (c) 2016, Ek Type. All rights reserved.
+
+Noto Sans Devanagari
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari)
+
+Noto Sans Gujarati
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/gujarati)
+
+Noto Serif
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+
+Noto Serif Devanagari
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari)
+
+Noto Serif Gujarati
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/gujarati)
+
+Open Sans
+Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans)
+
+Rasa
+Copyright 2015 The Yrsa-Rasa Project Authors (https://github.com/rosettatype/yrsa-rasa/)
+
+Roboto
+Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)
+
+Source Serif 4
+Copyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-fonts/source-serif)
+© 2014 - 2021 Adobe Systems Incorporated (http://www.adobe.com/), with Reserved Font Name ‘Source’.
+
+Tiro Devanagari Hindi
+Copyright 2020 The Indigo Project Authors (https://github.com/TiroTypeworks/Indigo)
