@@ -70,6 +70,15 @@ You can keep several documents in the app (for example, a paper and a proposal) 
 - **Hindi and Gujarati text** displays correctly.
 - **Original file stays safe.** Blaykie always exports a new file.
 
+## Editing a Word document
+
+- Choose **New document** for a blank A4 file, or open an existing DOCX. Blaykie saves edits privately. Use Export to write a separate Word file.
+- In Mobile view, tap a paragraph and choose **Format**. Select text first to format a range. With no selection, text formatting applies to the paragraph. Alignment and spacing affect the entire paragraph.
+- Press Enter or paste several lines to make separate paragraphs. **Join with previous paragraph** keeps the first paragraph's layout. Some edits involving protected fields, citations, complex objects or section breaks are restricted.
+- **Find and replace** searches body paragraphs without matching case. Review each match before replacing or deleting it.
+- Choose **Format → Fonts → Add font** to import a single-face TTF or OTF file you are allowed to use. Add regular, bold and italic faces separately. The limit is 16 MiB per file and 64 MiB or 48 faces in total. Fonts stay in private device storage and are excluded from Android backup.
+- DOCX export records the family name. The font file is never embedded by this importer. Other devices may substitute a font if it is missing. Blaykie uses Tinos when Times New Roman is unavailable.
+
 ## Works beyond APA
 
 APA 7 is built in and works out of the box. If your field uses something else, you can bring your own style.
@@ -146,7 +155,7 @@ A debug build is a separate app with a different signature and does not share da
 
 ## What it can't do yet
 
-- It is not a full word processor: you tap a paragraph and edit there, rather than typing freely on the page.
+- Editing works one paragraph at a time. Cross-paragraph selection and table editing are unavailable.
 - Tables and protected parts of a document cannot be edited. Check the formatting after export.
 - In *Print layout*, page breaks are close to Word's but not exact.
 - Older citations that were not made in Blaykie can be removed but not edited.

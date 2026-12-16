@@ -22,15 +22,16 @@ internal fun ParagraphEditorTopBar(block: Int?, onDone: () -> Unit) {
 }
 
 @Composable
-internal fun ParagraphEditorActions(onInsert: () -> Unit, onUndo: () -> Unit) {
+internal fun ParagraphEditorActions(onFormat: () -> Unit, onInsert: () -> Unit, onUndo: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         FilledTonalButton(onClick = onInsert, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            shape = CircleShape, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            shape = CircleShape, contentPadding = PaddingValues(horizontal = 8.dp)) {
             Icon(painterResource(R.drawable.ic_insert_citation), contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Insert citation", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Cite", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        TextButton(onClick = onFormat, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Format") }
         TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") }
     }
 }
@@ -39,16 +40,17 @@ internal fun ParagraphEditorActions(onInsert: () -> Unit, onUndo: () -> Unit) {
  * reverts the last applied edit exactly like the editor's Undo, and the check finishes
  * through the same operation as the editor's Done. */
 @Composable
-internal fun ParagraphEditBar(onCite: () -> Unit, onUndo: () -> Unit, onDone: () -> Unit) {
+internal fun ParagraphEditBar(onFormat: () -> Unit, onCite: () -> Unit, onUndo: () -> Unit, onDone: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             FilledTonalButton(onClick = onCite, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                shape = CircleShape, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                shape = CircleShape, contentPadding = PaddingValues(horizontal = 8.dp)) {
                 Icon(painterResource(R.drawable.ic_insert_citation), contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Cite", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            TextButton(onClick = onFormat, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Format") }
             TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") }
             TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)) {
                 Icon(Icons.Filled.Check, contentDescription = "Done editing", modifier = Modifier.size(20.dp))
@@ -62,10 +64,10 @@ internal fun ParagraphEditBar(onCite: () -> Unit, onUndo: () -> Unit, onDone: ()
 @Composable
 internal fun PrintParagraphBar(onCite: () -> Unit, onEditInMobile: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             FilledTonalButton(onClick = onCite, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                shape = CircleShape, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                shape = CircleShape, contentPadding = PaddingValues(horizontal = 8.dp)) {
                 Icon(painterResource(R.drawable.ic_insert_citation), contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Cite", maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -17,6 +17,7 @@ import org.blaykie.nativeapp.docx.CitationOptions
     val citationOptions: CitationOptions = CitationOptions(),
     /** Per-item library ("user" or "group:<id>"), aligned with items; empty in old journals. */
     val itemLibraries: List<String> = emptyList(),
+    val word: org.blaykie.nativeapp.docx.WordEdit? = null,
 )
 @Serializable data class Draft(val block: Int, val text: String)
 @Serializable data class Session(val uri: String, val fileName: String, val sourceName: String, val edits: List<EditOperation> = emptyList(), val draft: Draft? = null, val version: Int = 1, val debugCitationStyleId: String? = null, val debugCitationLanguage: String = "en-US", val debugCitationLanguageExplicit: Boolean = !debugCitationLanguage.equals("en-US", ignoreCase = true), val bibliography: BibliographyOptions = BibliographyOptions())
@@ -39,7 +40,13 @@ internal fun undoTransaction(session: Session, draftBlock: Int?, load: () -> Ses
         val ready = load() as? SessionRead.Ready ?: return UndoResult.Failed
         if (ready.session.sourceName != session.sourceName || ready.session.edits != session.edits || ready.session.draft != session.draft) return UndoResult.Failed
         if (!ready.project.undo()) return UndoResult.Failed
-        val draft = draftBlock?.let { Draft(it, ready.project.blockText(it)) }
+        val draft = draftBlock?.let {
+            val restored = session.edits.last().let { last ->
+                if (last.word?.tool == org.blaykie.nativeapp.docx.WordTool.Break ||
+                    last.word?.tool == org.blaykie.nativeapp.docx.WordTool.Join) last.block else it
+            }
+            Draft(restored, ready.project.blockText(restored))
+        }
         val updated = session.copy(edits = session.edits.dropLast(1), draft = draft)
         save(updated)
         UndoResult.Success(updated, ready.project)
@@ -71,6 +78,7 @@ class SessionStore(private val root: File, private val workingDocx: File? = null
             val project = DocxProject(file)
             for (edit in session.edits) {
                 when (edit.type) {
+                    "word" -> require(project.applyWordEdit(edit.block, requireNotNull(edit.word)))
                     "edit" -> require(project.applyTextEdit(edit.block, edit.text))
                     "citation" -> {
                         require(session.version >= 2)

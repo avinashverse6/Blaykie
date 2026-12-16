@@ -17,7 +17,7 @@ import org.blaykie.nativeapp.update.UpdatePresentation
 /** Root tabs keep their saved UI state even when another destination is visible. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HomeScreen(documents: List<StoredDocument>, message: String, onAdd: () -> Unit,
+internal fun HomeScreen(documents: List<StoredDocument>, message: String, onCreate: (String) -> Unit, onAdd: () -> Unit,
                         onOpen: (String) -> Unit, onRename: (String, String) -> Unit, onDelete: (String) -> Unit,
                         textSize: TextSize, extraStep: HomeExtraStep? = null,
                         libraryController: LibraryController, libraryGroupId: Long,
@@ -45,7 +45,7 @@ internal fun HomeScreen(documents: List<StoredDocument>, message: String, onAdd:
                 holder.SaveableStateProvider("${tab.name}-$version") {
                     when (tab) {
                         RootTab.DOCUMENTS -> DocumentsScreen(documents, message, onAdd, onOpen, onRename, onDelete,
-                            textSize, extraStep, update)
+                            textSize, extraStep, update, onCreate)
                         RootTab.LIBRARY -> LibraryScreen(libraryState, libraryController, onSignIn, onAllowEditing, onAllowNotes)
                         RootTab.SETTINGS -> settingsContent()
                     }

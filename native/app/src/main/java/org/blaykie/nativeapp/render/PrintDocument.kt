@@ -104,8 +104,10 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
         paperColors.background, paperColors.onBackground, paperColors.primaryContainer, paperColors.onPrimaryContainer)
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val fontScale = LocalDensity.current.fontScale
-    val drawMeasure = remember(measurer, fontScale, ink, state.printMeasurements) {
-        PrintMeasure(measurer, typography.bodyLarge.fontSize.value, fontScale, state.printMeasurements, ink)
+    val catalog by DocumentFonts.families.collectAsState()
+    val measurements = remember(state, catalog) { state.measurementsFor(catalog) }
+    val drawMeasure = remember(measurer, fontScale, ink, measurements) {
+        PrintMeasure(measurer, typography.bodyLarge.fontSize.value, fontScale, measurements, ink)
     }
     val result = footer?.content
     // References entries match the body paragraphs' sp size, line height and font family
@@ -135,19 +137,19 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
     val referenceLine = referencesStyle?.lineHeight?.value ?: typography.bodyLarge.fontSize.value * 1.45f
     val referenceFamily = referencesStyle?.fontFamily ?: FontFamily.SansSerif
     val renderedRevision = state.renderedRevision
-    val pagination by produceState<PrintPagination?>(null, document, result, typography, measurer, fontScale, renderedRevision, ink) {
+    val pagination by produceState<PrintPagination?>(null, document, result, typography, measurer, fontScale, renderedRevision, ink, measurements) {
         value = withContext(Dispatchers.Default) {
-            val estimate = PrintMeasure(measurer, typography.bodyLarge.fontSize.value, fontScale, state.printMeasurements, ink)
+            val estimate = PrintMeasure(measurer, typography.bodyLarge.fontSize.value, fontScale, measurements, ink)
             val size = typography.bodyLarge.fontSize.value
             val spans = buildPrintSectionSpans(document.sections, document.evenAndOddHeaders) { blocks ->
                 estimate.headerFooterHeight(blocks.withPageFields("1", "1", "1"), setup.contentWidthPoints)
             }
-            val body = paginatePrintBody(document.items, setup, size, fontScale, state.printMeasurements.snapshot,
+            val body = paginatePrintBody(document.items, setup, size, fontScale, measurements.snapshot,
                 ink = ink, measureLines = { estimate.lines(it, setup.contentWidthPoints) },
                 measureBlock = { estimate.height(it, setup.contentWidthPoints) }, checkActive = { ensureActive() },
                 spans = spans)
             ensureActive()
-            state.printMeasurements.snapshot = body
+            measurements.snapshot = body
             val sheets = body.pages.dropLast(1).toMutableList()
             var rows = body.pages.lastOrNull()?.rows?.toMutableList() ?: mutableListOf()
             var cursor = body.tailHeight

@@ -85,7 +85,12 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
             failed = true
         }
     }
-    val fonts = remember { mutableMapOf<String, FontFamily?>() }
+    val catalog by DocumentFonts.families.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    LaunchedEffect(context) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DocumentFonts.load(context) }
+    }
+    val fonts = remember(catalog) { mutableMapOf<String, FontFamily?>() }
     val tableScroll = remember(state) { mutableMapOf<Int, ScrollState>() }
     val content = state.page
     var viewportHeight by remember { mutableIntStateOf(0) }
@@ -109,7 +114,7 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
     // the theme's bodyLarge (which would render Lora at 18sp/26sp). The bibliography runs
     // carry no font of their own, so they take the exact family the body runs resolve to —
     // the device face for Times-like names, otherwise the metric-compatible fallback (Tinos).
-    val referencesStyle = remember(content, bodyTypography, fonts) {
+    val referencesStyle = remember(content, bodyTypography, catalog) {
         val paragraph = content?.items?.asSequence()
             ?.mapNotNull { (it as? MobilePageItem.Block)?.content as? RenderParagraph }
             ?.firstOrNull { it.headingLevel == null && it.runs.isNotEmpty() }
@@ -175,7 +180,8 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                 failed -> Text("Could not load the mobile view for this document.", Modifier.padding(16.dp))
                 content == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 state.view == DocumentView.Print -> PrintDocument(content, state, footer, fonts, tableScroll, onParagraph, onCitation)
-                else -> LazyColumn(state = state.scroll, contentPadding = PaddingValues(16.dp)) {
+                else -> LazyColumn(state = state.scroll, contentPadding = PaddingValues(
+                    start = 16.dp, top = 16.dp, end = 16.dp, bottom = if (editingBlock == null) 16.dp else 88.dp)) {
                     if (content.items.isEmpty()) item { Text("No readable document content.", Modifier.padding(16.dp)) }
                     itemsIndexed(content.items) { index, item ->
                         DocumentBlock(content.source, item, fonts, tableScroll,
@@ -261,7 +267,8 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
     val citationBackground = if (paper != null) printColor(null, colors.primaryContainer, background) else colors.primaryContainer
     val citationForeground = if (paper != null) printColor(null, colors.onPrimaryContainer, citationBackground) else colors.onPrimaryContainer
     val liveCitationHandler by rememberUpdatedState(onCitation)
-    val text = remember(paragraph, body, background, foreground, paper, citationBackground, citationForeground, onCitation != null) {
+    val catalog by DocumentFonts.families.collectAsState()
+    val text = remember(catalog, paragraph, body, background, foreground, paper, citationBackground, citationForeground, onCitation != null) {
         buildAnnotatedString {
             paragraph.list?.let { append(it.label); append("\u00a0\u00a0") }
             // Keep same-format runs together so shaping can cross Word's run boundaries.
@@ -276,7 +283,9 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
                 val color = format.rgb?.let { Color(it or 0xff000000.toInt()) } ?: foreground
                 val contrast = (maxOf(color.luminance(), background.luminance()) + .05f) /
                     (minOf(color.luminance(), background.luminance()) + .05f)
-                val highlight = paper?.let { format.shadingRgb?.let { rgb -> printColor(rgb, foreground, background) } }
+                val highlight = format.shadingRgb?.let { rgb ->
+                    if (paper != null) printColor(rgb, foreground, background) else Color(rgb or 0xff000000.toInt())
+                }
                 withStyle(SpanStyle(
                     fontFamily = family, fontSize = (format.sizePoints?.coerceIn(6f, 100f) ?: defaultSize).sp,
                     fontWeight = if (format.bold ?: (heading != null)) FontWeight.Bold else FontWeight.Normal,
@@ -285,6 +294,11 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
                     color = when {
                         citation != null -> citationForeground
                         paper != null -> printColor(format.rgb, foreground, highlight ?: background)
+                        highlight != null -> {
+                            val ratio = (maxOf(color.luminance(), highlight.luminance()) + .05f) /
+                                (minOf(color.luminance(), highlight.luminance()) + .05f)
+                            if (ratio >= 4.5f) color else if (highlight.luminance() > .18f) Color.Black else Color.White
+                        }
                         contrast >= 3f -> color
                         else -> foreground
                     },
@@ -299,7 +313,7 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
                 buffer.setLength(0)
             }
             for (run in paragraph.runs) {
-                val format = if (paper == null && run.format.shadingRgb != null) run.format.copy(shadingRgb = null) else run.format
+                val format = run.format
                 if (format != previous || run.citationNumber != citation) {
                     flush(); previous = format; citation = run.citationNumber
                 }
@@ -372,20 +386,22 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
         RenderAlignment.Center -> TextAlign.Center; RenderAlignment.Justify -> TextAlign.Justify
     }
     if (editing && editorText != null && onEditorChange != null) {
-        // In-place editing renders as plain text with the paragraph's own typography, width,
-        // indent and colour: no border, no box, no frame - only the cursor and the keyboard.
-        val sample = paragraph.runs.firstOrNull { it.text.isNotEmpty() }
+        // An empty styled run sets the face for the first character in a new paragraph.
+        val sample = paragraph.runs.firstOrNull { it.text.isNotEmpty() } ?: paragraph.runs.firstOrNull()
         val family = sample?.format?.font?.let { name ->
             if (fonts.containsKey(name)) fonts[name] else availableFont(name).also { fonts[name] = it }
         } ?: FontFamily.SansSerif
         val label = paragraph.list?.let { it.label + "\u00a0\u00a0" } ?: ""
         // Keep the list label visible (and untouchable) while the block's own text is edited.
-        val listLabel = if (label.isEmpty()) VisualTransformation.None else object : VisualTransformation {
-            override fun filter(text: AnnotatedString): TransformedText =
-                TransformedText(AnnotatedString(label + text.text), object : OffsetMapping {
+        val formatted = text
+        val listLabel = object : VisualTransformation {
+            override fun filter(text: AnnotatedString): TransformedText {
+                val display = styledDraft(formatted, label + text.text)
+                return TransformedText(display, object : OffsetMapping {
                     override fun originalToTransformed(offset: Int): Int = offset + label.length
                     override fun transformedToOriginal(offset: Int): Int = (offset - label.length).coerceAtLeast(0)
                 })
+            }
         }
         val requester = editorFocus
         if (requester != null) LaunchedEffect(requester) { runCatching { requester.requestFocus() } }
@@ -438,6 +454,29 @@ internal val documentTinosFonts: List<Font> = listOf(
 // keep their line breaks and page breaks when the real face is not installed.
 internal val documentTinos = FontFamily(documentTinosFonts)
 
+/** Keep existing spans on either side of the active edit, without clickable citation links. */
+internal fun styledDraft(base: AnnotatedString, draft: String): AnnotatedString {
+    if (base.text == draft) return AnnotatedString(draft, spanStyles = base.spanStyles)
+    if (base.spanStyles.isEmpty()) return AnnotatedString(draft)
+    val old = base.text
+    val shortest = minOf(old.length, draft.length)
+    var start = 0
+    while (start < shortest && draft[start] == old[start]) start++
+    var tail = 0
+    while (tail < shortest - start && draft[draft.lastIndex - tail] == old[old.lastIndex - tail]) tail++
+    val delta = draft.length - old.length
+    val styleAt = if (start == 0) 0 else start - 1
+    return buildAnnotatedString {
+        append(draft)
+        for (span in base.spanStyles) {
+            if (span.start < start) addStyle(span.item, span.start, minOf(span.end, start))
+            if (span.end > old.length - tail) addStyle(span.item, maxOf(span.start + delta, draft.length - tail), span.end + delta)
+            if (start < draft.length - tail && styleAt in span.start until span.end)
+                addStyle(span.item, start, draft.length - tail)
+        }
+    }
+}
+
 internal fun isTimesNewRomanFamily(name: String): Boolean =
     name.trim().lowercase(java.util.Locale.ROOT).replace(" ", "").replace("-", "") in
         setOf("times", "timesnewroman", "timesnewromanpsmt")
@@ -456,6 +495,7 @@ internal fun resolveDocumentFont(name: String, device: FontFamily?): FontFamily 
 
 internal fun availableFont(name: String): FontFamily {
     val family = name.trim()
+    DocumentFonts.find(family)?.let { return it }
     val device = runCatching {
         val typeface = Typeface.create(family, Typeface.NORMAL)
         // Android silently substitutes its default Typeface when a name is not installed.
