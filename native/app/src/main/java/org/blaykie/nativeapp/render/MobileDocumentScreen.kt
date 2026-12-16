@@ -386,9 +386,8 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
         RenderAlignment.Center -> TextAlign.Center; RenderAlignment.Justify -> TextAlign.Justify
     }
     if (editing && editorText != null && onEditorChange != null) {
-        // In-place editing renders as plain text with the paragraph's own typography, width,
-        // indent and colour: no border, no box, no frame - only the cursor and the keyboard.
-        val sample = paragraph.runs.firstOrNull { it.text.isNotEmpty() }
+        // An empty styled run sets the face for the first character in a new paragraph.
+        val sample = paragraph.runs.firstOrNull { it.text.isNotEmpty() } ?: paragraph.runs.firstOrNull()
         val family = sample?.format?.font?.let { name ->
             if (fonts.containsKey(name)) fonts[name] else availableFont(name).also { fonts[name] = it }
         } ?: FontFamily.SansSerif
@@ -397,9 +396,7 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
         val formatted = text
         val listLabel = object : VisualTransformation {
             override fun filter(text: AnnotatedString): TransformedText {
-                val display = if (label + text.text == formatted.text)
-                    AnnotatedString(formatted.text, spanStyles = formatted.spanStyles)
-                else AnnotatedString(label + text.text)
+                val display = styledDraft(formatted, label + text.text)
                 return TransformedText(display, object : OffsetMapping {
                     override fun originalToTransformed(offset: Int): Int = offset + label.length
                     override fun transformedToOriginal(offset: Int): Int = (offset - label.length).coerceAtLeast(0)
@@ -456,6 +453,29 @@ internal val documentTinosFonts: List<Font> = listOf(
 // Tinos is metrically compatible with Times New Roman, so documents laid out for Times
 // keep their line breaks and page breaks when the real face is not installed.
 internal val documentTinos = FontFamily(documentTinosFonts)
+
+/** Keep existing spans on either side of the active edit, without clickable citation links. */
+internal fun styledDraft(base: AnnotatedString, draft: String): AnnotatedString {
+    if (base.text == draft) return AnnotatedString(draft, spanStyles = base.spanStyles)
+    if (base.spanStyles.isEmpty()) return AnnotatedString(draft)
+    val old = base.text
+    val shortest = minOf(old.length, draft.length)
+    var start = 0
+    while (start < shortest && draft[start] == old[start]) start++
+    var tail = 0
+    while (tail < shortest - start && draft[draft.lastIndex - tail] == old[old.lastIndex - tail]) tail++
+    val delta = draft.length - old.length
+    val styleAt = if (start == 0) 0 else start - 1
+    return buildAnnotatedString {
+        append(draft)
+        for (span in base.spanStyles) {
+            if (span.start < start) addStyle(span.item, span.start, minOf(span.end, start))
+            if (span.end > old.length - tail) addStyle(span.item, maxOf(span.start + delta, draft.length - tail), span.end + delta)
+            if (start < draft.length - tail && styleAt in span.start until span.end)
+                addStyle(span.item, start, draft.length - tail)
+        }
+    }
+}
 
 internal fun isTimesNewRomanFamily(name: String): Boolean =
     name.trim().lowercase(java.util.Locale.ROOT).replace(" ", "").replace("-", "") in

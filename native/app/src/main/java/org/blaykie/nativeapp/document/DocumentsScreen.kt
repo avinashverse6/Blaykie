@@ -69,7 +69,8 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
     var creating by rememberSaveable { mutableStateOf(false) }
     var title by rememberSaveable { mutableStateOf("") }
     if (creating) {
-        val base = title.trim().removeSuffix(".docx").trim()
+        val trimmed = title.trim()
+        val base = if (trimmed.endsWith(".docx", ignoreCase = true)) trimmed.dropLast(5).trim() else trimmed
         val valid = base.isNotBlank() && base !in setOf(".", "..") && base.none { it == '/' || it == '\\' || it.isISOControl() }
         AlertDialog(onDismissRequest = { creating = false }, title = { Text("New document") },
             text = { OutlinedTextField(title, { title = it.take(100) }, label = { Text("Document name") },

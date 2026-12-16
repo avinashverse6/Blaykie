@@ -58,6 +58,21 @@ class WordEditingTest {
         assertThrows(IllegalArgumentException::class.java) { change(xml, WordTool.Font, "bad\"><w:b/>") }
     }
 
+    @Test fun importedBookmarkAttributeOrderAndEmptyParagraphStyle() {
+        val protected = """<w:p><w:bookmarkStart w:name='BLK_KEY00001_1' w:id='19'/><w:r><w:t>Roy</w:t></w:r><w:bookmarkEnd w:id='19'/></w:p>"""
+        assertThrows(NotEditable::class.java) {
+            wordChange(listOf(Block("w:p", "", protected)), 0, WordEdit(WordTool.Replace, 0, 3, "Other"))
+        }
+        val p = DocxProject(temp.newFile().apply { writeBytes(blankDocx()) })
+        assertTrue(p.applyWordEdit(0, WordEdit(WordTool.Font, 0, 0, "Times New Roman")))
+        p.applyTextEdit(0, "My paper")
+        assertTrue(p.buildXml().contains("w:ascii=\"Times New Roman\""))
+        p.applyWordEdit(0, WordEdit(WordTool.Break, 8, 8, "\n"))
+        p.applyTextEdit(1, "Next")
+        val run = Paragraph(p.searchSnapshot()[1].xml).segments.first { it.text == "Next" }
+        assertTrue(run.rpr.contains("Times New Roman"))
+    }
+
     @Test fun searchWrapsAndReplaceProtectsBookmarksAndUnicode() {
         val p = DocxProject(temp.newFile().apply { writeBytes(blankDocx()) })
         p.applyTextEdit(0, "A😀 test")

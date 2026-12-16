@@ -287,7 +287,13 @@ private class Renderer(stylePart: Element?, numberingPart: Element?, private val
                                         complexField = null
                                     }
                                 }
-                                it.word("t") -> text.append(it.textContent)
+                                it.word("t") -> {
+                                    val value = it.textContent
+                                    if (value.isEmpty() && props != null && pieces.isEmpty() && text.isEmpty() && fieldPhase == 0) {
+                                        pieces.add(RenderRun("", format))
+                                    }
+                                    text.append(value)
+                                }
                                 it.word("tab") -> text.append('\t')
                                 it.word("br") || it.word("cr") -> {
                                     if (it.word("br") && it.attr("type") == "page") pageBreaks.add(textLength + text.length)

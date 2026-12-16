@@ -3,6 +3,8 @@ package org.blaykie.nativeapp.docx
 internal val tagPattern = Regex("<(/?)([A-Za-z_][\\w:.\\-]*)((?:[^>\"']|\"[^\"]*\"|'[^']*')*?)(/?)>")
 private val textPattern = Regex("<w:t(?:\\s[^>]*)?>(.*?)</w:t>", RegexOption.DOT_MATCHES_ALL)
 internal val bookmarkPattern = Regex("w:name=\"BLK_([A-Z0-9]+)_(\\d+)\"")
+private val citationBookmark = Regex("""\bw:name\s*=\s*["']BLK_[A-Z0-9]+_\d+["']""")
+private val bookmarkId = Regex("""\bw:id\s*=\s*["'](\d+)["']""")
 private val emptyBookmarkPattern = Regex("<w:bookmarkStart w:id=\"(\\d+)\" w:name=\"BLK_[A-Z0-9]+_\\d+\"/><w:bookmarkEnd w:id=\"\\1\"/>")
 internal fun dropEmptyBookmarks(xml: String): String {
     var result = xml
@@ -46,7 +48,7 @@ internal fun makeRun(rpr: String, text: String) = if (text.isEmpty()) "" else "<
 
 class NotEditable(message: String) : IllegalArgumentException(message)
 internal data class Segment(val tag: String, val start: Int, val end: Int, val text: String, val kind: String, val rpr: String, val off0: Int, val off1: Int, val depth: Int, val citation: Boolean)
-internal class Paragraph(private val xml: String) {
+internal class Paragraph(internal val xml: String) {
     val segments = mutableListOf<Segment>()
     val text: String
     private val innerEnd: Int
@@ -63,9 +65,11 @@ internal class Paragraph(private val xml: String) {
             val fragment = xml.substring(element.start, element.end)
             val citation = citations.isNotEmpty()
             if (element.tag == "w:bookmarkStart") {
-                Regex("w:id=\"(\\d+)\" w:name=\"BLK_[A-Z0-9]+_\\d+\"").find(fragment)?.let { citations.add(it.groupValues[1]) }
+                if (citationBookmark.containsMatchIn(fragment)) {
+                    bookmarkId.find(fragment)?.let { citations.add(it.groupValues[1]) }
+                }
             } else if (element.tag == "w:bookmarkEnd") {
-                Regex("w:id=\"(\\d+)\"").find(fragment)?.let { citations.remove(it.groupValues[1]) }
+                bookmarkId.find(fragment)?.let { citations.remove(it.groupValues[1]) }
             }
             var kind = "meta"
             var content = ""

@@ -137,17 +137,22 @@ private fun Paragraph.slice(start: Int, end: Int): String = buildString {
     for (r in plainRuns()) {
         val a = maxOf(start, r.off0)
         val b = minOf(end, r.off1)
-        if (a < b) append(makeRun(r.rpr, r.text.substring(a - r.off0, b - r.off0)))
+        if (a < b) {
+            if (a == r.off0 && b == r.off1) append(xml, r.start, r.end)
+            else append(makeRun(r.rpr, r.text.substring(a - r.off0, b - r.off0)))
+        }
     }
 }
 
 private fun split(xml: String, p: Paragraph, op: WordEdit): WordResult {
-    val lines = op.value.split('\n')
-    if (lines.size !in 2..500 || op.value.length > 200_000)
+    if (op.value.length > 200_000 || op.value.count { it == '\n' } !in 1..499)
         throw NotEditable("Paste up to 500 paragraphs at a time.")
     if ("<w:sectPr" in xml || "<w:pPrChange" in xml) reject()
     val props = p.segments.firstOrNull { it.tag == "w:pPr" }?.let { xml.substring(it.start, it.end) }.orEmpty()
     val style = p.format(op.start, op.end)
+    val lines = op.value.split('\n')
+    if ((props.length.toLong() + style.length) * lines.size > 1024 * 1024)
+        throw NotEditable("Too much formatting to copy. Paste fewer paragraphs.")
     val first = if (op.start == p.text.length && lines.first().isEmpty()) xml else {
         val head = tagPattern.find(xml)!!.value.removeSuffix("/>").let { if (it.endsWith('>')) it else "$it>" }
         head + props + p.slice(0, op.start) + makeRun(style, lines.first()) + "</w:p>"

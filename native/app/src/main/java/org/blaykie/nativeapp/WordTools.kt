@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.blaykie.nativeapp.docx.*
 import org.blaykie.nativeapp.render.DocumentFonts
+import org.blaykie.nativeapp.render.FontImportFailure
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -130,8 +131,9 @@ private fun FontPanel(choose: (String) -> Unit) {
             try {
                 withContext(Dispatchers.IO) { DocumentFonts.install(context, uri) }
             } catch (e: CancellationException) { throw e }
+            catch (e: FontImportFailure) { error = e.message.orEmpty() }
             catch (_: Exception) {
-                error = "Could not add this font. Check that it is a valid TTF or OTF under 16 MB and this face is not already installed."
+                error = "Could not add this font. Choose a valid TTF or OTF up to 16 MiB."
             } finally { busy = false }
         }
     }

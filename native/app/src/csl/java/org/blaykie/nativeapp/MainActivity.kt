@@ -421,8 +421,15 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     }
     fun finishEditor(): Boolean = syncEditor(false)
     var showTools by rememberSaveable { mutableStateOf(false) }
+    var toolStart by rememberSaveable { mutableIntStateOf(0) }
+    var toolEnd by rememberSaveable { mutableIntStateOf(0) }
     fun openTools() {
-        if (!loading && syncEditor(true)) showTools = true
+        if (!loading && syncEditor(true)) {
+            // Losing IME focus can collapse the selection while a sheet or picker is open.
+            toolStart = field.selection.start
+            toolEnd = field.selection.end
+            showTools = true
+        }
     }
     fun wordAction(block: Int, change: WordEdit?, selection: TextRange) {
         showTools = false
@@ -506,8 +513,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                         mobile.changed()
                         recordDocumentState(result.session)
                         if (draftBlock != null) {
-                            field = TextFieldValue(result.session.draft!!.text)
-                            selectionBlock = result.session.draft!!.block; selectionStart = 0; selectionEnd = 0
+                            val restored = checkNotNull(result.session.draft)
+                            field = TextFieldValue(restored.text)
+                            selectionBlock = restored.block; selectionStart = 0; selectionEnd = 0
                             mobile.focusParagraph(selectionBlock)
                         }
                         message = ""
@@ -871,7 +879,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val active = project
         val draft = session?.draft
         if (active != null && draft != null) {
-            WordTools(active, draft.block, field.selection, { showTools = false }, ::wordAction)
+            WordTools(active, draft.block, TextRange(toolStart, toolEnd), { showTools = false }, ::wordAction)
         }
     }
     when (screen) {

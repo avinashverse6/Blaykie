@@ -1,6 +1,10 @@
 package org.blaykie.nativeapp
 
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import org.blaykie.nativeapp.render.styledDraft
 import org.blaykie.nativeapp.document.blankDocx
 import org.blaykie.nativeapp.docx.*
 import org.blaykie.nativeapp.session.*
@@ -11,6 +15,18 @@ import org.junit.rules.TemporaryFolder
 
 class WordEditorTest {
     @get:Rule val temp = TemporaryFolder()
+
+    @Test fun typingKeepsSpanPositionsAndMovesTheSuffix() {
+        val base = buildAnnotatedString {
+            append("ABCD")
+            addStyle(SpanStyle(fontWeight = FontWeight.Bold), 2, 4)
+        }
+        val inserted = styledDraft(base, "AxBCD")
+        assertEquals(3, inserted.spanStyles.single().start)
+        assertEquals(5, inserted.spanStyles.single().end)
+        assertTrue(styledDraft(base, "AB").spanStyles.isEmpty())
+        assertEquals("A", styledDraft(base, "A").text)
+    }
 
     @Test fun enterAndPasteUseTheActualSelection() {
         assertEquals(WordEdit(WordTool.Break, 1, 2, "a\na"), paragraphBreak("aaa", TextRange(2, 1), "aa\r\naa"))

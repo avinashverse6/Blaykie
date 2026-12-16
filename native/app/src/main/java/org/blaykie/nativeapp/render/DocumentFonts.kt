@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.util.UUID
 
+internal class FontImportFailure(message: String) : Exception(message)
+
 /** Process-wide, document-only faces. Disk operations and font construction run on IO. */
 internal object DocumentFonts {
     private val catalog = MutableStateFlow<Map<String, FontFamily>>(emptyMap())
@@ -51,7 +53,9 @@ internal object DocumentFonts {
         try {
             requireNotNull(context.contentResolver.openInputStream(uri)).use { copyFont(it, temp) }
             val face = readFontFace(temp)
-            require(face !in files && files.size < 48 && files.values.sumOf { it.length() } + temp.length() <= 64L * 1024 * 1024)
+            if (face in files) throw FontImportFailure("This face of " + face.family + " is already installed.")
+            if (files.size >= 48 || files.values.sumOf { it.length() } + temp.length() > 64L * 1024 * 1024)
+                throw FontImportFailure("Font storage is full. Remove an unused family and try again.")
             val file = File(dir, UUID.randomUUID().toString() + ".font")
             check(temp.renameTo(file))
             try {
