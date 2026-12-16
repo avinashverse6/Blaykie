@@ -24,6 +24,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.blaykie.nativeapp.session.EditOperation
 
+internal fun documentTitle(name: String): String =
+    if (name.length > 5 && name.endsWith(".docx", ignoreCase = true)) name.dropLast(5) else name
+
 internal data class DocumentMarker(val edited: Boolean = false, val citations: Int = 0)
 internal fun documentMarkers(edits: List<EditOperation>): Map<Int, DocumentMarker> =
     edits.groupBy { it.block }.mapValues { (_, operations) ->
