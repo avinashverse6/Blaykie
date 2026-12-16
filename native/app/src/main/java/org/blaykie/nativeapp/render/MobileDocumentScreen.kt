@@ -69,7 +69,8 @@ import org.blaykie.nativeapp.document.DocumentView
 internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentState, footer: BibliographyViewState?,
                                   onViewChanged: () -> Unit, onParagraph: (Int, Int) -> Unit, onCitation: (Int, Int) -> Unit,
                                   editingBlock: Int? = null, editorText: TextFieldValue = TextFieldValue(),
-                                  onEditorChange: (TextFieldValue) -> Unit = {}, editorFocus: FocusRequester? = null) {
+                                  onEditorChange: (TextFieldValue) -> Unit = {}, editorFocus: FocusRequester? = null,
+                                  previewSelection: Boolean = false) {
     var failed by remember(project, state.revision) { mutableStateOf(false) }
     val hideBibliography = remember(project) { project.hasBlaykieBibliography() } && when {
         footer == null || footer.error != null -> false
@@ -96,7 +97,7 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
     var viewportHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     // Keep the paragraph being edited fully in view when the keyboard resizes the viewport,
-    // and clear of the floating edit bar that overlays the viewport's bottom edge.
+    // with a small inset above the docked controls.
     LaunchedEffect(editingBlock, content, viewportHeight, state.view) {
         val target = editingBlock ?: return@LaunchedEffect
         if (state.view != DocumentView.Mobile) return@LaunchedEffect
@@ -104,7 +105,7 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
         if (index < 0) return@LaunchedEffect
         val info = state.scroll.layoutInfo
         val shown = info.visibleItemsInfo.firstOrNull { it.index == index }
-        val barAllowance = with(density) { 72.dp.toPx() }
+        val barAllowance = with(density) { 12.dp.toPx() }
         val fullyVisible = shown != null && shown.offset >= info.viewportStartOffset &&
             shown.offset + shown.size <= info.viewportEndOffset - barAllowance
         if (!fullyVisible) state.scroll.scrollToItem(index)
@@ -168,7 +169,7 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                     if (state.view != view) { state.switchView(view); onViewChanged() }
                 }
             }
-        } else if (showToggle) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
+        } else if (showToggle && editingBlock == null) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
             contentAlignment = Alignment.CenterEnd) {
             CompactDocumentViewToggle(state.view) { view ->
                 if (state.view != view) { state.switchView(view); onViewChanged() }
@@ -181,7 +182,7 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                 content == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 state.view == DocumentView.Print -> PrintDocument(content, state, footer, fonts, tableScroll, onParagraph, onCitation)
                 else -> LazyColumn(state = state.scroll, contentPadding = PaddingValues(
-                    start = 16.dp, top = 16.dp, end = 16.dp, bottom = if (editingBlock == null) 16.dp else 88.dp)) {
+                    start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp)) {
                     if (content.items.isEmpty()) item { Text("No readable document content.", Modifier.padding(16.dp)) }
                     itemsIndexed(content.items) { index, item ->
                         DocumentBlock(content.source, item, fonts, tableScroll,
@@ -190,7 +191,8 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                             onParagraph = { position -> onParagraph(item.blockIndex, position) },
                             onCitation = { onCitation(item.blockIndex, it) },
                             editing = editingBlock != null && item.blockIndex == editingBlock,
-                            editorText = editorText, onEditorChange = onEditorChange, editorFocus = editorFocus)
+                            editorText = editorText, onEditorChange = if (previewSelection) null else onEditorChange,
+                            editorFocus = editorFocus)
                     }
                     if (footer != null) {
                         val result = footer.content
@@ -359,7 +361,7 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
     val listPrefix = paragraph.list?.let { it.label.length + 2 } ?: 0
     val padTopPx = with(LocalDensity.current) { ((before / 20f) + borderInset(borders.top)).dp.toPx() }
     val padLeftPx = with(LocalDensity.current) { borderInset(borders.left).dp.toPx() }
-    val interaction = if (editing) Modifier else if (onParagraph == null) Modifier else Modifier
+    val interaction = if (editing && onEditorChange != null) Modifier else if (onParagraph == null) Modifier else Modifier
         .pointerInput(paragraph, previousAfterTwips) {
             detectTapGestures { tap ->
                 val layout = textLayout
@@ -425,7 +427,19 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         )
     } else {
-        Text(text, modifier = paragraphModifier,
+        // Keep the range visible in the formatted preview while the IME is dismissed.
+        val range = if (editing) editorText?.selection else null
+        val selectionColor = MaterialTheme.colorScheme.primary.copy(alpha = .22f)
+        val preview = if (range == null || editorText == null) text else remember(text, range, selectionColor, editorText.text) {
+            val draft = styledDraft(text, text.text.take(listPrefix) + editorText.text)
+            if (range.collapsed) draft else buildAnnotatedString {
+                append(draft)
+                addStyle(SpanStyle(background = selectionColor),
+                    (range.min + listPrefix).coerceAtMost(draft.length),
+                    (range.max + listPrefix).coerceAtMost(draft.length))
+            }
+        }
+        Text(preview, modifier = paragraphModifier,
             onTextLayout = { textLayout = it },
             color = foreground, style = body.copy(fontFamily = FontFamily.SansSerif,
             fontSize = defaultSize.sp, lineHeight = line.sp,

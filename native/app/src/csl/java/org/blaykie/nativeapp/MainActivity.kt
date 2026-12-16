@@ -419,30 +419,50 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             false
         }
     }
-    fun finishEditor(): Boolean = syncEditor(false)
-    var showTools by rememberSaveable { mutableStateOf(false) }
+    var toolPage by rememberSaveable { mutableStateOf<RibbonPage?>(null) }
+    val showTools = toolPage != null && session?.draft != null
     var toolStart by rememberSaveable { mutableIntStateOf(0) }
     var toolEnd by rememberSaveable { mutableIntStateOf(0) }
-    fun openTools() {
-        if (!loading && syncEditor(true)) {
-            // Losing IME focus can collapse the selection while a sheet or picker is open.
+    fun closeTools() {
+        if (toolPage == null) return
+        field = field.copy(selection = TextRange(toolStart, toolEnd))
+        toolPage = null
+    }
+    fun finishEditor(): Boolean {
+        closeTools()
+        return syncEditor(false)
+    }
+    fun openTools(page: RibbonPage = RibbonPage.Home) {
+        if (loading || session?.draft == null) return
+        if (toolPage != null) toolPage = page
+        else if (syncEditor(true)) {
+            // Keep the range stable when the keyboard gives way to the formatting controls.
             toolStart = field.selection.start
             toolEnd = field.selection.end
-            showTools = true
+            toolPage = page
         }
     }
     fun wordAction(block: Int, change: WordEdit?, selection: TextRange) {
-        showTools = false
+        val page = toolPage
+        val draft = session?.draft ?: return
+        if (loading || (page != RibbonPage.Find && draft.block != block)) return
+        if (page == null && !syncEditor(true)) return
         val p = project ?: return
         val current = session ?: return
-        if (loading || current.draft == null) return
         try {
             val result = changeWordDocument(p, current, block, change, selection, ::persist)
             field = TextFieldValue(p.blockText(result.block), result.range)
             selectionBlock = result.block
             selectionStart = result.range.start
             selectionEnd = result.range.end
-            mobile.focusParagraph(result.block)
+            toolStart = result.range.start
+            toolEnd = result.range.end
+            if (keepRibbonOpen(change?.tool)) {
+                toolPage = page?.parent ?: page
+            } else {
+                toolPage = null
+                mobile.focusParagraph(result.block)
+            }
             if (change != null) mobile.changed(if (result.reload) null else result.block)
             message = ""
         } catch (e: NotEditable) {
@@ -484,7 +504,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             val change = paragraphBreak(old, field.selection, fresh)
             if (change != null) {
                 val block = session?.draft?.block ?: return
-                if (syncEditor(true)) wordAction(block, change, field.selection)
+                wordAction(block, change, field.selection)
                 return
             }
         }
@@ -603,6 +623,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     BackHandler(enabled = screen != Screen.HOME || selectedTab != RootTab.DOCUMENTS) {
         if (loading) return@BackHandler
         if (searchState.open) { EvidenceHook.event("overlay dismiss=back"); citationSearch.close() }
+        else if (toolPage != null) closeTools()
         // With the keyboard open the IME consumes Back first; this finishes in-place
         // editing through the same operation as the editor's Done.
         else if (session?.draft != null) { EvidenceHook.event("edit finish=back"); finishEditor() }
@@ -875,11 +896,26 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             }
         }
     }
-    if (showTools && (screen == Screen.DOCUMENT || screen == Screen.MOBILE_VIEW || screen == Screen.EDITOR)) {
+    val editControls: @Composable () -> Unit = {
         val active = project
-        val draft = session?.draft
-        if (active != null && draft != null) {
-            WordTools(active, draft.block, TextRange(toolStart, toolEnd), { showTools = false }, ::wordAction)
+        val block = session?.draft?.block
+        if (active != null && block != null) {
+            ParagraphEditBar(active, mobile, block,
+                selection = if (showTools) TextRange(toolStart, toolEnd) else field.selection,
+                length = field.text.length, page = toolPage, onPage = ::openTools, onClose = ::closeTools,
+                onCite = {
+                    closeTools()
+                    val draft = session?.draft
+                    val position = insertionPoint(field.selection.start, field.selection.end, field.text.length)
+                    if (draft != null && syncEditor(true)) citationAtParagraph(draft.block, position)
+                },
+                onUndo = {
+                    closeTools()
+                    val currentBlock = session?.draft?.block
+                    if (currentBlock != null && syncEditor(true)) undoSession(currentBlock)
+                },
+                apply = ::wordAction,
+            )
         }
     }
     when (screen) {
@@ -915,7 +951,21 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             val store = activeStore
             val citationCount = remember(p, mobile.revision) { p?.citations()?.size ?: 0 }
             DocumentTopBar(current?.fileName.orEmpty(), citationCount, current?.edits?.size ?: 0,
-                onClose = { leaveDocument(Screen.HOME) }, onUndo = { undoSession() },
+                onClose = { leaveDocument(Screen.HOME) },
+                editing = current?.draft != null && mobile.view == DocumentView.Mobile,
+                onDone = { finishEditor() },
+                onFind = { openTools(RibbonPage.Find) },
+                onPrint = {
+                    if (finishEditor()) {
+                        mobile.switchView(DocumentView.Print)
+                        session?.let(::recordDocumentState)
+                    }
+                },
+                onUndo = {
+                    closeTools()
+                    val block = session?.draft?.block
+                    if (block == null || syncEditor(true)) undoSession(block)
+                },
                 onExport = { leaveDocument(Screen.EXPORT) },
                 menu = {
                     if (current != null) BibliographyMenu(current.bibliography,
@@ -937,16 +987,21 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                     },
                 ) { copy, allowMissing -> org.blaykie.nativeapp.export.previewBibliographyXml(context, copy, effectiveSession ?: current, cslAvailable, allowMissing) }
                 DisposableEffect(p) { EvidenceHook.event("document composed"); onDispose { EvidenceHook.event("document disposed") } }
-                DocumentPresentationTheme {
-                    MobileDocumentScreen(p, mobile, bibliography,
-                        onViewChanged = { finishEditor(); printBarBlock = null; session?.let(::recordDocumentState) },
-                        onParagraph = { block, position ->
-                            if (mobile.view == DocumentView.Print) printBarBlock = block
-                            else startInPlaceEdit(block, position)
-                        },
-                        onCitation = { block, number -> selectedCitation = block to number },
-                        editingBlock = session?.draft?.block, editorText = field,
-                        onEditorChange = { applyEditorValue(it) }, editorFocus = editorFocus)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    DocumentPresentationTheme {
+                        MobileDocumentScreen(p, mobile, bibliography,
+                            onViewChanged = { finishEditor(); printBarBlock = null; session?.let(::recordDocumentState) },
+                            onParagraph = { block, position ->
+                                closeTools()
+                                if (mobile.view == DocumentView.Print) printBarBlock = block
+                                else startInPlaceEdit(block, position)
+                            },
+                            onCitation = { block, number -> closeTools(); selectedCitation = block to number },
+                            editingBlock = session?.draft?.block,
+                            editorText = if (showTools) field.copy(selection = TextRange(toolStart, toolEnd)) else field,
+                            onEditorChange = { applyEditorValue(it) }, editorFocus = editorFocus,
+                            previewSelection = showTools)
+                    }
                 }
                 selectedCitation?.let { (block, number) ->
                     val editable = p.citations().any { it.block == block && it.number == number }
@@ -963,26 +1018,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                     )
                 }
             }
+            if (mobile.view == DocumentView.Mobile) editControls()
             }
-            // Compact bars: in-place editing in the Mobile view, paragraph actions in Print.
-            val editingBlock = session?.draft?.block
-            if (editingBlock != null && mobile.view == DocumentView.Mobile) {
-                Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
-                    ParagraphEditBar(
-                        onFormat = ::openTools,
-                        onCite = {
-                            val draft = session?.draft
-                            val position = insertionPoint(field.selection.start, field.selection.end, field.text.length)
-                            if (draft != null && syncEditor(true)) citationAtParagraph(draft.block, position)
-                        },
-                        onUndo = {
-                            val currentBlock = session?.draft?.block
-                            if (currentBlock != null && syncEditor(true)) undoSession(currentBlock)
-                        },
-                        onDone = { finishEditor() },
-                    )
-                }
-            } else if (printBarBlock != null && mobile.view == DocumentView.Print) {
+            if (printBarBlock != null && mobile.view == DocumentView.Print) {
                 Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
                     PrintParagraphBar(
                         onCite = { printBarBlock?.let { block ->
@@ -1011,7 +1049,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 if (message.isNotEmpty()) DocumentTonalBanner { AppErrorState(message) }
                 ParagraphTextField(value = field, onValueChange = { applyEditorValue(it) },
                     modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp))
-                ParagraphEditorActions(onFormat = ::openTools, onInsert = {
+                if (showTools) editControls() else ParagraphEditorActions(onFormat = { openTools() }, onInsert = {
                     val draft = session?.draft
                     val position = insertionPoint(field.selection.start, field.selection.end, field.text.length)
                     if (draft != null && syncEditor(true)) citationSearch.open(draft.block, position, citationSearch.lastLibraryGroupId)

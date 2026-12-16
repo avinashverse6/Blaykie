@@ -1,21 +1,42 @@
 package org.blaykie.nativeapp
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -24,81 +45,189 @@ import org.blaykie.nativeapp.docx.*
 import org.blaykie.nativeapp.render.DocumentFonts
 import org.blaykie.nativeapp.render.FontImportFailure
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+private val emphasis = listOf(WordTool.Bold, WordTool.Italic, WordTool.Underline)
+private val spacingValues = linkedMapOf("240" to "1.0", "276" to "1.15", "360" to "1.5", "480" to "2.0")
+private val inkOptions = listOf("Black" to 0x000000, "Blue" to 0x1D4ED8, "Red" to 0xB91C1C,
+    "Green" to 0x166534, "Purple" to 0x7E22CE)
+private val marks = listOf("Yellow" to 0xFFFF00, "Green" to 0x00FF00, "Cyan" to 0x00FFFF, "Magenta" to 0xFF00FF)
+
+@Composable
+internal fun EmphasisButtons(format: EditorFormat, set: (WordTool, String) -> Unit) {
+    for (tool in emphasis) {
+        val checked = format.enabled(tool)
+        IconToggleButton(checked, { set(tool, format.toggle(tool)) },
+            modifier = Modifier.size(48.dp).semantics { contentDescription = tool.name }) {
+            Box(Modifier.size(36.dp).background(if (checked) MaterialTheme.colorScheme.primaryContainer
+                else Color.Transparent, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+                Text(tool.name.take(1), fontSize = 20.sp,
+                    fontFamily = if (tool == WordTool.Italic) FontFamily.Serif else FontFamily.SansSerif,
+                    fontStyle = if (tool == WordTool.Italic) FontStyle.Italic else FontStyle.Normal,
+                    fontWeight = if (tool == WordTool.Bold) FontWeight.Bold else FontWeight.Medium,
+                    color = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    textDecoration = if (tool == WordTool.Underline) TextDecoration.Underline else TextDecoration.None)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ColourButton(highlight: Boolean, current: Int?, click: () -> Unit) {
+    IconButton(onClick = click, modifier = Modifier.size(48.dp).semantics {
+        contentDescription = if (highlight) "Highlight" else "Font colour"
+    }) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (highlight) Icon(painterResource(R.drawable.ic_highlight), null, Modifier.size(20.dp))
+            else Text("A", fontFamily = FontFamily.SansSerif, fontSize = 20.sp, lineHeight = 22.sp)
+            val colour = current?.let { Color(it or 0xff000000.toInt()) }
+                ?: if (highlight) Color(0xffffdf39) else MaterialTheme.colorScheme.onSurface
+            Spacer(Modifier.width(22.dp).height(3.dp).background(colour))
+        }
+    }
+}
+
+@Composable
+private fun RibbonRow(label: String, click: () -> Unit, modifier: Modifier = Modifier,
+                      value: String? = null, icon: Int? = null, checked: Boolean = false,
+                      family: FontFamily? = null, drill: Boolean = true) {
+    val colors = MaterialTheme.colorScheme
+    Row(modifier.clickable(onClick = click).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Icon(painterResource(icon), null, Modifier.size(21.dp), tint = colors.onSurfaceVariant)
+            Spacer(Modifier.width(14.dp))
+        }
+        Text(label, Modifier.weight(1f), color = if (checked) colors.primary else colors.onSurface,
+            style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp, fontFamily = family,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (value != null) Text(value, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        if (checked) Icon(Icons.Filled.Check, null, tint = colors.primary, modifier = Modifier.size(20.dp))
+        else if (drill) Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp),
+            tint = colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Separator() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
+
+/** Reserve a portion of the viewport for Word commands. The page remains visible and scrollable. */
 @Composable
 internal fun WordTools(
-    project: DocxProject, block: Int, selection: TextRange, dismiss: () -> Unit,
-    apply: (Int, WordEdit?, TextRange) -> Unit,
+    page: RibbonPage, format: EditorFormat, selection: TextRange, block: Int,
+    show: (RibbonPage) -> Unit, dismiss: () -> Unit, cite: () -> Unit, undo: () -> Unit,
+    set: (WordTool, String) -> Unit, structure: (WordEdit) -> Unit,
 ) {
-    var page by rememberSaveable { mutableStateOf("Format") }
-    val length = remember(project, block) { project.blockText(block).length }
-    val start = if (selection.collapsed) 0 else selection.min
-    val end = if (selection.collapsed) length else selection.max
-    fun set(tool: WordTool, value: String) = apply(block, WordEdit(tool, start, end, value), selection)
-    if (page == "Find") {
-        FindText(project, block, selection.min, dismiss, apply)
-        return
-    }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
-            .padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(page, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                if (page != "Format") TextButton(onClick = { page = "Format" }) { Text("Back") }
-                TextButton(onClick = dismiss) { Text("Close") }
-            }
-            if (page == "Fonts") {
-                FontPanel { set(WordTool.Font, it) }
-            } else {
-                Text(if (selection.collapsed) "Text formatting applies to this paragraph." else "Text formatting applies to the selection.",
-                    style = MaterialTheme.typography.bodyMedium)
-                val active = remember(project, block, start, end) {
-                    val xml = project.searchSnapshot()[block].xml
-                    Paragraph(xml).segments.firstOrNull { it.kind == "text" && (it.off1 > start || length == 0) }?.rpr.orEmpty()
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for ((tool, tag) in listOf(WordTool.Bold to "b", WordTool.Italic to "i", WordTool.Underline to "u")) {
-                        val value = Regex("<w:" + tag + "\\b[^>]*>").find(active)?.value
-                        val enabled = value != null && !Regex("w:val=[\\\"'](0|false|off|none)[\\\"']").containsMatchIn(value)
-                        FilterChip(selected = enabled, onClick = {
-                            set(tool, if (tool == WordTool.Underline) { if (enabled) "none" else "single" }
-                                else if (enabled) "0" else "1")
-                        }, label = {
-                            Text(tool.name,
-                                fontWeight = if (tool == WordTool.Bold) FontWeight.Bold else null,
-                                fontStyle = if (tool == WordTool.Italic) FontStyle.Italic else null,
-                                textDecoration = if (tool == WordTool.Underline) TextDecoration.Underline else null)
-                        })
+    val colors = MaterialTheme.colorScheme
+    val parent = page.parent
+    BackHandler { if (parent != null) show(parent) else dismiss() }
+    val height = (LocalConfiguration.current.screenHeightDp * .39f).coerceIn(144f, 320f).dp
+    Surface(Modifier.height(height).fillMaxWidth(), color = colors.surface, shadowElevation = 4.dp) {
+        Column {
+            Row(Modifier.fillMaxWidth().background(colors.primaryContainer.copy(alpha = .4f)).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (parent != null) {
+                    IconButton(onClick = { show(parent) }) { Icon(painterResource(R.drawable.ic_arrow_back), "Back to " + parent.title) }
+                    Text(page.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall)
+                } else {
+                    var expanded by remember { mutableStateOf(false) }
+                    Box(Modifier.weight(1f)) {
+                        Row(Modifier.clickable { expanded = true }.heightIn(min = 48.dp).padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f, fill = false).padding(vertical = 4.dp)) {
+                                Text(page.title, color = colors.primary, style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (page == RibbonPage.Home) Text(if (selection.collapsed) "Whole paragraph" else "Selected text",
+                                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Icon(painterResource(R.drawable.ic_chevron_right), "Switch tools",
+                                Modifier.size(18.dp).rotate(90f), tint = colors.primary)
+                        }
+                        DropdownMenu(expanded, { expanded = false }) {
+                            for (target in listOf(RibbonPage.Home, RibbonPage.Paragraph, RibbonPage.Find)) {
+                                DropdownMenuItem(text = { Text(target.title) }, onClick = { expanded = false; show(target) })
+                            }
+                        }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { page = "Fonts" }) { Text("Fonts") }
-                    Spacer(Modifier.width(12.dp))
-                    var size by rememberSaveable { mutableStateOf("") }
-                    OutlinedTextField(size, { if (it.length <= 2 && it.all(Char::isDigit)) size = it },
-                        Modifier.weight(1f), label = { Text("Size (pt)") }, singleLine = true,
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
-                    TextButton(enabled = (size.toIntOrNull() ?: 0) in 6..96,
-                        onClick = { set(WordTool.Size, size) }) { Text("Set") }
+                IconButton(onClick = cite) { Icon(painterResource(R.drawable.ic_insert_citation), "Insert citation") }
+                IconButton(onClick = undo) { Icon(painterResource(R.drawable.ic_undo), "Undo") }
+                IconButton(onClick = dismiss) {
+                    Icon(painterResource(R.drawable.ic_chevron_right), "Return to keyboard", Modifier.rotate(90f))
                 }
-                WordOptions("Text colour", listOf("Auto" to "auto", "Black" to "000000", "Blue" to "1D4ED8",
-                    "Red" to "B91C1C", "Green" to "166534", "Purple" to "7E22CE")) { set(WordTool.Colour, it) }
-                WordOptions("Highlight", listOf("None" to "none", "Yellow" to "yellow", "Green" to "green",
-                    "Cyan" to "cyan", "Pink" to "magenta")) { set(WordTool.Highlight, it) }
-                HorizontalDivider()
-                WordOptions("Alignment", listOf("Left" to "left", "Centre" to "center", "Right" to "right",
-                    "Justify" to "both")) { set(WordTool.Alignment, it) }
-                WordOptions("Line spacing", listOf("1.0" to "240", "1.15" to "276", "1.5" to "360",
-                    "2.0" to "480")) { set(WordTool.Spacing, it) }
-                HorizontalDivider()
-                TextButton(onClick = { page = "Find" }) { Text("Find and replace") }
-                TextButton(onClick = {
-                    apply(block, WordEdit(WordTool.Break, selection.max, selection.max, "\n"), selection)
-                }) { Text("New paragraph at cursor") }
-                if (block > 0) TextButton(onClick = {
-                    apply(block, WordEdit(WordTool.Join, 0, 0), selection)
-                }) { Text("Join with previous paragraph") }
+            }
+            Separator()
+            key(page) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    when (page) {
+                        RibbonPage.Home -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RibbonRow(format.font ?: "Font", { show(RibbonPage.Fonts) }, Modifier.weight(1f))
+                                VerticalDivider(Modifier.height(24.dp))
+                                RibbonRow(format.size?.toString()?.removeSuffix(".0") ?: "Size",
+                                    { show(RibbonPage.Size) }, Modifier.width(108.dp))
+                            }
+                            Separator()
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically) {
+                                EmphasisButtons(format, set)
+                                VerticalDivider(Modifier.height(20.dp))
+                                ColourButton(true, format.highlight) { show(RibbonPage.Highlight) }
+                                ColourButton(false, format.ink) { show(RibbonPage.Colour) }
+                            }
+                            Separator()
+                            Alignments(format.alignment) { set(WordTool.Alignment, it) }
+                            Separator()
+                            RibbonRow("Line spacing", { show(RibbonPage.Spacing) },
+                                value = spacingValues[format.spacing], icon = R.drawable.ic_line_spacing)
+                            RibbonRow("Paragraph", { show(RibbonPage.Paragraph) }, icon = R.drawable.ic_paragraph)
+                            RibbonRow("Find and replace", { show(RibbonPage.Find) }, icon = R.drawable.ic_search)
+                        }
+                        RibbonPage.Paragraph -> {
+                            Alignments(format.alignment) { set(WordTool.Alignment, it) }
+                            Separator()
+                            RibbonRow("Line spacing", { show(RibbonPage.Spacing) },
+                                value = spacingValues[format.spacing], icon = R.drawable.ic_line_spacing)
+                            Separator()
+                            RibbonRow("New paragraph at cursor", {
+                                structure(WordEdit(WordTool.Break, selection.max, selection.max, "\n"))
+                            }, icon = R.drawable.ic_enter, drill = false)
+                            if (block > 0) RibbonRow("Join with previous paragraph", {
+                                structure(WordEdit(WordTool.Join, 0, 0))
+                            }, icon = R.drawable.ic_paragraph, drill = false)
+                        }
+                        RibbonPage.Fonts -> FontPanel(format.font) { set(WordTool.Font, it) }
+                        RibbonPage.Size -> Sizes(format.size) { set(WordTool.Size, it) }
+                        RibbonPage.Spacing -> { for ((value, label) in spacingValues) {
+                            RibbonRow(label, { set(WordTool.Spacing, value) }, checked = format.spacing == value, drill = false)
+                        } }
+                        RibbonPage.Highlight -> Swatches(true, format.highlight) { set(WordTool.Highlight, it) }
+                        RibbonPage.Colour -> Swatches(false, format.ink) { set(WordTool.Colour, it) }
+                        RibbonPage.Find -> Unit
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Alignments(alignment: String, choose: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        for ((value, label) in listOf("left" to "Align left", "center" to "Centre", "right" to "Align right", "both" to "Justify")) {
+            val checked = value == alignment
+            IconToggleButton(checked, { choose(value) }, Modifier.size(48.dp).semantics { contentDescription = label }) {
+                val ink = if (checked) colors.onPrimaryContainer else colors.onSurface
+                Canvas(Modifier.size(36.dp).background(if (checked) colors.primaryContainer else Color.Transparent,
+                    RoundedCornerShape(7.dp)).padding(8.dp)) {
+                    repeat(4) { row ->
+                        val gap = if (value != "both" && row % 2 == 1) size.width * .32f else 0f
+                        val x = when (value) { "right" -> gap; "center" -> gap / 2; else -> 0f }
+                        val y = size.height * (.125f + .25f * row)
+                        drawLine(ink, Offset(x, y), Offset(x + size.width - gap, y), 1.8.dp.toPx(), StrokeCap.Round)
+                    }
+                }
             }
         }
     }
@@ -106,17 +235,53 @@ internal fun WordTools(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WordOptions(title: String, choices: List<Pair<String, String>>, choose: (String) -> Unit) {
-    Text(title, style = MaterialTheme.typography.titleSmall)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((label, value) in choices) {
-            AssistChip(onClick = { choose(value) }, label = { Text(label) })
+private fun Swatches(highlight: Boolean, selected: Int?, choose: (String) -> Unit) {
+    val automatic = if (highlight) "none" else "auto"
+    RibbonRow(if (highlight) "No highlight" else "Automatic", { choose(automatic) },
+        checked = selected == null, drill = false)
+    Separator()
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for ((label, rgb) in if (highlight) marks else inkOptions) {
+            val colour = Color(rgb or 0xff000000.toInt())
+            val checked = selected == rgb
+            IconToggleButton(checked, {
+                choose(if (highlight) label.lowercase() else rgb.toString(16).padStart(6, '0').uppercase())
+            }, Modifier.size(48.dp).semantics { contentDescription = label }) {
+                Box(Modifier.size(34.dp).background(colour, CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    if (checked) Icon(Icons.Filled.Check, null, tint = if (colour.luminance() > .18f) Color.Black else Color.White)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun FontPanel(choose: (String) -> Unit) {
+private fun Sizes(current: Float?, choose: (String) -> Unit) {
+    var custom by rememberSaveable { mutableStateOf(false) }
+    var value by rememberSaveable { mutableStateOf("") }
+    RibbonRow("Custom size", { custom = true })
+    if (custom) AlertDialog(onDismissRequest = { custom = false },
+        title = { Text("Font size") },
+        text = {
+            OutlinedTextField(value, { if (it.length <= 2 && it.all(Char::isDigit)) value = it },
+                label = { Text("6–96 pt") }, singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+        }, confirmButton = {
+            TextButton(enabled = (value.toIntOrNull() ?: 0) in 6..96,
+                onClick = { custom = false; choose(value) }) { Text("Apply") }
+        }, dismissButton = { TextButton(onClick = { custom = false }) { Text("Cancel") } })
+    Separator()
+    for (points in listOf(8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72)) {
+        RibbonRow("$points pt", { choose(points.toString()) }, checked = current == points.toFloat(), drill = false)
+    }
+}
+
+@Composable
+private fun FontPanel(current: String?, choose: (String) -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val families by DocumentFonts.families.collectAsState()
@@ -137,17 +302,16 @@ private fun FontPanel(choose: (String) -> Unit) {
             } finally { busy = false }
         }
     }
-    Text("Add a TTF or OTF you have permission to use. The file stays on this device. Other devices need the same font to display it exactly.",
-        style = MaterialTheme.typography.bodyMedium)
-    OutlinedButton(enabled = !busy, onClick = {
-        try { picker.launch(arrayOf("*/*")) }
+    RibbonRow("Add font", {
+        if (!busy) try { picker.launch(arrayOf("*/*")) }
         catch (_: Exception) { error = "Could not open the file picker." }
-    }) { Text("Add font") }
+    }, icon = R.drawable.ic_new_file, drill = false)
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+    if (error.isNotEmpty()) Text(error, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+    Separator()
     for ((name, family) in families.toSortedMap()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { choose(name) }, modifier = Modifier.weight(1f)) { Text(name, fontFamily = family) }
+            RibbonRow(name, { choose(name) }, Modifier.weight(1f), checked = name == current, family = family, drill = false)
             TextButton(enabled = !busy, onClick = { removing = name }) { Text("Remove") }
         }
     }
@@ -165,20 +329,19 @@ private fun FontPanel(choose: (String) -> Unit) {
                 }) { Text("Remove") }
             }, dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } })
     }
-    HorizontalDivider()
-    Text("Document fonts", style = MaterialTheme.typography.titleSmall)
+    if (families.isNotEmpty()) Separator()
     for (name in listOf("Times New Roman", "Lora", "Sans-serif", "Monospace")) {
         if (DocumentFonts.find(name) == null) {
-            TextButton(onClick = { choose(name) }) {
-                Text(if (name == "Times New Roman") "Times New Roman (Tinos fallback)" else name,
-                    fontFamily = org.blaykie.nativeapp.render.availableFont(name))
-            }
+            RibbonRow(name, { choose(name) }, family = org.blaykie.nativeapp.render.availableFont(name),
+                checked = current == name, drill = false)
         }
     }
+    Text("Imported TTF and OTF files stay on this device. DOCX files store the font name. Blaykie uses Tinos if Times New Roman is unavailable.",
+        Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun FindText(project: DocxProject, block: Int, start: Int, close: () -> Unit,
+internal fun FindText(project: DocxProject, block: Int, start: Int, close: () -> Unit,
                      apply: (Int, WordEdit?, TextRange) -> Unit) {
     val blocks = remember(project) { project.searchSnapshot() }
     var query by rememberSaveable { mutableStateOf("") }
