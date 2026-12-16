@@ -2,8 +2,6 @@ package org.blaykie.nativeapp.docx
 
 import java.io.File
 import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
-import java.util.zip.ZipEntry
 
 data class Citation(val number: Int, val keys: List<String>, val text: String) {
     internal var items: List<CitationItem> = emptyList()
@@ -24,7 +22,7 @@ internal data class CitationExportInput(
 )
 private data class Snapshot(
     val blocks: List<Block>, val items: Map<String, CitationItem>, val nextCitation: Int,
-    val nextBookmark: Int, val citations: List<Citation>, val removed: Int, val added: Int,
+    val nextBookmark: Int, val citations: List<Citation>, val removed: Int, val added: Int, val parts: WordParts,
 )
 
 class DocxProject private constructor(private val source: File, preview: DocxProject?) {
@@ -38,6 +36,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
     private val originalXml: String
     private val blocks: MutableList<Block>
     private val history = mutableListOf<Snapshot>()
+    private var parts = WordParts()
     private var known = linkedMapOf<String, CitationItem>()
     private var citationOperations = mutableListOf<Citation>()
     private var removed = 0
@@ -46,6 +45,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
     private var nextBookmark: Int
     init {
         if (preview != null) {
+            parts = preview.parts
             prefix = preview.prefix; suffix = preview.suffix; tail = preview.tail
             bom = preview.bom; originalXml = preview.originalXml
             blocks = preview.blocks.mapTo(mutableListOf()) { it.copy() }
@@ -54,7 +54,9 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
             nextCitation = preview.nextCitation; nextBookmark = preview.nextBookmark
         } else {
             DocxSafety.checkArchive(source)
-            val bytes = ZipFile(source).use { zip -> DocxSafety.readDocument(zip) }
+            val bytes = ZipFile(source).use { zip ->
+                DocxSafety.readDocument(zip).also { parts = WordParts.from(zip) }
+            }
             bom = bytes.size >= 3 && bytes[0] == 0xef.toByte() && bytes[1] == 0xbb.toByte() && bytes[2] == 0xbf.toByte()
             val xml = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
             originalXml = xml
@@ -75,7 +77,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         if (onlyBlock == null) blocks.forEach { add(it.gap); add(it.xml) }
         else add(blocks[onlyBlock].xml)
         add(tail); add(suffix)
-    })
+    }, parts)
     val blockCount get() = blocks.size
     fun blockText(index: Int): String {
         val block = blocks[index]
@@ -129,7 +131,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         return CitationExportInput(items, clusters, legacyCitationCount())
     }
     fun editSummary(): Pair<Int, Int> = removed to added
-    private fun snapshot() = Snapshot(blocks.toList(), known.toMap(), nextCitation, nextBookmark, citationOperations.toList(), removed, added)
+    private fun snapshot() = Snapshot(blocks.toList(), known.toMap(), nextCitation, nextBookmark, citationOperations.toList(), removed, added, parts)
     private fun change(index: Int, xml: String, previous: Snapshot) { blocks[index] = blocks[index].copy(xml = xml); history += previous }
     fun insertCitation(block: Int, start: Int, end: Int, items: List<CitationItem>, style: String = "parenthetical", page: String = "", prefix: String = "", previewText: String? = null, options: CitationOptions = CitationOptions()): Int {
         val chosen = items.distinctBy { it.key }
@@ -235,9 +237,11 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
     internal fun searchSnapshot(): List<Block> = blocks.toList()
 
     internal fun applyWordEdit(index: Int, op: WordEdit): Boolean {
-        val result = wordChange(blocks, index, op)
+        val id = if (op.tool == WordTool.ListStyle) parts.listId(blocks, index, op.value) else 0
+        val result = wordChange(blocks, index, op, id)
         if (result.consumed == 1 && result.paragraphs.singleOrNull() == blocks[index].xml) return false
         val previous = snapshot()
+        parts = parts.withEdit(op, id)
         val delta = result.paragraphs.size - result.consumed
         val gap = blocks[index].gap
         blocks.subList(index, index + result.consumed).clear()
@@ -254,6 +258,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
     fun undo(): Boolean {
         if (history.isEmpty()) return false
         val snap = history.removeAt(history.lastIndex)
+        parts = snap.parts
         blocks.clear(); blocks.addAll(snap.blocks)
         known = LinkedHashMap(snap.items); nextCitation = snap.nextCitation; nextBookmark = snap.nextBookmark
         citationOperations = snap.citations.toMutableList(); removed = snap.removed; added = snap.added
@@ -368,20 +373,6 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
             require(!sameFile) { "Choose a different file name. The original is never changed." }
         }
         val text = buildXmlInternal(line, allowMissing, result, options)
-        val bytes = ((if (bom) "\uFEFF" else "") + text).toByteArray(Charsets.UTF_8)
-        ZipFile(source).use { input ->
-            ZipOutputStream(target.outputStream().buffered()).use { output ->
-                val entries = input.entries()
-                while (entries.hasMoreElements()) {
-                    val entry = entries.nextElement()
-                    val data = if (entry.name == "word/document.xml") bytes else input.getInputStream(entry).use { it.readBytes() }
-                    val copy = ZipEntry(entry.name)
-                    copy.time = entry.time
-                    copy.comment = entry.comment
-                    copy.extra = entry.extra
-                    output.putNextEntry(copy); output.write(data); output.closeEntry()
-                }
-            }
-        }
+        writeEditedPackage(source, target, text, bom, parts)
     }
 }

@@ -35,7 +35,7 @@ internal fun changeWordDocument(
         WordTool.Replace -> TextRange(change.start + change.value.length)
         else -> selection
     }
-    return WordSelection(target, range, breaks > 0 || join)
+    return WordSelection(target, range, breaks > 0 || join || change?.tool == WordTool.ListStyle || change?.tool == WordTool.Heading)
 }
 
 /** Preserve repeated text on either side of the selected range when pasting lines. */

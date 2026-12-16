@@ -3,7 +3,7 @@ package org.blaykie.nativeapp.docx
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class WordTool { Bold, Italic, Underline, Font, Size, Colour, Highlight, Alignment, Spacing, Replace, Break, Join }
+enum class WordTool { Bold, Italic, Underline, Font, Size, Colour, Highlight, Alignment, Spacing, Replace, Break, Join, Heading, ListStyle }
 
 /** Offsets use the same UTF-16 coordinates as the Android editor. Never journal raw XML. */
 @Serializable
@@ -18,7 +18,7 @@ private val paragraphOrder = "pStyle keepNext keepLines pageBreakBefore framePr 
 private val runOrder = "rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish oMath rPrChange".split(' ')
 
 // Only touch direct properties. Nested change history and unrelated attributes must survive.
-private fun property(xml: String, container: String, name: String, attrs: Map<String, String>, remove: Set<String> = emptySet()): String {
+private fun property(xml: String, container: String, name: String, attrs: Map<String, String>, remove: Set<String> = emptySet(), inner: String? = null): String {
     val source = xml.ifEmpty { "<w:$container/>" }
     val open = tagPattern.find(source) ?: reject()
     val expanded = if (open.groupValues[4].isEmpty()) source else source.dropLast(2) + "></w:$container>"
@@ -40,7 +40,8 @@ private fun property(xml: String, container: String, name: String, attrs: Map<St
     val updated = attrs.entries.joinToString("") { (key, value) ->
         " w:$key=\"" + escape(value).replace("\"", "&quot;") + "\""
     }
-    return expanded.replaceRange(pos, end, "<w:$name$kept$updated/>")
+    val node = if (inner == null) "<w:$name$kept$updated/>" else "<w:$name$kept$updated>$inner</w:$name>"
+    return expanded.replaceRange(pos, end, node)
 }
 
 private fun runProperties(before: String, op: WordEdit): String {
@@ -77,7 +78,7 @@ internal fun validFamilyName(name: String): Boolean =
         it.isISOControl() || it in "<>\"/\\\uFFFE\uFFFF" || it.isSurrogate() || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069'
     }
 
-private fun layout(xml: String, para: Paragraph, op: WordEdit): String {
+private fun layout(xml: String, para: Paragraph, op: WordEdit, listId: Int): String {
     val opened = if (xml.endsWith("/>")) xml.dropLast(2) + "></w:p>" else xml
     val props = para.segments.firstOrNull { it.tag == "w:pPr" }
     val start = props?.start ?: (tagPattern.find(opened)!!.range.last + 1)
@@ -85,6 +86,19 @@ private fun layout(xml: String, para: Paragraph, op: WordEdit): String {
     val old = opened.substring(start, end)
     val value = op.value
     val next = when (op.tool) {
+        WordTool.Heading -> {
+            require(value in setOf("0", "1", "2", "3"))
+            val style = if (value == "0") "Normal" else "Heading$value"
+            val outline = if (value == "0") "9" else (value.toInt() - 1).toString()
+            val styled = property(old, "pPr", "pStyle", mapOf("val" to style))
+            property(styled, "pPr", "outlineLvl", mapOf("val" to outline))
+        }
+        WordTool.ListStyle -> {
+            if ("<w:numberingChange" in old || "<w:ins" in old || "<w:pPrChange" in old) reject()
+            require(value in setOf("none", "bullet", "decimal") && (value == "none") == (listId == 0))
+            property(old, "pPr", "numPr", emptyMap(), inner =
+                """<w:ilvl w:val="0"/><w:numId w:val="$listId"/>""")
+        }
         WordTool.Alignment -> {
             require(value in setOf("left", "center", "right", "both"))
             property(old, "pPr", "jc", mapOf("val" to value))
@@ -169,7 +183,7 @@ private fun split(xml: String, p: Paragraph, op: WordEdit): WordResult {
     })
 }
 
-internal fun wordChange(blocks: List<Block>, index: Int, op: WordEdit): WordResult {
+internal fun wordChange(blocks: List<Block>, index: Int, op: WordEdit, listId: Int = 0): WordResult {
     val xml = blocks.getOrNull(index)?.takeIf { it.tag == "w:p" }?.xml ?: reject()
     val p = Paragraph(xml)
     if (op.start > op.end || !p.text.boundary(op.start) || !p.text.boundary(op.end)) reject()
@@ -184,7 +198,7 @@ internal fun wordChange(blocks: List<Block>, index: Int, op: WordEdit): WordResu
             val other = Paragraph(next)
             return WordResult(listOf(p.replace(p.text.length, p.text.length, other.slice(0, other.text.length))), 2)
         }
-        WordTool.Alignment, WordTool.Spacing -> layout(xml, p, op)
+        WordTool.Heading, WordTool.ListStyle, WordTool.Alignment, WordTool.Spacing -> layout(xml, p, op, listId)
         WordTool.Replace -> {
             if ('\n' in op.value || op.start == op.end) reject()
             val runs = p.checkedRuns(op.start, op.end)

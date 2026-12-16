@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.blaykie.nativeapp.docx.*
 import org.blaykie.nativeapp.render.DocumentFonts
+import org.blaykie.nativeapp.render.RenderListKind
 import org.blaykie.nativeapp.render.FontImportFailure
 
 private val emphasis = listOf(WordTool.Bold, WordTool.Italic, WordTool.Underline)
@@ -180,10 +181,29 @@ internal fun WordTools(
                             Separator()
                             RibbonRow("Line spacing", { show(RibbonPage.Spacing) },
                                 value = spacingValues[format.spacing], icon = R.drawable.ic_line_spacing)
+                            RibbonRow("Styles", { show(RibbonPage.Styles) },
+                                value = if (format.heading == 0) "Normal" else "Heading ${format.heading}")
+                            RibbonRow("Bullets and numbering", { show(RibbonPage.Lists) })
                             RibbonRow("Paragraph", { show(RibbonPage.Paragraph) }, icon = R.drawable.ic_paragraph)
                             RibbonRow("Find and replace", { show(RibbonPage.Find) }, icon = R.drawable.ic_search)
                         }
+                        RibbonPage.Styles -> {
+                            for (level in 0..3) {
+                                RibbonRow(if (level == 0) "Normal" else "Heading $level",
+                                    { set(WordTool.Heading, level.toString()) },
+                                    checked = level == format.heading, drill = false)
+                            }
+                        }
+                        RibbonPage.Lists -> {
+                            RibbonRow("No list", { set(WordTool.ListStyle, "none") },
+                                checked = format.listKind == null, drill = false)
+                            RibbonRow("•    Bullets", { set(WordTool.ListStyle, "bullet") },
+                                checked = format.listKind == RenderListKind.Bullet, drill = false)
+                            RibbonRow("1.   Numbering", { set(WordTool.ListStyle, "decimal") },
+                                checked = format.listKind == RenderListKind.Numbered, drill = false)
+                        }
                         RibbonPage.Paragraph -> {
+                            RibbonRow("Bullets and numbering", { show(RibbonPage.Lists) })
                             Alignments(format.alignment) { set(WordTool.Alignment, it) }
                             Separator()
                             RibbonRow("Line spacing", { show(RibbonPage.Spacing) },

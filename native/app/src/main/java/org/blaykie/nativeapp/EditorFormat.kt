@@ -5,10 +5,11 @@ import org.blaykie.nativeapp.docx.WordEdit
 import org.blaykie.nativeapp.docx.WordTool
 import org.blaykie.nativeapp.render.RenderAlignment
 import org.blaykie.nativeapp.render.RenderParagraph
+import org.blaykie.nativeapp.render.RenderListKind
 import org.blaykie.nativeapp.render.RunFormat
 
 internal enum class RibbonPage(val title: String) {
-    Home("Home"), Paragraph("Paragraph"), Fonts("Font"), Size("Font size"),
+    Home("Home"), Paragraph("Paragraph"), Styles("Styles"), Lists("Lists"), Fonts("Font"), Size("Font size"),
     Colour("Font colour"), Highlight("Highlight"), Spacing("Line spacing"), Find("Find and replace");
 
     val parent: RibbonPage? get() = when (this) {
@@ -22,6 +23,7 @@ internal data class EditorFormat(
     val bold: Boolean = false, val italic: Boolean = false, val underline: Boolean = false,
     val font: String? = null, val size: Float? = null, val ink: Int? = null, val highlight: Int? = null,
     val alignment: String = "left", val spacing: String? = null,
+    val heading: Int = 0, val listKind: RenderListKind? = null,
 ) {
     fun enabled(tool: WordTool) = when (tool) {
         WordTool.Bold -> bold
@@ -67,7 +69,8 @@ internal fun editorFormat(paragraph: RenderParagraph?, selection: TextRange): Ed
             RenderAlignment.End, RenderAlignment.Right -> "right"
             RenderAlignment.Justify -> "both"
             else -> "left"
-        }, paragraph.lineSpacing?.takeIf { paragraph.lineRule == null || paragraph.lineRule == "auto" }?.toString())
+        }, paragraph.lineSpacing?.takeIf { paragraph.lineRule == null || paragraph.lineRule == "auto" }?.toString(),
+        paragraph.headingLevel ?: 0, paragraph.list?.kind)
 }
 
 internal fun formatChange(tool: WordTool, value: String, selection: TextRange, length: Int): WordEdit =

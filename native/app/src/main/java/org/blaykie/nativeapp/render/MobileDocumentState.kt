@@ -111,7 +111,7 @@ internal class MobileDocumentState(position: DocumentPosition = DocumentPosition
                     val old = previous.items.filterIsInstance<MobilePageItem.Block>()
                         .firstOrNull { it.blockIndex == block }?.content as? RenderParagraph
                     parsed.blocks.map { item ->
-                        // Editing cannot change numbering definitions or numbering membership.
+                        // Structural, heading and list edits request a full render. Inline edits keep their list position.
                         val updated = if (item is RenderParagraph && item.list != null && old?.list != null) item.copy(list = old.list) else item
                         MobilePageItem.Block(block, updated, updated is RenderParagraph && 0 in parsed.editableBlocks)
                     }

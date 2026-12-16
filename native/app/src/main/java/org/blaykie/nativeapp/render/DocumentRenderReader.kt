@@ -2,6 +2,7 @@ package org.blaykie.nativeapp.render
 
 import java.io.File
 import org.blaykie.nativeapp.docx.SafeDocumentXml
+import org.blaykie.nativeapp.docx.WordParts
 import org.w3c.dom.Element
 
 private const val WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -18,15 +19,17 @@ private fun packageTarget(target: String): String? {
     return entry.takeIf { it.split('/').none { part -> part.isEmpty() || part == ".." } }
 }
 
-internal class DocumentRenderInput(private val source: File, private val parts: List<String>) {
+internal class DocumentRenderInput(private val source: File, private val parts: List<String>,
+                                   private val additions: WordParts = WordParts()) {
     fun read(hideBibliography: Boolean = false): DocumentRenderModel {
         require(parts.sumOf { it.length.toLong() } <= MAX_RENDER_XML) { "Document XML too large" }
-        return readDocumentRenderModel(source, parts.joinToString(""), hideBibliography)
+        return readDocumentRenderModel(source, parts.joinToString(""), hideBibliography, additions)
     }
 }
 
-/** Read the in-memory working body and the original package's unchanged styles/numbering. */
-internal fun readDocumentRenderModel(source: File, workingXml: String, hideBibliography: Boolean = false): DocumentRenderModel = readRenderPackage(source) { zip ->
+/** Read the in-memory working body and the same paragraph styles and numbering as export. */
+internal fun readDocumentRenderModel(source: File, workingXml: String, hideBibliography: Boolean = false,
+                                     additions: WordParts = WordParts()): DocumentRenderModel = readRenderPackage(source) { zip ->
     fun part(name: String): Element? = zip.getEntry("word/$name")?.let { entry ->
         zip.getInputStream(entry).use { SafeDocumentXml.parse(it, MAX_SUPPORT_XML, name).second.documentElement }
     }
@@ -48,7 +51,8 @@ internal fun readDocumentRenderModel(source: File, workingXml: String, hideBibli
         }.toMap()
     val evenAndOdd = part("settings.xml")?.get("evenAndOddHeaders")
         ?.let { it.attr("val") !in setOf("0", "false", "off") } == true
-    Renderer(part("styles.xml"), part("numbering.xml"), relationships, relTargets,
+    fun formatted(name: String) = additions.augment(name, part(name), document.namespaceURI ?: WORD)
+    Renderer(formatted("styles.xml"), formatted("numbering.xml"), relationships, relTargets,
         partElement = ::partElement,
         partImages = { entry ->
             try {
