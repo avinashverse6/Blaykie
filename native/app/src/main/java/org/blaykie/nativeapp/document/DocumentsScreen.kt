@@ -65,7 +65,23 @@ internal fun documentTintIndex(index: Int): Int = Math.floorMod(index, 3)
 @Composable
 internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, onAdd: () -> Unit,
                              onOpen: (String) -> Unit, onRename: (String, String) -> Unit, onDelete: (String) -> Unit,
-                             textSize: TextSize, extraStep: HomeExtraStep? = null, update: UpdatePresentation) {
+                             textSize: TextSize, extraStep: HomeExtraStep? = null, update: UpdatePresentation, onCreate: (String) -> Unit) {
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var title by rememberSaveable { mutableStateOf("") }
+    if (creating) {
+        val base = title.trim().removeSuffix(".docx").trim()
+        val valid = base.isNotBlank() && base !in setOf(".", "..") && base.none { it == '/' || it == '\\' || it.isISOControl() }
+        AlertDialog(onDismissRequest = { creating = false }, title = { Text("New document") },
+            text = { OutlinedTextField(title, { title = it.take(100) }, label = { Text("Document name") },
+                singleLine = true, suffix = { Text(".docx") }) },
+            confirmButton = {
+                TextButton(enabled = valid, onClick = {
+                    creating = false
+                    onCreate("$base.docx")
+                }) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { creating = false }) { Text("Cancel") } })
+    }
     var menu by remember { mutableStateOf<String?>(null) }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
@@ -103,6 +119,8 @@ internal fun DocumentsScreen(documents: List<StoredDocument>, message: String, o
                         }
                     }
                 }
+                OutlinedButton(onClick = { title = ""; creating = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("New document") }
                 if (message.isNotEmpty()) AppErrorState(message, Modifier.appearMotion())
             }
         }

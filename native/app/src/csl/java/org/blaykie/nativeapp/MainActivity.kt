@@ -115,6 +115,8 @@ import org.blaykie.nativeapp.document.OpenDocument
 import org.blaykie.nativeapp.document.StoredDocument
 import org.blaykie.nativeapp.document.importDocument
 import org.blaykie.nativeapp.document.openDocument
+import org.blaykie.nativeapp.document.newDocument
+import org.blaykie.nativeapp.docx.WordEdit
 import org.blaykie.nativeapp.docx.DocxProject
 import org.blaykie.nativeapp.docx.NotEditable
 import org.blaykie.nativeapp.session.*
@@ -339,7 +341,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         session = stored; project = loaded.project
         val draft = stored.draft
         if (draft != null) {
-            val restoreSelection = screen == Screen.EDITOR && selectionBlock == draft.block
+            val restoreSelection = selectionBlock == draft.block
             val start = if (restoreSelection) selectionStart.coerceIn(0, draft.text.length) else 0
             val end = if (restoreSelection) selectionEnd.coerceIn(0, draft.text.length) else 0
             field = TextFieldValue(draft.text, selection = TextRange(start, end))
@@ -418,6 +420,30 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         }
     }
     fun finishEditor(): Boolean = syncEditor(false)
+    var showTools by rememberSaveable { mutableStateOf(false) }
+    fun openTools() {
+        if (!loading && syncEditor(true)) showTools = true
+    }
+    fun wordAction(block: Int, change: WordEdit?, selection: TextRange) {
+        showTools = false
+        val p = project ?: return
+        val current = session ?: return
+        if (loading || current.draft == null) return
+        try {
+            val result = changeWordDocument(p, current, block, change, selection, ::persist)
+            field = TextFieldValue(p.blockText(result.block), result.range)
+            selectionBlock = result.block
+            selectionStart = result.range.start
+            selectionEnd = result.range.end
+            mobile.focusParagraph(result.block)
+            if (change != null) mobile.changed(if (result.reload) null else result.block)
+            message = ""
+        } catch (e: NotEditable) {
+            message = e.message ?: "This selection cannot be changed."
+        } catch (_: IllegalArgumentException) {
+            message = "That change cannot be applied safely."
+        }
+    }
     fun leaveDocument(target: Screen) {
         if (loading || !finishEditor()) return
         session?.let(::recordDocumentState)
@@ -447,6 +473,14 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         while (prefix < old.length && prefix < fresh.length && old[prefix] == fresh[prefix]) prefix++
         var suffix = 0
         while (suffix < old.length - prefix && suffix < fresh.length - prefix && old[old.lastIndex - suffix] == fresh[fresh.lastIndex - suffix]) suffix++
+        if (fresh.indexOfAny(charArrayOf('\n', '\r'), prefix) in prefix until fresh.length - suffix) {
+            val change = paragraphBreak(old, field.selection, fresh)
+            if (change != null) {
+                val block = session?.draft?.block ?: return
+                if (syncEditor(true)) wordAction(block, change, field.selection)
+                return
+            }
+        }
         val inserted = fresh.substring(prefix, fresh.length - suffix).replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
         val text = fresh.substring(0, prefix) + inserted + fresh.substring(fresh.length - suffix)
         field = if (fresh == text) next else next.copy(text = text, selection = TextRange(next.selection.start.coerceAtMost(text.length), next.selection.end.coerceAtMost(text.length)), composition = null)
@@ -469,11 +503,12 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                     is UndoResult.Success -> {
                         citationNotice = null
                         project = result.project; session = result.session
-                        mobile.changed(current.edits.lastOrNull()?.block)
+                        mobile.changed()
                         recordDocumentState(result.session)
                         if (draftBlock != null) {
                             field = TextFieldValue(result.session.draft!!.text)
-                            selectionBlock = draftBlock; selectionStart = 0; selectionEnd = 0
+                            selectionBlock = result.session.draft!!.block; selectionStart = 0; selectionEnd = 0
+                            mobile.focusParagraph(selectionBlock)
                         }
                         message = ""
                     }
@@ -574,8 +609,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     // in-place cursor when the sheet closes again.
     val sheetFocusManager = LocalFocusManager.current
     val sheetKeyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(searchState.open) {
-        if (searchState.open) {
+    LaunchedEffect(searchState.open, showTools) {
+        if (searchState.open || showTools) {
             sheetWasOpen = true
             sheetFocusManager.clearFocus()
             sheetKeyboard?.hide()
@@ -609,6 +644,20 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     }
     LaunchedEffect(screen) {
         if (screen == Screen.HOME) documentRows = withContext(Dispatchers.IO) { documents.list() }
+    }
+    fun createBlank(name: String) {
+        if (loading) return
+        loading = true
+        message = ""
+        scope.launch {
+            try {
+                val opened = withContext(Dispatchers.IO) { documents.newDocument(name) }
+                activate(opened, restoring = false)
+                startInPlaceEdit(0, 0)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { message = "Could not create the document. Check free storage." }
+            finally { loading = false }
+        }
     }
     fun openDocument(id: String) {
         if (loading) return
@@ -818,13 +867,20 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             }
         }
     }
+    if (showTools && (screen == Screen.DOCUMENT || screen == Screen.MOBILE_VIEW || screen == Screen.EDITOR)) {
+        val active = project
+        val draft = session?.draft
+        if (active != null && draft != null) {
+            WordTools(active, draft.block, field.selection, { showTools = false }, ::wordAction)
+        }
+    }
     when (screen) {
         Screen.HOME -> rootHolder.SaveableStateProvider("home") { HomeScreen(documentRows, message,
             onAdd = {
                 try { picker.launch(arrayOf(DOCX_MIME)) }
                 catch (_: Exception) { message = "Could not open the file picker." }
             },
-            onOpen = ::openDocument, onRename = ::renameDocument, onDelete = ::deleteDocument,
+            onCreate = ::createBlank, onOpen = ::openDocument, onRename = ::renameDocument, onDelete = ::deleteDocument,
             textSize = settings.textSize,
             extraStep = if (cslAvailable) HomeExtraStep("Choose your citation style", R.drawable.ic_style_format) else null,
             libraryController = libraryController, libraryGroupId = settings.libraryGroupId,
@@ -905,6 +961,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             if (editingBlock != null && mobile.view == DocumentView.Mobile) {
                 Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
                     ParagraphEditBar(
+                        onFormat = ::openTools,
                         onCite = {
                             val draft = session?.draft
                             val position = insertionPoint(field.selection.start, field.selection.end, field.text.length)
@@ -946,7 +1003,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 if (message.isNotEmpty()) DocumentTonalBanner { AppErrorState(message) }
                 ParagraphTextField(value = field, onValueChange = { applyEditorValue(it) },
                     modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp))
-                ParagraphEditorActions(onInsert = {
+                ParagraphEditorActions(onFormat = ::openTools, onInsert = {
                     val draft = session?.draft
                     val position = insertionPoint(field.selection.start, field.selection.end, field.text.length)
                     if (draft != null && syncEditor(true)) citationSearch.open(draft.block, position, citationSearch.lastLibraryGroupId)
