@@ -955,9 +955,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 editing = current?.draft != null && mobile.view == DocumentView.Mobile,
                 onDone = { finishEditor() },
                 onFind = { openTools(RibbonPage.Find) },
-                onPrint = {
-                    if (finishEditor()) {
-                        mobile.switchView(DocumentView.Print)
+                view = mobile.view,
+                onSwitchView = { target ->
+                    if (!loading && finishEditor()) {
+                        printBarBlock = null
+                        mobile.switchView(target)
                         session?.let(::recordDocumentState)
                     }
                 },
@@ -980,7 +982,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             if (message.isNotEmpty()) DocumentTonalBanner { AppErrorState(message) }
             else citationNotice?.let { DocumentSuccessBanner(it.text) }
             if (p != null && current != null && store != null) {
-                val bibliography = if (!current.bibliography.enabled) null else rememberBibliographyView(
+                val inlineReferences = showInlineBibliography(current.bibliography.enabled, citationCount, legacyCount)
+                val bibliography = if (!inlineReferences) null else rememberBibliographyView(
                     p, Triple(effectiveSession?.debugCitationStyleId, effectiveSession?.debugCitationLanguage, cslAvailable), current.bibliography, revision = mobile.revision, bibliographyOnly = true,
                     prepare = { progress ->
                         preparePreviewReferences(p.copyForBibliographyPreview(), true, accountStore::read, progress)
@@ -990,7 +993,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     DocumentPresentationTheme {
                         MobileDocumentScreen(p, mobile, bibliography,
-                            onViewChanged = { finishEditor(); printBarBlock = null; session?.let(::recordDocumentState) },
+                            onLightPageChanged = { session?.let(::recordDocumentState) },
                             onParagraph = { block, position ->
                                 closeTools()
                                 if (mobile.view == DocumentView.Print) printBarBlock = block

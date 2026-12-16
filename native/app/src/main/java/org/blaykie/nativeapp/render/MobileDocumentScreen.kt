@@ -3,9 +3,6 @@ package org.blaykie.nativeapp.render
 import android.graphics.Typeface
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,7 +22,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -65,9 +61,9 @@ import org.blaykie.nativeapp.docx.DocxProject
 import org.blaykie.nativeapp.document.DocumentView
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentState, footer: BibliographyViewState?,
-                                  onViewChanged: () -> Unit, onParagraph: (Int, Int) -> Unit, onCitation: (Int, Int) -> Unit,
+                                  onLightPageChanged: () -> Unit, onParagraph: (Int, Int) -> Unit, onCitation: (Int, Int) -> Unit,
                                   editingBlock: Int? = null, editorText: TextFieldValue = TextFieldValue(),
                                   onEditorChange: (TextFieldValue) -> Unit = {}, editorFocus: FocusRequester? = null,
                                   previewSelection: Boolean = false) {
@@ -133,49 +129,44 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
         }
     }
     val lightPageAvailable = state.view == DocumentView.Print && MaterialTheme.colorScheme.background.luminance() < .5f
-    val list = if (state.view == DocumentView.Print) state.printScroll else state.scroll
-    var showToggle by remember(state, state.view) { mutableStateOf(true) }
-    val threshold = with(LocalDensity.current) { 12.dp.toPx() }
-    val scrollObserver = remember(list, threshold) {
-        object : NestedScrollConnection {
-            private var travel = 0f
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                val y = consumed.y
-                if (y == 0f) return Offset.Zero
-                if ((travel > 0) != (y > 0)) travel = 0f
-                travel += y
-                if (travel <= -threshold) { showToggle = false; travel = 0f }
-                if (travel >= threshold || !list.canScrollBackward) { showToggle = true; travel = 0f }
-                return Offset.Zero
+    var showLightPage by remember(state, lightPageAvailable) { mutableStateOf(true) }
+    val lightPageScroll = if (lightPageAvailable) {
+        val list = state.printScroll
+        val threshold = with(density) { 12.dp.toPx() }
+        val observer = remember(list, threshold) {
+            object : NestedScrollConnection {
+                private var travel = 0f
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    val y = consumed.y
+                    if (y == 0f) return Offset.Zero
+                    if ((travel > 0) != (y > 0)) travel = 0f
+                    travel += y
+                    if (travel <= -threshold) { showLightPage = false; travel = 0f }
+                    if (travel >= threshold || !list.canScrollBackward) { showLightPage = true; travel = 0f }
+                    return Offset.Zero
+                }
             }
         }
-    }
-    LaunchedEffect(list) {
-        snapshotFlow { list.canScrollBackward }.collect { if (!it) showToggle = true }
-    }
+        LaunchedEffect(list) {
+            snapshotFlow { list.canScrollBackward }.collect { if (!it) showLightPage = true }
+        }
+        Modifier.nestedScroll(observer)
+    } else Modifier
     LaunchedEffect(content, state.view) {
         if (content != null && state.view == DocumentView.Mobile) state.restoreMobileFocus(content)
     }
     Column(Modifier.fillMaxSize()) {
-        if (showToggle && lightPageAvailable) {
-            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.Center) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Light page", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 6.dp))
-                    Switch(checked = state.lightPrintPage, onCheckedChange = { state.lightPrintPage = it; onViewChanged() },
-                        modifier = Modifier.semantics { contentDescription = "Light page" })
-                }
-                CompactDocumentViewToggle(state.view) { view ->
-                    if (state.view != view) { state.switchView(view); onViewChanged() }
-                }
-            }
-        } else if (showToggle && editingBlock == null) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
-            contentAlignment = Alignment.CenterEnd) {
-            CompactDocumentViewToggle(state.view) { view ->
-                if (state.view != view) { state.switchView(view); onViewChanged() }
+        if (lightPageAvailable && showLightPage) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                Text("Light page", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 6.dp))
+                Switch(checked = state.lightPrintPage, onCheckedChange = {
+                    state.lightPrintPage = it
+                    onLightPageChanged()
+                }, modifier = Modifier.semantics { contentDescription = "Light page" })
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(scrollObserver)
+        Box(Modifier.weight(1f).fillMaxWidth().then(lightPageScroll)
             .onSizeChanged { viewportHeight = it.height }) {
             when {
                 failed -> Text("Could not load the mobile view for this document.", Modifier.padding(16.dp))
@@ -198,7 +189,6 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                         val result = footer.content
                         if (result == null) item { BibliographyStatus(footer, Modifier.padding(vertical = 12.dp)) }
                         else {
-                            if (result.end.bibliography.isEmpty() && result.missingCitations.isEmpty()) item { Text("No citations yet.") }
                             bibliography(result.end.bibliography, referencesStyle)
                             if (footer.lookupAttempted) item { androidx.compose.material3.TextButton(onClick = footer.retry) { Text("Retry") } }
                             result.missingNote?.let { note -> item { Text(note, style = MaterialTheme.typography.titleSmall) } }
@@ -210,27 +200,6 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
         }
     }
 
-}
-
-@Composable
-private fun CompactDocumentViewToggle(view: DocumentView, onChange: (DocumentView) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceVariant,
-        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)) {
-        Row(Modifier.height(36.dp).selectableGroup().padding(2.dp), verticalAlignment = Alignment.CenterVertically) {
-            DocumentView.entries.forEach { option ->
-                val selected = option == view
-                Surface(shape = RoundedCornerShape(18.dp),
-                    color = if (selected) colors.primaryContainer else Color.Transparent) {
-                    Box(Modifier.fillMaxHeight().selectable(selected, role = Role.RadioButton, onClick = { onChange(option) })
-                        .padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                        Text(if (option == DocumentView.Mobile) "Mobile" else "Print", style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable
