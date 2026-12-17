@@ -64,3 +64,16 @@ internal fun paragraphBreak(old: String, selection: TextRange, fresh: String): W
     if ('\n' !in inserted && '\r' !in inserted) return null
     return WordEdit(WordTool.Break, start, end, inserted.replace("\r\n", "\n").replace('\r', '\n').replace('\t', ' '))
 }
+
+internal fun restoredCaret(previous: Session, restored: Session, draft: Draft, redo: Boolean, prior: Int): Int {
+    val edit = (if (redo) restored else previous).edits.lastOrNull()
+    val patch = if (redo) edit?.patches?.lastOrNull() else edit?.patches?.firstOrNull()
+    val at = when {
+        edit == null || edit.block != draft.block -> prior
+        patch != null -> if (redo) patch.start + patch.text.length else patch.end
+        edit.word != null -> edit.word.start
+        edit.type == "citation" -> edit.position
+        else -> prior
+    }.coerceIn(0, draft.text.length)
+    return if (at > 0 && draft.text.getOrNull(at)?.isLowSurrogate() == true) at - 1 else at
+}

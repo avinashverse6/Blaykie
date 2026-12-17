@@ -75,6 +75,11 @@ internal class MobileDocumentState(position: DocumentPosition = DocumentPosition
         revision++
     }
 
+    fun editableNear(anchor: Int): Int? = page?.items?.asSequence()
+        ?.filterIsInstance<MobilePageItem.Block>()
+        ?.filter { it.editable && it.content is RenderParagraph }
+        ?.minByOrNull { kotlin.math.abs(it.blockIndex - anchor) }?.blockIndex
+
     fun focusParagraph(block: Int) {
         focus = DocumentPosition(block)
     }

@@ -100,6 +100,10 @@ import org.blaykie.nativeapp.document.importDocument
 import org.blaykie.nativeapp.document.openDocument
 import org.blaykie.nativeapp.document.newDocument
 import org.blaykie.nativeapp.docx.WordEdit
+import org.blaykie.nativeapp.docx.WordTool
+import org.blaykie.nativeapp.docx.characterStyle
+import org.blaykie.nativeapp.docx.inputPatch
+import org.blaykie.nativeapp.docx.appendPatch
 import org.blaykie.nativeapp.docx.DocxProject
 import org.blaykie.nativeapp.docx.NotEditable
 import org.blaykie.nativeapp.session.*
@@ -264,6 +268,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     // In-place paragraph editing: the tapped paragraph itself becomes the text field, so
     // the shared FocusRequester lives here and both entry paths feed `field`.
     val editorFocus = remember { FocusRequester() }
+    var typing by rememberSaveable { mutableStateOf<Map<WordTool, String>>(emptyMap()) }
+    var rejectedDraft by remember { mutableStateOf(false) }
     var printBarBlock by remember { mutableStateOf<Int?>(null) }
     var sheetWasOpen by remember { mutableStateOf(false) }
     // The draft text is already persisted in the session; save only its selection in
@@ -353,15 +359,19 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val s = session ?: return false
         val draft = s.draft ?: return true
         return try {
-            val changed = p.applyTextEdit(draft.block, field.text)
-            val updated = s.copy(edits = if (changed) s.edits + EditOperation(draft.block, field.text) else s.edits, draft = if (keepDraft) Draft(draft.block, field.text) else null)
+            val changed = p.applyTextEdit(draft.block, field.text, draft.patches)
+            val updated = s.copy(edits = if (changed) s.edits + EditOperation(draft.block, field.text, patches = draft.patches) else s.edits, draft = if (keepDraft) Draft(draft.block, field.text) else null)
             if (!persist(updated)) { if (changed) p.undo(); false }
-            else { if (changed) mobile.changed(draft.block); message = ""; true }
+            else {
+                if (changed) mobile.changed(draft.block)
+                if (!keepDraft) typing = emptyMap()
+                rejectedDraft = false
+                message = ""
+                true
+            }
         } catch (error: NotEditable) {
-            val original = p.blockText(draft.block)
-            field = TextFieldValue(original)
-            selectionStart = 0; selectionEnd = 0
-            persist(s.copy(draft = Draft(draft.block, original)))
+            // Never overwrite valid unsaved text when a different edit touched a protected run.
+            rejectedDraft = true
             message = error.message?.take(100) ?: "That edit touches protected content."
             false
         }
@@ -393,11 +403,17 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val page = toolPage
         val draft = session?.draft ?: return
         if (loading || (page != RibbonPage.Find && draft.block != block)) return
+        if (change != null && change.tool.characterStyle && selection.collapsed) {
+            typing = typing + (change.tool to change.value)
+            toolPage = page?.parent ?: page
+            return
+        }
         if (page == null && !syncEditor(true)) return
         val p = project ?: return
         val current = session ?: return
         try {
             val result = changeWordDocument(p, current, block, change, selection, ::persist)
+            if (change?.tool != WordTool.Break) typing = emptyMap()
             field = TextFieldValue(p.blockText(result.block), result.range)
             selectionBlock = result.block
             selectionStart = result.range.start
@@ -437,7 +453,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         if (loading) return
         // Normalize only newly inserted line breaks and tabs, not existing document content.
         val old = field.text; val fresh = next.text
+        val fieldBefore = field.selection
         if (fresh == old) {
+            if (next.selection != field.selection) typing = emptyMap()
             field = next
             selectionBlock = session?.draft?.block ?: -1
             selectionStart = next.selection.start; selectionEnd = next.selection.end
@@ -461,7 +479,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         selectionBlock = session?.draft?.block ?: -1
         selectionStart = field.selection.start; selectionEnd = field.selection.end
         if (text != old) session?.draft?.let { draft -> session?.let { current ->
-            val updated = current.copy(draft = draft.copy(text = text))
+            val patch = inputPatch(old, text, fieldBefore.min, fieldBefore.max).copy(style = typing)
+            // Old drafts and a user-corrected refusal have no reliable edit sequence.
+            val patches = if (rejectedDraft || (draft.patches.isEmpty() && old != project?.blockText(draft.block)))
+                emptyList() else draft.patches.appendPatch(patch)
+            val updated = current.copy(draft = draft.copy(text = text, patches = patches))
             writer.redoHistory.clear()
             session = updated
             activeStore?.let { store -> draftSaver.submit(store to updated) }
@@ -484,8 +506,10 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                         recordDocumentState(result.session)
                         if (draftBlock != null) {
                             val restored = checkNotNull(result.session.draft)
-                            field = TextFieldValue(restored.text)
-                            selectionBlock = restored.block; selectionStart = 0; selectionEnd = 0
+                            val caret = restoredCaret(current, result.session, restored, redo, field.selection.end)
+                            field = TextFieldValue(restored.text, TextRange(caret))
+                            typing = emptyMap()
+                            selectionBlock = restored.block; selectionStart = caret; selectionEnd = caret
                             mobile.focusParagraph(selectionBlock)
                         }
                         message = ""
@@ -524,6 +548,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val active = session ?: return
         val draft = active.draft?.takeIf { it.block == block } ?: Draft(block, p.blockText(block))
         if (persist(active.copy(draft = draft))) {
+            typing = emptyMap()
             val caret = position.coerceIn(0, draft.text.length)
             field = TextFieldValue(draft.text, selection = TextRange(caret, caret))
             selectionBlock = block; selectionStart = caret; selectionEnd = caret
@@ -600,7 +625,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         }
     }
     suspend fun activate(opened: OpenDocument, restoring: Boolean) {
-        if (!restoring) writer.redoHistory.clear()
+        if (!restoring) {
+            writer.redoHistory.clear()
+            typing = emptyMap()
+            selectionBlock = -1
+        }
         val loaded = Loaded(opened.ready.session, opened.ready.project)
         activeStore = opened.store
         activeId = opened.id
@@ -785,7 +814,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         if (active != null && block != null) {
             ParagraphEditBar(active, mobile, block,
                 selection = if (showTools) TextRange(toolStart, toolEnd) else field.selection,
-                length = field.text.length, page = toolPage, onPage = ::openTools, onClose = ::closeTools,
+                length = field.text.length, typing = typing, page = toolPage, onPage = ::openTools, onClose = ::closeTools,
                 onCite = {
                     closeTools()
                     val draft = session?.draft
@@ -836,6 +865,14 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 onClose = { leaveDocument(Screen.HOME) },
                 editing = current?.draft != null && mobile.view == DocumentView.Mobile,
                 onDone = { finishEditor() },
+                onEdit = {
+                    if (!loading) {
+                        val anchor = mobile.position().paragraphIndex
+                        val block = mobile.editableNear(anchor)
+                        if (block != null) editInMobileView(block)
+                        else message = "No editable paragraph is available here."
+                    }
+                },
                 onFind = { openTools(RibbonPage.Find) },
                 canRedo = writer.redoHistory.next(current) != null,
                 onRedo = {
@@ -885,11 +922,14 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                                 if (mobile.view == DocumentView.Print) printBarBlock = block
                                 else startInPlaceEdit(block, position)
                             },
-                            onCitation = { block, number -> closeTools(); selectedCitation = block to number },
+                            onCitation = { block, number ->
+                                closeTools()
+                                if (syncEditor(true)) selectedCitation = block to number
+                            },
                             editingBlock = session?.draft?.block,
                             editorText = if (showTools) field.copy(selection = TextRange(toolStart, toolEnd)) else field,
                             onEditorChange = { applyEditorValue(it) }, editorFocus = editorFocus,
-                            previewSelection = showTools)
+                            patches = session?.draft?.patches.orEmpty(), previewSelection = showTools)
                     }
                 }
                 selectedCitation?.let { (block, number) ->
@@ -901,7 +941,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                         },
                         dismissButton = {
                             if (editable) TextButton(onClick = { selectedCitation = null; removeCitation(block, number) }) { Text("Remove") }
-                            if (current.edits.isNotEmpty()) TextButton(onClick = { selectedCitation = null; undoSession() }) { Text("Undo") }
+                            if (current.edits.isNotEmpty()) TextButton(onClick = { selectedCitation = null; undoSession(session?.draft?.block) }) { Text("Undo") }
                             TextButton(onClick = { selectedCitation = null }) { Text("Cancel") }
                         },
                     )

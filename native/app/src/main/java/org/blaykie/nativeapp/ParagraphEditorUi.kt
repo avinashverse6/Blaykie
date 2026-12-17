@@ -49,7 +49,7 @@ internal fun ParagraphEditorActions(onFormat: () -> Unit, onInsert: () -> Unit, 
 @Composable
 internal fun ParagraphEditBar(
     project: DocxProject, mobile: MobileDocumentState, block: Int, selection: TextRange, length: Int,
-    page: RibbonPage?, onPage: (RibbonPage) -> Unit, onClose: () -> Unit,
+    typing: Map<WordTool, String>, page: RibbonPage?, onPage: (RibbonPage) -> Unit, onClose: () -> Unit,
     onCite: () -> Unit, onUndo: () -> Unit, apply: (Int, WordEdit?, TextRange) -> Unit,
 ) {
     val content = mobile.page
@@ -57,9 +57,10 @@ internal fun ParagraphEditBar(
         content?.items?.firstOrNull { it.blockIndex == block && it is MobilePageItem.Block && it.content is RenderParagraph }
             ?.let { (it as MobilePageItem.Block).content as RenderParagraph }
     }
-    // Moving the cursor alone doesn't change the whole-paragraph formatting target.
-    val target = if (selection.collapsed) TextRange.Zero else selection
-    val format = remember(paragraph, target) { editorFormat(paragraph, target) }
+    val format = remember(paragraph, selection, typing) {
+        val base = editorFormat(paragraph, selection)
+        if (selection.collapsed) base.withTyping(typing) else base
+    }
     fun set(tool: WordTool, value: String) = apply(block, formatChange(tool, value, selection, length), selection)
     if (page != null && page != RibbonPage.Find) {
         WordTools(page, format, selection, block, project, content?.setup, onPage, onClose, onCite, onUndo, ::set) {

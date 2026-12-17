@@ -1,6 +1,11 @@
 package org.blaykie.nativeapp.render
 
 import android.graphics.Typeface
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import org.blaykie.nativeapp.docx.TextPatch
+import org.blaykie.nativeapp.docx.WordTool
+import org.blaykie.nativeapp.highlightColor
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -66,7 +71,7 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                                   onLightPageChanged: () -> Unit, onParagraph: (Int, Int) -> Unit, onCitation: (Int, Int) -> Unit,
                                   editingBlock: Int? = null, editorText: TextFieldValue = TextFieldValue(),
                                   onEditorChange: (TextFieldValue) -> Unit = {}, editorFocus: FocusRequester? = null,
-                                  previewSelection: Boolean = false) {
+                                  patches: List<TextPatch> = emptyList(), previewSelection: Boolean = false) {
     var failed by remember(project, state.revision) { mutableStateOf(false) }
     val hideBibliography = remember(project) { project.hasBlaykieBibliography() } && when {
         footer == null || footer.error != null -> false
@@ -183,7 +188,7 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                             onCitation = { onCitation(item.blockIndex, it) },
                             editing = editingBlock != null && item.blockIndex == editingBlock,
                             editorText = editorText, onEditorChange = if (previewSelection) null else onEditorChange,
-                            editorFocus = editorFocus)
+                            editorFocus = editorFocus, patches = patches)
                     }
                     if (footer != null) {
                         val result = footer.content
@@ -207,11 +212,12 @@ internal fun DocumentBlock(source: java.io.File, item: MobilePageItem, fonts: Mu
                            tableScroll: MutableMap<Int, ScrollState>, previousAfterTwips: Int = 0,
                            onParagraph: ((Int) -> Unit)? = null, onCitation: ((Int) -> Unit)? = null,
                            editing: Boolean = false, editorText: TextFieldValue? = null,
-                           onEditorChange: ((TextFieldValue) -> Unit)? = null, editorFocus: FocusRequester? = null) {
+                           onEditorChange: ((TextFieldValue) -> Unit)? = null, editorFocus: FocusRequester? = null,
+                           patches: List<TextPatch> = emptyList()) {
     when (item) {
         is MobilePageItem.Block -> when (val block = item.content) {
             is RenderParagraph -> MobileParagraph(block, fonts, onParagraph, onCitation, previousAfterTwips,
-                editing, editorText, onEditorChange, editorFocus)
+                editing, editorText, onEditorChange, editorFocus, patches)
             is RenderImage -> MobileImage(source, block)
             is RenderHorizontalRule -> MobileHorizontalRule(block)
             is RenderTable -> Unit
@@ -226,7 +232,7 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
                              onParagraph: ((Int) -> Unit)? = null, onCitation: ((Int) -> Unit)? = null,
                              previousAfterTwips: Int = 0, editing: Boolean = false,
                              editorText: TextFieldValue? = null, onEditorChange: ((TextFieldValue) -> Unit)? = null,
-                             editorFocus: FocusRequester? = null) {
+                             editorFocus: FocusRequester? = null, patches: List<TextPatch> = emptyList()) {
     val body = MaterialTheme.typography.bodyLarge
     val paper = LocalDarkPaper.current
     val paragraphShade = paper?.let { page -> paragraph.shadingRgb?.let { printColor(it, page.onSurface, page.background) } }
@@ -322,8 +328,8 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
     )
     // Word uses the greater of adjacent paragraph gaps rather than adding both.
     val before = (paragraph.beforeTwips.coerceIn(0, 4800) - previousAfterTwips.coerceIn(0, 4800)).coerceAtLeast(0)
-    // A tap opens the citation sheet at the tapped character, snapped to the nearest word
-    // end; screen-reader activation falls back to the end of the paragraph. The text layout
+    // A tap enters editing at the hit character. Screen-reader activation uses the end.
+    // The text layout
     // offsets are relative to the text itself, so the paragraph padding is subtracted.
     val liveParagraphHandler by rememberUpdatedState(onParagraph)
     var textLayout by remember(paragraph) { mutableStateOf<TextLayoutResult?>(null) }
@@ -335,7 +341,8 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
             detectTapGestures { tap ->
                 val layout = textLayout
                 val handler = liveParagraphHandler
-                if (layout != null && handler != null) {
+                if (layout == null) handler?.invoke(paragraphEndPosition(text, listPrefix))
+                else if (handler != null) {
                     val raw = layout.getOffsetForPosition(Offset(tap.x - padLeftPx, tap.y - padTopPx))
                     handler(paragraphTapPosition(text, listPrefix, raw))
                 }
@@ -367,7 +374,7 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
         val formatted = text
         val listLabel = object : VisualTransformation {
             override fun filter(text: AnnotatedString): TransformedText {
-                val display = styledDraft(formatted, label + text.text)
+                val display = previewEdits(formatted, label, text.text, patches, foreground)
                 return TransformedText(display, object : OffsetMapping {
                     override fun originalToTransformed(offset: Int): Int = offset + label.length
                     override fun transformedToOriginal(offset: Int): Int = (offset - label.length).coerceAtLeast(0)
@@ -375,7 +382,16 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
             }
         }
         val requester = editorFocus
-        if (requester != null) LaunchedEffect(requester) { runCatching { requester.requestFocus() } }
+        val keyboard = LocalSoftwareKeyboardController.current
+        val window = LocalWindowInfo.current
+        if (requester != null) LaunchedEffect(requester, window.isWindowFocused) {
+            if (!window.isWindowFocused) return@LaunchedEffect
+            // Wait for the newly composed field to attach before requesting its input session.
+            withFrameNanos { }
+            requester.requestFocus()
+            withFrameNanos { }
+            keyboard?.show()
+        }
         BasicTextField(
             value = editorText,
             onValueChange = onEditorChange,
@@ -501,4 +517,42 @@ internal fun RenderParagraph.lineHeightPoints(defaultSize: Float): Float {
         }.coerceIn(1f, 240f)
     } ?: naturalLine
     return line
+}
+
+/** Project journaled input onto the last rendered text, preserving all untouched spans. */
+internal fun previewEdits(base: AnnotatedString, label: String, draft: String, patches: List<TextPatch>,
+                          foreground: Color): AnnotatedString {
+    if (patches.isEmpty()) return styledDraft(base, label + draft)
+    var result = AnnotatedString(base.text, spanStyles = base.spanStyles)
+    for (patch in patches) {
+        val start = label.length + patch.start
+        val end = label.length + patch.end
+        if (start !in 0..end || end > result.length) return styledDraft(base, label + draft)
+        val sample = if (end > start || start == label.length) start else start - 1
+        val before = result
+        result = buildAnnotatedString {
+            append(before.subSequence(0, start))
+            append(patch.text)
+            if (patch.text.isNotEmpty()) {
+                for (span in before.spanStyles) if (sample in span.start until span.end)
+                    addStyle(span.item, start, length)
+                val style = patch.style
+                if (style.isNotEmpty()) addStyle(SpanStyle(
+                    fontFamily = style[WordTool.Font]?.let(::availableFont),
+                    fontSize = style[WordTool.Size]?.toIntOrNull()?.sp ?: androidx.compose.ui.unit.TextUnit.Unspecified,
+                    fontWeight = style[WordTool.Bold]?.let { if (it == "1") FontWeight.Bold else FontWeight.Normal },
+                    fontStyle = style[WordTool.Italic]?.let { if (it == "1") FontStyle.Italic else FontStyle.Normal },
+                    textDecoration = style[WordTool.Underline]?.let { if (it == "single") TextDecoration.Underline else TextDecoration.None },
+                    color = style[WordTool.Colour]?.let { color ->
+                        color.toIntOrNull(16)?.let { Color(it or 0xff000000.toInt()) } ?: foreground
+                    } ?: Color.Unspecified,
+                    background = style[WordTool.Highlight]?.let { mark ->
+                        highlightColor(mark)?.let { Color(it or 0xff000000.toInt()) } ?: Color.Transparent
+                    } ?: Color.Unspecified,
+                ), start, length)
+            }
+            append(before.subSequence(end, before.length))
+        }
+    }
+    return if (result.text == label + draft) result else styledDraft(base, label + draft)
 }

@@ -39,7 +39,9 @@ class EditorFormatTest {
         assertEquals("both", range.alignment)
         assertEquals("360", range.spacing)
         assertNull(editorFormat(paragraph.copy(lineRule = "exact"), TextRange.Zero).spacing)
-        assertEquals(range, editorFormat(paragraph, TextRange(1)))
+        assertTrue(editorFormat(paragraph, TextRange(1)).bold)
+        assertEquals("Tinos", editorFormat(paragraph, TextRange(3)).font)
+        assertEquals("Lora", editorFormat(paragraph, TextRange(4)).font)
     }
 
     @Test fun headingsRespectExplicitOverridesAndMatchTheRenderedWeight() {
@@ -49,10 +51,18 @@ class EditorFormatTest {
         assertFalse(editorFormat(heading, TextRange(1, 2)).bold)
     }
 
-    @Test fun formattingTargetsSelectedTextOrWholeParagraph() {
+    @Test fun caretFormattingIsForNewTextOnly() {
         val bold = WordTool.Bold
         assertEquals(WordEdit(bold, 1, 5, "1"), formatChange(bold, "1", TextRange(5, 1), 7))
-        assertEquals(WordEdit(bold, 0, 7, "1"), formatChange(bold, "1", TextRange(2), 7))
+        for (tool in listOf(bold, WordTool.Italic, WordTool.Underline, WordTool.Size, WordTool.Font,
+            WordTool.Highlight, WordTool.Colour)) {
+            assertEquals(WordEdit(tool, 2, 2, "1"), formatChange(tool, "1", TextRange(2), 7))
+        }
+        assertEquals(WordEdit(WordTool.Alignment, 0, 7, "left"),
+            formatChange(WordTool.Alignment, "left", TextRange(2), 7))
+        val pending = EditorFormat().withTyping(mapOf(bold to "1", WordTool.Size to "18"))
+        assertTrue(pending.bold)
+        assertEquals(18f, pending.size)
         assertEquals(WordEdit(bold, 0, 0, "1"), formatChange(bold, "1", TextRange.Zero, 0))
     }
 

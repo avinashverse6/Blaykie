@@ -62,4 +62,21 @@ class WordEditorTest {
         assertEquals(WordSelection(0, TextRange(3), true), back)
         assertEquals(Draft(0, "onetwo"), session.draft)
     }
+    @Test fun undoAndRedoPreserveTheAffectedCaret() {
+        val original = Session("local", "test.docx", "source.docx")
+        val op = EditOperation(0, "abXYcd", patches = listOf(TextPatch(2, 2, "XY")))
+        val changed = original.copy(edits = listOf(op))
+        assertEquals(2, restoredCaret(changed, original, Draft(0, "abcd"), false, 4))
+        assertEquals(4, restoredCaret(original, changed, Draft(0, "abXYcd"), true, 2))
+    }
+
+    @Test fun previewPreservesTheRunAndStylesJustTheInsertedText() {
+        val original = buildAnnotatedString { append("AA") }
+        val result = org.blaykie.nativeapp.render.previewEdits(original, "", "AAA",
+            listOf(TextPatch(1, 1, "A", mapOf(WordTool.Bold to "1"))), androidx.compose.ui.graphics.Color.Black)
+        val span = result.spanStyles.single()
+        assertEquals(FontWeight.Bold, span.item.fontWeight)
+        assertEquals(1, span.start)
+        assertEquals(2, span.end)
+    }
 }

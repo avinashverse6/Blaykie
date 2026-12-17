@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -60,7 +61,7 @@ internal fun legacyBannerText(count: Int): String =
 @Composable
 internal fun DocumentTopBar(filename: String, citations: Int, edits: Int, onClose: () -> Unit,
                             onUndo: () -> Unit, onExport: () -> Unit, editing: Boolean,
-                            onDone: () -> Unit, onFind: () -> Unit, view: DocumentView,
+                            onDone: () -> Unit, onEdit: () -> Unit, onFind: () -> Unit, view: DocumentView,
                             onSwitchView: (DocumentView) -> Unit, canRedo: Boolean, onRedo: () -> Unit,
                             menu: @Composable () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
@@ -86,6 +87,9 @@ internal fun DocumentTopBar(filename: String, citations: Int, edits: Int, onClos
                             color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+            }
+            if (!editing) IconButton(onClick = onEdit) {
+                Icon(Icons.Filled.Edit, "Edit document", tint = colors.primary)
             }
             val target = nextDocumentView(view)
             IconButton(onClick = { onSwitchView(target) }) {

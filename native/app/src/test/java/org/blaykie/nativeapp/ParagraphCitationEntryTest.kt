@@ -34,10 +34,12 @@ class ParagraphCitationEntryTest {
     @Test fun tapPositionStripsTheListLabelPrefix() {
         // Rendered list paragraphs start with "1." plus two non-breaking spaces; the block's
         // own text begins right after them.
-        assertEquals(12, paragraphTapPosition("1.  Introduction section", 4, 6))
+        assertEquals(2, paragraphTapPosition("1.  Introduction section", 4, 6))
         assertEquals(12, paragraphEndPosition("1.  Introduction", 4))
         assertEquals(5, paragraphTapPosition("Plain body", 0, 5))
-        assertEquals(10, paragraphTapPosition("Plain body", 0, 7))
+        assertEquals(7, paragraphTapPosition("Plain body", 0, 7))
+        assertEquals(1, paragraphTapPosition("a😀b", 0, 2))
+        assertEquals(0, paragraphTapPosition("1.  text", 4, 1))
     }
 
     @Test fun bothVariantsRouteTapsAndTheBarIntoTheSharedSheetPath() {

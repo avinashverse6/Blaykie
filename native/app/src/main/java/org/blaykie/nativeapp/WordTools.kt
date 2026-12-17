@@ -144,7 +144,7 @@ internal fun WordTools(
                             Column(Modifier.weight(1f, fill = false).padding(vertical = 4.dp)) {
                                 Text(page.title, color = colors.primary, style = MaterialTheme.typography.titleSmall,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (page == RibbonPage.Home) Text(if (selection.collapsed) "Whole paragraph" else "Selected text",
+                                if (page == RibbonPage.Home) Text(if (selection.collapsed) "New text" else "Selected text",
                                     color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }

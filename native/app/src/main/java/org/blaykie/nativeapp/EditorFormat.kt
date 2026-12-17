@@ -2,6 +2,7 @@ package org.blaykie.nativeapp
 
 import androidx.compose.ui.text.TextRange
 import org.blaykie.nativeapp.docx.WordEdit
+import org.blaykie.nativeapp.docx.characterStyle
 import org.blaykie.nativeapp.docx.WordTool
 import org.blaykie.nativeapp.render.RenderAlignment
 import org.blaykie.nativeapp.render.RenderParagraph
@@ -39,7 +40,7 @@ internal data class EditorFormat(
     }
 }
 
-/** A collapsed selection formats the paragraph. Mixed runs have no single active face. */
+/** A caret inherits the character to its left, or the first character at paragraph start. */
 internal fun editorFormat(paragraph: RenderParagraph?, selection: TextRange): EditorFormat {
     if (paragraph == null) return EditorFormat()
     var offset = 0
@@ -47,7 +48,10 @@ internal fun editorFormat(paragraph: RenderParagraph?, selection: TextRange): Ed
     for (run in paragraph.runs) {
         val start = offset
         offset += run.text.length
-        if (!selection.collapsed && (start >= selection.max || offset <= selection.min)) continue
+        if (selection.collapsed) {
+            val index = (selection.start - 1).coerceAtLeast(0)
+            if (index !in start until offset && paragraph.runs.size > 1) continue
+        } else if (start >= selection.max || offset <= selection.min) continue
         if (run.text.isEmpty() && paragraph.runs.size > 1) continue
         val f = if (paragraph.headingLevel != null && run.format.bold == null) run.format.copy(bold = true) else run.format
         val prior = common
@@ -74,10 +78,29 @@ internal fun editorFormat(paragraph: RenderParagraph?, selection: TextRange): Ed
 }
 
 internal fun formatChange(tool: WordTool, value: String, selection: TextRange, length: Int): WordEdit =
-    if (selection.collapsed) WordEdit(tool, 0, length, value)
+    if (selection.collapsed && !tool.characterStyle) WordEdit(tool, 0, length, value)
     else WordEdit(tool, selection.min, selection.max, value)
 
 internal fun keepRibbonOpen(tool: WordTool?) = when (tool) {
     null, WordTool.Join, WordTool.Break, WordTool.Picture, WordTool.InsertTable, WordTool.EditTable, WordTool.Replace -> false
     else -> true
+}
+
+internal fun EditorFormat.withTyping(style: Map<WordTool, String>): EditorFormat {
+    fun flag(tool: WordTool, default: Boolean) = style[tool]?.let { it == "1" } ?: default
+    return copy(
+        bold = flag(WordTool.Bold, bold), italic = flag(WordTool.Italic, italic),
+        underline = style[WordTool.Underline]?.let { it == "single" } ?: underline,
+        font = style[WordTool.Font] ?: font, size = style[WordTool.Size]?.toFloatOrNull() ?: size,
+        ink = if (WordTool.Colour in style) style[WordTool.Colour]?.toIntOrNull(16) else ink,
+        highlight = if (WordTool.Highlight in style) highlightColor(style[WordTool.Highlight]) else highlight,
+    )
+}
+
+internal fun highlightColor(name: String?): Int? = when (name) {
+    "yellow" -> 0xffff00
+    "green" -> 0x00ff00
+    "cyan" -> 0x00ffff
+    "magenta" -> 0xff00ff
+    else -> null
 }

@@ -39,9 +39,9 @@ class InPlaceEditTest {
             val sync = source.substringAfter("fun syncEditor(keepDraft: Boolean): Boolean {")
                 .substringBefore("fun finishEditor")
             assertTrue("$variant one edit only when the text changed",
-                sync.contains("edits = if (changed) s.edits + EditOperation(draft.block, field.text) else s.edits"))
+                sync.contains("edits = if (changed) s.edits + EditOperation(draft.block, field.text, patches = draft.patches) else s.edits"))
             assertTrue("$variant unchanged text leaves the project alone",
-                sync.contains("val changed = p.applyTextEdit(draft.block, field.text)"))
+                sync.contains("val changed = p.applyTextEdit(draft.block, field.text, draft.patches)"))
             assertTrue("$variant the check finishes through Done", source.contains("onDone = { finishEditor() }"))
             assertTrue("$variant Back finishes through Done",
                 source.contains("""EvidenceHook.event("edit finish=back"); finishEditor()"""))
@@ -106,7 +106,8 @@ class InPlaceEditTest {
             assertTrue("$variant out-of-range blocks refused", start.contains("block !in 0 until p.blockCount"))
             val sync = source.substringAfter("fun syncEditor(keepDraft: Boolean): Boolean {")
                 .substringBefore("fun applyEditorValue")
-            assertTrue("$variant protected content keeps the editor's reset and message",
+            assertFalse(sync.contains("persist(s.copy(draft = Draft(draft.block, original)))"))
+            assertTrue("$variant protected content leaves the draft recoverable",
                 sync.contains("catch (error: NotEditable)") &&
                     sync.contains("message = error.message?.take(100) ?: \"That edit touches protected content.\""))
         }
