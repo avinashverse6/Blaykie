@@ -9,6 +9,11 @@ import org.blaykie.nativeapp.render.RenderRun
 import org.blaykie.nativeapp.render.RunFormat
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
+import org.blaykie.nativeapp.render.MobilePage
+import org.blaykie.nativeapp.render.MobilePageItem
+import org.blaykie.nativeapp.render.PageSetup
+import org.blaykie.nativeapp.render.BodyRange
 
 class EditorFormatTest {
     private val paragraph = RenderParagraph(
@@ -76,5 +81,22 @@ class EditorFormatTest {
         assertFalse(keepRibbonOpen(null))
         assertEquals(RibbonPage.Home, RibbonPage.Fonts.parent)
         assertEquals(RibbonPage.Paragraph, RibbonPage.Spacing.parent)
+    }
+
+    @Test fun toolbarUsesAllSelectedParagraphsAndIgnoresSyntheticSeparators() {
+        fun page(sizes: List<Int>) = MobilePage(File("mixed.docx"), sizes.mapIndexed { i, size ->
+            MobilePageItem.Block(i, RenderParagraph(listOf(RenderRun("word",
+                RunFormat(sizePoints = size.toFloat(), bold = true, font = "Lora")))), true)
+        }, PageSetup())
+        val mixed = page(listOf(11, 48, 16))
+        for (range in listOf(TextRange(1, 13), TextRange(13, 1))) {
+            val selection = BodyRange(0, 2, range)
+            val format = mixed.selectionFormat(selection)
+            assertNull(format.size)
+            assertTrue(format.bold)
+            assertEquals("Lora", format.font)
+            assertEquals(14f, page(listOf(14, 14, 14)).selectionFormat(selection).size)
+        }
+        assertEquals(12f, editorFormat(RenderParagraph(emptyList()), TextRange.Zero).size)
     }
 }

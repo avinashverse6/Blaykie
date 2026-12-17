@@ -28,6 +28,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -103,6 +106,7 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
     // A disposed field may finish IME composition after Enter or paste has switched
     // paragraphs. Its offsets and text belong to the previous document revision.
     val revision = state.revision
+    val inputToken = state.ribbonInput.generation
     val window = remember(content, editingBlock, state.view) {
         if (editingBlock != null && state.view == DocumentView.Mobile) content?.editWindow(editingBlock) else null
     }
@@ -125,7 +129,7 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
     }
     val bodyTypography = MaterialTheme.typography.bodyLarge
     // References match the body paragraphs' sp size, line height and font family instead of
-    // the theme's bodyLarge (which would render Lora at 18sp/26sp). The bibliography runs
+    // the theme's bodyLarge. The bibliography runs
     // carry no font of their own, so they take the exact family the body runs resolve to —
     // the device face for Times-like names, otherwise the metric-compatible fallback (Tinos).
     val referencesStyle = remember(content, bodyTypography, catalog) {
@@ -189,50 +193,55 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                 failed -> Text("Could not load the mobile view for this document.", Modifier.padding(16.dp))
                 content == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 state.view == DocumentView.Print -> PrintDocument(content, state, footer, fonts, tableScroll, onParagraph, onCitation)
-                else -> LazyColumn(state = state.scroll, contentPadding = PaddingValues(
-                    start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                    if (content.items.isEmpty()) item { Text("No readable document content.", Modifier.padding(16.dp)) }
-                    itemsIndexed(content.items) { index, item ->
-                        if (window != null && editingBlock != null && index in window.firstItem..window.lastItem) {
-                            if (index == window.firstItem) {
-                                val input = window.bind(editingBlock, editorText, state.bodyRange)
-                                MobileParagraph(window.combined, fonts,
-                                    onParagraph = { pos ->
-                                        val hit = input.locate(androidx.compose.ui.text.TextRange(pos))
-                                        onParagraph(hit.first, hit.range.start)
-                                    },
-                                    editing = true, editorText = input.field, editorFocus = editorFocus,
-                                    patches = input.patches(patches),
-                                    onEditorChange = if (previewSelection) null else { next ->
-                                        if (revision == state.revision) input.dispatch(next, { state.bodyRange = it }, onParagraph, updateBlock, replaceRange)
-                                    })
+                else -> CompositionLocalProvider(LocalDensity provides Density(
+                    density.density, LocalConfiguration.current.fontScale * state.selection.zoom / 100f
+                )) {
+                    LazyColumn(state = state.scroll, contentPadding = PaddingValues(
+                        start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                        if (content.items.isEmpty()) item { Text("No readable document content.", Modifier.padding(16.dp)) }
+                        itemsIndexed(content.items) { index, item ->
+                            if (window != null && editingBlock != null && index in window.firstItem..window.lastItem) {
+                                if (index == window.firstItem) {
+                                    val input = window.bind(editingBlock, editorText, state.bodyRange)
+                                    MobileParagraph(window.combined, fonts,
+                                        onParagraph = { pos ->
+                                            val hit = input.locate(androidx.compose.ui.text.TextRange(pos))
+                                            onParagraph(hit.first, hit.range.start)
+                                        },
+                                        editing = true, editorText = input.field, editorFocus = editorFocus,
+                                        patches = input.patches(patches), rows = window.paragraphs,
+                                        onEditorChange = if (previewSelection) null else { next ->
+                                            if (revision == state.revision && state.ribbonInput.accepts(inputToken, next.text == input.field.text))
+                                                input.dispatch(next, { state.bodyRange = it }, onParagraph, updateBlock, replaceRange)
+                                        })
+                                }
+                            } else DocumentBlock(content.source, item, fonts, tableScroll,
+                                previousAfterTwips = ((content.items.getOrNull(index - 1) as? MobilePageItem.Block)
+                                    ?.content as? RenderParagraph)?.afterTwips ?: 0,
+                                onParagraph = { position -> onParagraph(item.blockIndex, position) },
+                                onCitation = { onCitation(item.blockIndex, it) },
+                                editing = editingBlock != null && item.blockIndex == editingBlock,
+                                editorText = editorText, onEditorChange = if (previewSelection) null else { next ->
+                                    if (revision == state.revision && state.ribbonInput.accepts(inputToken, next.text == editorText.text))
+                                        onEditorChange(next)
+                                },
+                                editorFocus = editorFocus, patches = patches)
+                        }
+                        if (footer != null) {
+                            val result = footer.content
+                            if (result == null) item { BibliographyStatus(footer, Modifier.padding(vertical = 12.dp)) }
+                            else {
+                                bibliography(result.end.bibliography, referencesStyle)
+                                if (footer.lookupAttempted) item { androidx.compose.material3.TextButton(onClick = footer.retry) { Text("Retry") } }
+                                result.missingNote?.let { note -> item { Text(note, style = MaterialTheme.typography.titleSmall) } }
+                                items(result.missingCitations) { Text(it, style = MaterialTheme.typography.bodyMedium) }
                             }
-                        } else DocumentBlock(content.source, item, fonts, tableScroll,
-                            previousAfterTwips = ((content.items.getOrNull(index - 1) as? MobilePageItem.Block)
-                                ?.content as? RenderParagraph)?.afterTwips ?: 0,
-                            onParagraph = { position -> onParagraph(item.blockIndex, position) },
-                            onCitation = { onCitation(item.blockIndex, it) },
-                            editing = editingBlock != null && item.blockIndex == editingBlock,
-                            editorText = editorText, onEditorChange = if (previewSelection) null else { next ->
-                                if (revision == state.revision) onEditorChange(next)
-                            },
-                            editorFocus = editorFocus, patches = patches)
-                    }
-                    if (footer != null) {
-                        val result = footer.content
-                        if (result == null) item { BibliographyStatus(footer, Modifier.padding(vertical = 12.dp)) }
-                        else {
-                            bibliography(result.end.bibliography, referencesStyle)
-                            if (footer.lookupAttempted) item { androidx.compose.material3.TextButton(onClick = footer.retry) { Text("Retry") } }
-                            result.missingNote?.let { note -> item { Text(note, style = MaterialTheme.typography.titleSmall) } }
-                            items(result.missingCitations) { Text(it, style = MaterialTheme.typography.bodyMedium) }
                         }
                     }
                 }
             }
         }
     }
-
 }
 
 @Composable
@@ -260,7 +269,8 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
                              onParagraph: ((Int) -> Unit)? = null, onCitation: ((Int) -> Unit)? = null,
                              previousAfterTwips: Int = 0, editing: Boolean = false,
                              editorText: TextFieldValue? = null, onEditorChange: ((TextFieldValue) -> Unit)? = null,
-                             editorFocus: FocusRequester? = null, patches: List<TextPatch> = emptyList()) {
+                             editorFocus: FocusRequester? = null, patches: List<TextPatch> = emptyList(),
+                             rows: List<RenderParagraph>? = null) {
     val body = MaterialTheme.typography.bodyLarge
     val paper = LocalDarkPaper.current
     val paragraphShade = paper?.let { page -> paragraph.shadingRgb?.let { printColor(it, page.onSurface, page.background) } }
@@ -333,7 +343,7 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
     val continuation = if (left == 0f) listIndent else left
     val first = if (paragraph.list != null && hanging == 0f) (continuation - 16f).coerceAtLeast(0f)
         else (continuation - hanging + paragraph.firstLineTwips.coerceIn(0, 1440) / 20f).coerceAtLeast(0f)
-    val line = paragraph.lineHeightPoints(defaultSize)
+    val line = (rows?.lastOrNull() ?: paragraph).lineHeightPoints(defaultSize)
     val borders = paragraph.borders
     val edgeModifier = if (borders == RenderBorders()) Modifier else Modifier.drawBehind {
         fun edge(border: RenderBorder?, horizontal: Boolean, far: Boolean) {
@@ -403,6 +413,7 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
         val listLabel = object : VisualTransformation {
             override fun filter(text: AnnotatedString): TransformedText {
                 val display = previewEdits(formatted, label, text.text, patches, foreground)
+                    .withRowHeights(rows, defaultSize)
                 return TransformedText(display, object : OffsetMapping {
                     override fun originalToTransformed(offset: Int): Int = offset + label.length
                     override fun transformedToOriginal(offset: Int): Int = (offset - label.length).coerceAtLeast(0)
@@ -463,7 +474,7 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
                     (range.max + listPrefix).coerceAtMost(draft.length))
             }
         }
-        Text(preview, modifier = paragraphModifier,
+        Text(preview.withRowHeights(rows, defaultSize), modifier = paragraphModifier,
             onTextLayout = { textLayout = it },
             color = foreground, style = body.copy(fontFamily = FontFamily.SansSerif,
             fontSize = defaultSize.sp, lineHeight = line.sp,
@@ -598,3 +609,21 @@ internal fun previewEdits(base: AnnotatedString, label: String, draft: String, p
 
 internal fun TextFieldValue.insertParagraphBreak(): TextFieldValue =
     TextFieldValue(text.replaceRange(selection.min, selection.max, "\n"), TextRange(selection.min + 1))
+
+/** Paragraph offsets follow live text, including the unsaved draft. Never share the
+ * largest font of the whole editing window with every line. */
+internal fun AnnotatedString.withRowHeights(rows: List<RenderParagraph>?, defaultSize: Float): AnnotatedString {
+    if (rows == null) return this
+    val source = this
+    return buildAnnotatedString {
+        append(source)
+        var start = 0
+        for (row in rows) {
+            val lf = source.text.indexOf('\n', start)
+            val end = if (lf == -1) source.length else lf + 1
+            if (start < end) addStyle(ParagraphStyle(lineHeight = row.lineHeightPoints(defaultSize).sp), start, end)
+            if (lf == -1) break
+            start = end
+        }
+    }
+}

@@ -53,4 +53,25 @@ class ParagraphWindowTest {
         assertNull(page(1, RenderParagraph(listOf(RenderRun("ref", RunFormat(), 1)))).editWindow(0))
         assertNotNull(page(1, paragraphs[1]).editWindow(0))
     }
+
+    @Test fun dragBothDirectionsRetainsTheSameTargetsThroughTheRibbon() {
+        val guard = RibbonInput()
+        for (drag in listOf(TextRange(1, 10), TextRange(10, 1))) {
+            val old = guard.generation
+            val input = window.bind(5, TextFieldValue("def", TextRange(2)), null)
+            val range = input.locate(drag)
+            guard.pressing = true
+            assertFalse(guard.accepts(old, selectionOnly = true))
+            assertTrue(guard.accepts(old, selectionOnly = false))
+            guard.detach()
+            guard.pressing = false
+            assertFalse(guard.accepts(old, selectionOnly = true))
+            assertTrue(guard.accepts(guard.generation, selectionOnly = true))
+            val restored = BodyRange.restore(range.coordinates())!!
+            assertEquals(drag, window.bind(5, TextFieldValue("def"), restored).field.selection)
+            assertEquals(2, restored.endOffset { 3 })
+            assertEquals(WordEdit(WordTool.Font, 1, 10, "Lora", span = 2),
+                restored.target(WordEdit(WordTool.Font, 0, 0, "Lora")))
+        }
+    }
 }

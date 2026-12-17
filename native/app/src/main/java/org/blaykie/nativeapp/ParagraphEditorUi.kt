@@ -1,6 +1,10 @@
 package org.blaykie.nativeapp
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -58,20 +62,33 @@ internal fun ParagraphEditBar(
             ?.let { (it as MobilePageItem.Block).content as RenderParagraph }
     }
     val bodyRange = mobile.bodyRange
-    val format = remember(paragraph, selection, typing, bodyRange) {
-        val base = editorFormat(paragraph, selection)
+    val format = remember(content, paragraph, selection, typing, bodyRange) {
+        val base = if (content != null && bodyRange != null) content.selectionFormat(bodyRange)
+            else editorFormat(paragraph, selection)
         if (selection.collapsed && bodyRange == null) base.withTyping(typing) else base
     }
     fun set(tool: WordTool, value: String) = apply(block, formatChange(tool, value, selection, length), selection)
     if (page != null && page != RibbonPage.Find) {
-        WordTools(page, format, bodyRange?.range ?: selection, block, project, content?.setup, onPage, onClose, onCite, onUndo, ::set) {
+        WordTools(page, format, bodyRange?.range ?: selection, block, project, content?.setup, onPage, onClose, onCite, onUndo, mobile.selection, ::set) {
             apply(block, it, selection)
         }
         return
     }
     if (page == RibbonPage.Find) FindText(project, block, selection.min, onClose, apply)
     val colors = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+        .pointerInput(mobile) {
+            // Protect the range from pointer-down through click, before focus changes.
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                mobile.ribbonInput.pressing = true
+                try {
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                    } while (event.changes.any { it.pressed })
+                } finally { mobile.ribbonInput.pressing = false }
+            }
+        },
         contentAlignment = Alignment.Center) {
         val width = maxWidth
         Surface(Modifier.widthIn(max = 460.dp).fillMaxWidth(), shape = CircleShape,

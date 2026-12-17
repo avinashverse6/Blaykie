@@ -5,6 +5,10 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import org.blaykie.nativeapp.render.styledDraft
+import org.blaykie.nativeapp.render.RenderParagraph
+import org.blaykie.nativeapp.render.RenderRun
+import org.blaykie.nativeapp.render.RunFormat
+import org.blaykie.nativeapp.render.withRowHeights
 import org.blaykie.nativeapp.document.blankDocx
 import org.blaykie.nativeapp.docx.*
 import org.blaykie.nativeapp.session.*
@@ -78,5 +82,15 @@ class WordEditorTest {
         assertEquals(FontWeight.Bold, span.item.fontWeight)
         assertEquals(1, span.start)
         assertEquals(2, span.end)
+    }
+
+    @Test fun aLargeMiddleParagraphDoesNotInflateItsNeighbours() {
+        val rows = listOf(12f, 48f, 12f).map { RenderParagraph(listOf(RenderRun("a", RunFormat(sizePoints = it)))) }
+        val display = buildAnnotatedString { append("aaaa\nb\nc") }.withRowHeights(rows, 12f)
+        assertEquals(listOf(0, 5, 7), display.paragraphStyles.map { it.start })
+        assertEquals(listOf(5, 7, 8), display.paragraphStyles.map { it.end })
+        for ((i, expected) in listOf(14.4f, 57.6f, 14.4f).withIndex()) {
+            assertEquals(expected, display.paragraphStyles[i].item.lineHeight.value, .001f)
+        }
     }
 }

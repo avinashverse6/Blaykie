@@ -122,6 +122,7 @@ internal fun WordTools(
     page: RibbonPage, format: EditorFormat, selection: TextRange, block: Int,
     project: DocxProject, setup: org.blaykie.nativeapp.render.PageSetup?,
     show: (RibbonPage) -> Unit, dismiss: () -> Unit, cite: () -> Unit, undo: () -> Unit,
+    view: org.blaykie.nativeapp.render.SavedEditorSelection,
     set: (WordTool, String) -> Unit, structure: (WordEdit) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -172,7 +173,7 @@ internal fun WordTools(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 RibbonRow(format.font ?: "Font", { show(RibbonPage.Fonts) }, Modifier.weight(1f))
                                 VerticalDivider(Modifier.height(24.dp))
-                                RibbonRow(format.size?.toString()?.removeSuffix(".0") ?: "Size",
+                                RibbonRow(format.size?.toString()?.removeSuffix(".0") ?: "Mixed",
                                     { show(RibbonPage.Size) }, Modifier.width(108.dp))
                             }
                             Separator()
@@ -186,6 +187,18 @@ internal fun WordTools(
                             Separator()
                             Alignments(format.alignment) { set(WordTool.Alignment, it) }
                             Separator()
+                            Box {
+                                var zoomMenu by remember { mutableStateOf(false) }
+                                RibbonRow("Mobile zoom", { zoomMenu = true }, value = "${view.zoom}%")
+                                DropdownMenu(zoomMenu, onDismissRequest = { zoomMenu = false }) {
+                                    for (percent in listOf(75, 100, 125, 150, 175, 200)) {
+                                        DropdownMenuItem(text = { Text("$percent%") }, onClick = {
+                                            view.zoom = percent
+                                            zoomMenu = false
+                                        })
+                                    }
+                                }
+                            }
                             RibbonRow("Line spacing", { show(RibbonPage.Spacing) },
                                 value = spacingValues[format.spacing], icon = R.drawable.ic_line_spacing)
                             RibbonRow("Styles", { show(RibbonPage.Styles) },

@@ -9,7 +9,30 @@ import org.blaykie.nativeapp.docx.inputPatch
 
 /** A selection's endpoints remain paragraph-relative when the surrounding window changes. */
 internal data class BodyRange(val first: Int, val last: Int, val range: TextRange) {
+    fun coordinates() = intArrayOf(first, last, range.start, range.end)
+
+    fun endOffset(length: (Int) -> Int): Int =
+        range.max - (first until last).sumOf { length(it) + 1 }
+
+    companion object {
+        fun restore(data: IntArray): BodyRange? {
+            if (data.size != 4 || data[0] < 0 || data[1] - data[0] !in 1..499 ||
+                data[2] < 0 || data[3] < 0 || data[2] == data[3]) return null
+            return BodyRange(data[0], data[1], TextRange(data[2], data[3]))
+        }
+    }
+
     fun target(command: WordEdit) = command.copy(start = range.min, end = range.max, span = last - first)
+}
+
+/** Events from an input connection that was detached for the ribbon must not
+ * overwrite the selection. The generation also protects a fast close/reopen. */
+internal class RibbonInput {
+    var generation = 0
+        private set
+    var pressing = false
+    fun detach() { generation++ }
+    fun accepts(token: Int, selectionOnly: Boolean) = token == generation && !(pressing && selectionOnly)
 }
 
 internal class ParagraphWindow(val firstItem: Int, val firstBlock: Int, val paragraphs: List<RenderParagraph>) {

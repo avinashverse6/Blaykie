@@ -94,6 +94,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.blaykie.nativeapp.render.MobileDocumentScreen
 import org.blaykie.nativeapp.render.MobileDocumentState
+import org.blaykie.nativeapp.render.SavedEditorSelection
 import org.blaykie.nativeapp.export.preparePreviewReferences
 import org.blaykie.nativeapp.export.ExportController
 import org.blaykie.nativeapp.export.ExportPhase
@@ -279,7 +280,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     var activeStore by remember { mutableStateOf<SessionStore?>(null) }
     var session by remember { mutableStateOf<Session?>(null) }
     var project by remember { mutableStateOf<DocxProject?>(null) }
-    var mobile by remember { mutableStateOf(MobileDocumentState()) }
+    val savedSelection = rememberSaveable(saver = SavedEditorSelection.saver) { SavedEditorSelection() }
+    var mobile by remember { mutableStateOf(MobileDocumentState(selection = savedSelection)) }
     var selectedCitation by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var field by remember { mutableStateOf(TextFieldValue()) }
     // In-place paragraph editing: the tapped paragraph itself becomes the text field, so
@@ -448,6 +450,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         if (toolPage != null) toolPage = page
         else if (syncEditor(true)) {
             // Keep the range stable when the keyboard gives way to the formatting controls.
+            mobile.ribbonInput.detach()
             toolStart = field.selection.start
             toolEnd = field.selection.end
             toolPage = page
@@ -699,7 +702,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val loaded = Loaded(opened.ready.session, opened.ready.project)
         accept(loaded, opened)
         citationSearch.restoreLibrary(opened.state.citationLibraryGroupId)
-        mobile = MobileDocumentState(opened.state.position, opened.state.view, opened.state.lightPrintPage)
+        if (!restoring || session?.draft == null) savedSelection.range = null
+        mobile = MobileDocumentState(opened.state.position, opened.state.view, opened.state.lightPrintPage, savedSelection)
         selectedCitation = null
         session?.let(::recordDocumentState)
         if (!restoring) navigate(Screen.DOCUMENT)
@@ -951,10 +955,18 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                 selection = if (showTools) TextRange(toolStart, toolEnd) else field.selection,
                 length = field.text.length, typing = typing, page = toolPage, onPage = ::openTools, onClose = ::closeTools,
                 onCite = {
+                    val selected = mobile.bodyRange
                     closeTools()
                     val draft = session?.draft
                     val position = insertionPoint(field.selection.start, field.selection.end, field.text.length)
-                    if (draft != null && syncEditor(true)) citationAtParagraph(draft.block, position)
+                    if (draft != null && syncEditor(true)) {
+                        if (selected == null) citationAtParagraph(draft.block, position)
+                        else {
+                            val end = selected.endOffset { active.blockText(it).length }
+                            startInPlaceEdit(selected.last, end)
+                            if (session?.draft?.block == selected.last) citationAtParagraph(selected.last, end)
+                        }
+                    }
                 },
                 onUndo = {
                     closeTools()

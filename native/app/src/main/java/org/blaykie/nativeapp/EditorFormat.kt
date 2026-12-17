@@ -5,6 +5,11 @@ import org.blaykie.nativeapp.docx.WordEdit
 import org.blaykie.nativeapp.docx.characterStyle
 import org.blaykie.nativeapp.docx.WordTool
 import org.blaykie.nativeapp.render.RenderAlignment
+import org.blaykie.nativeapp.render.BodyRange
+import org.blaykie.nativeapp.render.MobilePage
+import org.blaykie.nativeapp.render.MobilePageItem
+import org.blaykie.nativeapp.render.ParagraphWindow
+import org.blaykie.nativeapp.render.defaultFontSize
 import org.blaykie.nativeapp.render.RenderParagraph
 import org.blaykie.nativeapp.render.RenderListKind
 import org.blaykie.nativeapp.render.RunFormat
@@ -40,11 +45,24 @@ internal data class EditorFormat(
     }
 }
 
+/** Aggregate only real text. The LF separators occupy offsets but have no font. */
+internal fun MobilePage.selectionFormat(selected: BodyRange): EditorFormat {
+    val first = items.indexOfFirst { it.blockIndex == selected.first }
+    if (first < 0) return EditorFormat()
+    val paragraphs = (selected.first..selected.last).map { index ->
+        val item = items.getOrNull(first + index - selected.first) as? MobilePageItem.Block
+        if (item?.blockIndex != index) return EditorFormat()
+        item.content as? RenderParagraph ?: return EditorFormat()
+    }
+    return editorFormat(ParagraphWindow(first, selected.first, paragraphs).combined, selected.range)
+}
+
 /** A caret inherits the character to its left, or the first character at paragraph start. */
 internal fun editorFormat(paragraph: RenderParagraph?, selection: TextRange): EditorFormat {
     if (paragraph == null) return EditorFormat()
     var offset = 0
     var common: RunFormat? = null
+    val defaultSize = paragraph.defaultFontSize(12f)
     for (run in paragraph.runs) {
         val start = offset
         offset += run.text.length
@@ -52,8 +70,11 @@ internal fun editorFormat(paragraph: RenderParagraph?, selection: TextRange): Ed
             val index = (selection.start - 1).coerceAtLeast(0)
             if (index !in start until offset && paragraph.runs.size > 1) continue
         } else if (start >= selection.max || offset <= selection.min) continue
-        if (run.text.isEmpty() && paragraph.runs.size > 1) continue
-        val f = if (paragraph.headingLevel != null && run.format.bold == null) run.format.copy(bold = true) else run.format
+        if (run.text == "\n" || (run.text.isEmpty() && paragraph.runs.size > 1)) continue
+        val f = run.format.copy(
+            bold = run.format.bold ?: (paragraph.headingLevel != null),
+            sizePoints = run.format.sizePoints ?: defaultSize,
+        )
         val prior = common
         common = if (prior == null) f else RunFormat(
             bold = prior.bold == true && f.bold == true,
@@ -65,7 +86,7 @@ internal fun editorFormat(paragraph: RenderParagraph?, selection: TextRange): Ed
             shadingRgb = prior.shadingRgb?.takeIf { it == f.shadingRgb },
         )
     }
-    val f = common ?: RunFormat()
+    val f = common ?: RunFormat(sizePoints = paragraph.print.mark.sizePoints ?: defaultSize)
     return EditorFormat(f.bold == true, f.italic == true, f.underline == true,
         f.font, f.sizePoints, f.rgb, f.shadingRgb,
         when (paragraph.alignment) {

@@ -18,9 +18,29 @@ internal data class MobilePage(val source: File, val items: List<MobilePageItem>
                                val bibliographyBlocks: Set<Int> = emptySet(),
                                val sections: List<PrintSection> = emptyList(), val evenAndOddHeaders: Boolean = false)
 
+/** Only offsets are saved. The draft and its text stay in the session store. */
+internal class SavedEditorSelection {
+    var range by mutableStateOf<BodyRange?>(null)
+    var zoom by mutableIntStateOf(100)
+
+    companion object {
+        val saver = androidx.compose.runtime.saveable.Saver<SavedEditorSelection, IntArray>(
+            save = { intArrayOf(it.zoom) + (it.range?.coordinates() ?: intArrayOf()) },
+            restore = { data -> SavedEditorSelection().apply {
+                zoom = data.firstOrNull()?.coerceIn(75, 200) ?: 100
+                range = BodyRange.restore(data.drop(1).toIntArray())
+            } },
+        )
+    }
+}
+
 /** The page survives trips into the editor. Only changed paragraphs are parsed on return. */
-internal class MobileDocumentState(position: DocumentPosition = DocumentPosition(), initialView: DocumentView = DocumentView.Mobile, initialLightPrintPage: Boolean = false) {
-    var bodyRange by mutableStateOf<BodyRange?>(null)
+internal class MobileDocumentState(position: DocumentPosition = DocumentPosition(), initialView: DocumentView = DocumentView.Mobile, initialLightPrintPage: Boolean = false,
+                                   val selection: SavedEditorSelection = SavedEditorSelection()) {
+    val ribbonInput = RibbonInput()
+    var bodyRange: BodyRange?
+        get() = selection.range
+        set(value) { selection.range = value }
     val scroll = LazyListState()
     var lightPrintPage by mutableStateOf(initialLightPrintPage)
     val printScroll = LazyListState()

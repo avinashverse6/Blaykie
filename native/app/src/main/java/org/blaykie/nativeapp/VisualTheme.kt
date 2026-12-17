@@ -91,7 +91,7 @@ internal fun DocumentPresentationTheme(content: @Composable () -> Unit) {
     val other = if (dark) documentLightPalette else documentDarkPalette
     val documentBody = TextStyle(
         fontFamily = FontFamily(Font(R.font.lora_regular, FontWeight.Normal), Font(R.font.lora_bold, FontWeight.Bold)),
-        fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Normal,
+        fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Normal,
     )
     val documentColors = paletteColors(p, other, dark, document = true)
     MaterialTheme(colorScheme = documentColors, typography = MaterialTheme.typography.copy(bodyLarge = documentBody)) {
