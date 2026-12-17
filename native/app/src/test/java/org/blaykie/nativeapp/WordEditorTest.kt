@@ -86,7 +86,14 @@ class WordEditorTest {
 
     @Test fun aLargeMiddleParagraphDoesNotInflateItsNeighbours() {
         val rows = listOf(12f, 48f, 12f).map { RenderParagraph(listOf(RenderRun("a", RunFormat(sizePoints = it)))) }
-        val display = buildAnnotatedString { append("aaaa\nb\nc") }.withRowHeights(rows, 12f)
+        val original = buildAnnotatedString { append("aaaa\nb\nc") }
+        val display = original.withRowHeights(rows, 12f)
+        assertEquals("aaaa\nb\nc", original.text)
+        assertEquals(original.length, display.length)
+        assertFalse("style boundaries already start a new line", '\n' in display.text)
+        val uniform = original.withRowHeights(List(3) { rows.first() }, 12f)
+        assertSame(original, uniform)
+        assertTrue(uniform.paragraphStyles.isEmpty())
         assertEquals(listOf(0, 5, 7), display.paragraphStyles.map { it.start })
         assertEquals(listOf(5, 7, 8), display.paragraphStyles.map { it.end })
         for ((i, expected) in listOf(14.4f, 57.6f, 14.4f).withIndex()) {

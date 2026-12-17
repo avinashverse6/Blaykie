@@ -127,11 +127,16 @@ def check_drag(body):
     raise AssertionError("No font operation was saved")
 
 
+def field_height(field):
+    _, top, _, bottom = map(int, re.findall(r"\d+", field.get("bounds")))
+    return bottom - top
+
+
 def check_clipboard(first):
     tap(find(first), near_start=True)
     find(first, focused=True)
     shell("input", "keyevent", "KEYCODE_MOVE_END")
-    find(first, focused=True)
+    one_line = field_height(find(first, focused=True))
     body = first
     for line in ("secondline", "thirdline"):
         shell("input", "keyevent", "KEYCODE_ENTER")
@@ -140,7 +145,9 @@ def check_clipboard(first):
         shell("input", "text", line)
         body += "\n" + line
         find(body, focused=True)
-    print("Three editable paragraphs share a focused field", flush=True)
+    three_lines = field_height(find(body, focused=True))
+    print(f"Single line {one_line}px, three lines {three_lines}px", flush=True)
+    assert 2.5 * one_line <= three_lines <= 3.5 * one_line, "Unexpected extra lines in the editor"
     ctrl("A")
     ctrl("C")
     shell("input", "text", "q")

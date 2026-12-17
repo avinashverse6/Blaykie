@@ -613,17 +613,28 @@ internal fun TextFieldValue.insertParagraphBreak(): TextFieldValue =
 /** Paragraph offsets follow live text, including the unsaved draft. Never share the
  * largest font of the whole editing window with every line. */
 internal fun AnnotatedString.withRowHeights(rows: List<RenderParagraph>?, defaultSize: Float): AnnotatedString {
-    if (rows == null) return this
-    val source = this
-    return buildAnnotatedString {
-        append(source)
-        var start = 0
-        for (row in rows) {
-            val lf = source.text.indexOf('\n', start)
-            val end = if (lf == -1) source.length else lf + 1
-            if (start < end) addStyle(ParagraphStyle(lineHeight = row.lineHeightPoints(defaultSize).sp), start, end)
-            if (lf == -1) break
-            start = end
+    if (rows == null || rows.size < 2) return this
+    val heights = rows.map { it.lineHeightPoints(defaultSize) }
+    // Equal heights use the field's line height and native LF separators. Compose
+    // inserts a line break at every ParagraphStyle boundary as well as every LF.
+    if (heights.all { it == heights.first() }) return this
+    val display = text.toCharArray()
+    val styles = mutableListOf<AnnotatedString.Range<ParagraphStyle>>()
+    var start = 0
+    var row = 0
+    for (i in display.indices) {
+        if (display[i] != '\n') continue
+        if (row >= heights.lastIndex) return this
+        if (heights[row] != heights[row + 1] && i < display.lastIndex) {
+            // The style boundary supplies the break. Keep a single zero-width
+            // placeholder in the display only, so offsets and the clipboard stay intact.
+            display[i] = '\u2060'
+            styles += AnnotatedString.Range(ParagraphStyle(lineHeight = heights[row].sp), start, i + 1)
+            start = i + 1
         }
+        row++
     }
+    if (styles.isEmpty() || row != heights.lastIndex) return this
+    styles += AnnotatedString.Range(ParagraphStyle(lineHeight = heights.last().sp), start, display.size)
+    return AnnotatedString(String(display), spanStyles = spanStyles, paragraphStyles = styles)
 }
