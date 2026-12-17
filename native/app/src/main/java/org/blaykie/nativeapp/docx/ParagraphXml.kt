@@ -125,7 +125,9 @@ internal class Paragraph(internal val xml: String) {
             ends.all { it.off0 == to } && to > from }
     }
 
-    fun format(start: Int, end: Int): String = (segments.firstOrNull { it.kind == "text" && it.text.isNotEmpty() && it.off0 < start && start <= it.off1 }
+    fun format(start: Int, end: Int): String = (segments.firstOrNull {
+        end > start && it.kind == "text" && it.off0 <= start && start < it.off1
+    } ?: segments.firstOrNull { it.kind == "text" && it.text.isNotEmpty() && it.off0 < start && start <= it.off1 }
         ?: segments.firstOrNull { it.kind == "text" && it.text.isNotEmpty() && it.off0 >= end }
         ?: segments.firstOrNull { it.kind == "text" })?.rpr ?: ""
 
@@ -165,6 +167,12 @@ internal class Paragraph(internal val xml: String) {
 private data class Match(val a: Int, val b: Int, val size: Int)
 internal data class TextChange(val start: Int, val end: Int, val text: String)
 internal fun textChanges(old: String, updated: String): List<TextChange> {
+    if (old == updated) return emptyList()
+    // Avoid quadratic matching for append, backspace and one contiguous insertion/deletion.
+    val splice = inputPatch(old, updated)
+    if (splice.start == splice.end || splice.text.isEmpty()) {
+        return listOf(TextChange(splice.start, splice.end, splice.text))
+    }
     val positions = mutableMapOf<Char, MutableList<Int>>()
     updated.forEachIndexed { index, char -> positions.getOrPut(char) { mutableListOf() }.add(index) }
     data class Range(val a0: Int, val a1: Int, val b0: Int, val b1: Int)
@@ -185,6 +193,11 @@ internal fun textChanges(old: String, updated: String): List<TextChange> {
             }
             previous = current
         }
+        // A common high or low surrogate alone must never become a run boundary.
+        if (best.size > 0 && old[best.a].isLowSurrogate())
+            best = Match(best.a + 1, best.b + 1, best.size - 1)
+        if (best.size > 0 && old[best.a + best.size - 1].isHighSurrogate())
+            best = best.copy(size = best.size - 1)
         if (best.size > 0) {
             matches += best
             if (range.a0 < best.a && range.b0 < best.b) queue += Range(range.a0, best.a, range.b0, best.b)
@@ -203,10 +216,7 @@ internal fun textChanges(old: String, updated: String): List<TextChange> {
     for (match in merged) {
         if (a < match.a || b < match.b) {
             val change = TextChange(a, match.a, updated.substring(b, match.b))
-            val last = changes.lastOrNull()
-            if (last != null && change.start - last.end < 4) {
-                changes[changes.lastIndex] = TextChange(last.start, change.end, last.text + old.substring(last.end, change.start) + change.text)
-            } else changes += change
+            changes += change
         }
         a = match.a + match.size; b = match.b + match.size
     }

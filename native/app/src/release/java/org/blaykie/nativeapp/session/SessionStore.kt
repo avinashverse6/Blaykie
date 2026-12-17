@@ -7,6 +7,7 @@ import org.blaykie.nativeapp.docx.BibliographyOptions
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.blaykie.nativeapp.docx.DocxProject
+import org.blaykie.nativeapp.docx.TextPatch
 import org.blaykie.nativeapp.docx.CitationItem
 import org.blaykie.nativeapp.docx.CitationOptions
 
@@ -18,8 +19,9 @@ import org.blaykie.nativeapp.docx.CitationOptions
     /** Per-item library ("user" or "group:<id>"), aligned with items; empty in old journals. */
     val itemLibraries: List<String> = emptyList(),
     val word: org.blaykie.nativeapp.docx.WordEdit? = null,
+    val patches: List<TextPatch> = emptyList(),
 )
-@Serializable data class Draft(val block: Int, val text: String)
+@Serializable data class Draft(val block: Int, val text: String, val patches: List<TextPatch> = emptyList())
 @Serializable data class Session(val uri: String, val fileName: String, val sourceName: String, val edits: List<EditOperation> = emptyList(), val draft: Draft? = null, val version: Int = 1, val bibliography: BibliographyOptions = BibliographyOptions())
 sealed class SessionRead {
     data class Ready(val session: Session, val project: DocxProject) : SessionRead()
@@ -30,7 +32,7 @@ sealed class SessionRead {
 internal fun replayEdit(project: DocxProject, session: Session, edit: EditOperation) {
     when (edit.type) {
         "word" -> require(project.applyWordEdit(edit.block, requireNotNull(edit.word)))
-        "edit" -> require(project.applyTextEdit(edit.block, edit.text))
+        "edit" -> require(project.applyTextEdit(edit.block, edit.text, edit.patches))
         "citation" -> {
             require(session.version >= 2)
             project.insertCitation(edit.block, edit.position, edit.position, edit.items, edit.style, edit.page, edit.prefix, edit.citationOptions)

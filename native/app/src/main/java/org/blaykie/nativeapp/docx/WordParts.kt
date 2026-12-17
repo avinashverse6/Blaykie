@@ -196,6 +196,7 @@ internal data class WordParts(
 private val generatedId = Regex("""<w:numPr><w:ilvl w:val="0"/><w:numId w:val="(\d+)"/></w:numPr>""")
 
 internal fun writeEditedPackage(source: java.io.File, target: java.io.File, text: String, bom: Boolean, additions: WordParts) {
+    require(Charsets.UTF_8.newEncoder().canEncode(text)) { "Document contains incomplete Unicode characters." }
     val bytes = ((if (bom) "\uFEFF" else "") + text).toByteArray(Charsets.UTF_8)
     require(bytes.size <= DocxSafety.MAX_DOCUMENT_XML_BYTES)
     ZipFile(source).use { input ->

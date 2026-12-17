@@ -137,7 +137,14 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
     }
     fun editSummary(): Pair<Int, Int> = removed to added
     private fun snapshot() = Snapshot(blocks.toList(), known.toMap(), nextCitation, nextBookmark, citationOperations.toList(), removed, added, parts)
-    private fun change(index: Int, xml: String, previous: Snapshot) { blocks[index] = blocks[index].copy(xml = xml); history += previous }
+    private fun change(index: Int, xml: String, previous: Snapshot) {
+        blocks[index] = blocks[index].copy(xml = xml)
+        if (citationOperations.any { it.block == index }) {
+            val present = bookmarkPattern.findAll(xml).map { it.groupValues[2] }.toSet()
+            citationOperations.removeAll { it.block == index && it.number.toString() !in present }
+        }
+        history += previous
+    }
     fun insertCitation(block: Int, start: Int, end: Int, items: List<CitationItem>, style: String = "parenthetical", page: String = "", prefix: String = "", previewText: String? = null, options: CitationOptions = CitationOptions()): Int {
         val chosen = items.distinctBy { it.key }
         require(chosen.isNotEmpty()) { "Choose at least one reference." }
@@ -209,26 +216,18 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         change(block, cleaned, old)
     }
     /** Atomically apply all paragraph changes as one undoable operation. */
-    fun applyTextEdit(block: Int, newText: String): Boolean {
+    fun applyTextEdit(block: Int, newText: String, patches: List<TextPatch> = emptyList()): Boolean {
         val original = paragraph(block).text
-        if (original == newText) return false
-        val changes = textChanges(original, newText)
-        if (changes.any { change -> change.text.any { it == '\n' || it == '\r' || it == '\t' } }) {
-            throw NotEditable("Line breaks and tabs cannot be typed here.")
+        if (original == newText && patches.isEmpty()) return false
+        val steps = patches.ifEmpty {
+            textChanges(original, newText).asReversed().map { TextPatch(it.start, it.end, it.text) }
         }
-        var xml = blocks[block].xml
-        var removedCount = 0; var addedCount = 0
-        for (change in changes.asReversed()) {
-            val para = Paragraph(xml)
-            val replacement = makeRun(para.format(change.start, change.end), change.text)
-            xml = para.replace(change.start, change.end, replacement)
-            xml = dropEmptyBookmarks(xml)
-            removedCount += change.end - change.start; addedCount += change.text.length
-        }
-        if (Paragraph(xml).text != newText) throw NotEditable("That change could not be applied exactly.")
+        val result = editedText(blocks[block].xml, newText, steps)
+        if (result.xml == blocks[block].xml) return false
         val old = snapshot()
-        removed += removedCount; added += addedCount
-        change(block, xml, old)
+        removed += result.removed
+        added += result.added
+        change(block, result.xml, old)
         return true
     }
     fun replaceText(block: Int, start: Int, end: Int, text: String) {

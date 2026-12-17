@@ -49,7 +49,7 @@ internal fun property(xml: String, container: String, name: String, attrs: Map<S
     return expanded.replaceRange(pos, end, node)
 }
 
-private fun runProperties(before: String, op: WordEdit): String {
+internal fun runProperties(before: String, op: WordEdit): String {
     val value = op.value
     fun set(name: String, v: String, original: String = before): String =
         property(original, "rPr", name, mapOf("val" to v),
@@ -116,7 +116,7 @@ private fun layout(xml: String, para: Paragraph, op: WordEdit, listId: Int): Str
     return opened.replaceRange(start, end, next)
 }
 
-private fun String.boundary(i: Int) = i in 0..length && (i == length || !this[i].isLowSurrogate())
+internal fun String.boundary(i: Int) = i in 0..length && (i == length || !this[i].isLowSurrogate())
 
 private fun Paragraph.checkedRuns(start: Int, end: Int): List<Segment> {
     val runs = segments.filter { it.off1 > start && it.off0 < end && it.text.isNotEmpty() }
