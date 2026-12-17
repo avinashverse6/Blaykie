@@ -8,7 +8,17 @@ data class TextPatch(val start: Int, val end: Int, val text: String,
                      val style: Map<WordTool, String> = emptyMap())
 
 /** Prefer the actual range over a diff when inserting among identical characters. */
-internal fun inputPatch(old: String, fresh: String, low: Int = -1, high: Int = -1): TextPatch {
+internal fun inputPatch(old: String, fresh: String, low: Int = -1, high: Int = -1,
+                        caretAfter: Int = -1): TextPatch {
+    // Backspace and Delete inside a run of identical letters have the same string diff.
+    // Use the two cursor positions only when they reproduce the exact IME result.
+    if (low == high && fresh.length < old.length && caretAfter in 0..fresh.length) {
+        val end = caretAfter + (old.length - fresh.length)
+        if ((low == caretAfter || low == end) && old.boundary(caretAfter) && old.boundary(end) &&
+            fresh.boundary(caretAfter) && fresh.regionMatches(0, old, 0, caretAfter) &&
+            fresh.regionMatches(caretAfter, old, end, old.length - end))
+            return TextPatch(caretAfter, end, "")
+    }
     val stop = fresh.length - (old.length - high)
     if (low in 0..high && high <= old.length && stop in low..fresh.length &&
         old.boundary(low) && old.boundary(high) && fresh.boundary(low) && fresh.boundary(stop) &&
@@ -61,7 +71,19 @@ internal fun editedText(source: String, expected: String, patches: List<TextPatc
             !Charsets.UTF_8.newEncoder().canEncode(patch.text))
             throw NotEditable("That change contains an unsupported character.")
         val properties = withStyleProperties(p.format(patch.start, patch.end), patch.style)
-        xml = dropEmptyBookmarks(p.replace(patch.start, patch.end, makeRun(properties, patch.text)))
+        val replacement = makeRun(properties, patch.text)
+        val hitsCitation = patch.start < patch.end && p.segments.any {
+            it.citation && it.kind == "text" && it.off0 < patch.end && it.off1 > patch.start
+        }
+        xml = if (hitsCitation) {
+            // Remove the whole marker before inserting ordinary text, or the new text
+            // would still be a live citation on the next refresh.
+            val cleared = dropEmptyBookmarks(p.replace(patch.start, patch.end, ""))
+            if (bookmarkPattern.findAll(cleared).count() >= bookmarkPattern.findAll(xml).count())
+                throw NotEditable("Select the entire citation before replacing it.")
+            if (replacement.isEmpty()) cleared
+            else Paragraph(cleared).replace(patch.start, patch.start, replacement)
+        } else p.replace(patch.start, patch.end, replacement)
         removed += patch.end - patch.start
         added += patch.text.length
     }

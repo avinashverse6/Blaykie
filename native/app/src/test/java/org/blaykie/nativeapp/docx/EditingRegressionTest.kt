@@ -49,6 +49,35 @@ class EditingRegressionTest {
         assertEquals(1, p.citations().size)
         assertEquals(marked, p.blockText(0))
     }
+
+    @Test fun replacingACitationDoesNotLeaveOrdinaryTextInsideItsBookmark() {
+        val p = project()
+        p.insertCitation(0, 0, 0, listOf(CitationItem("ABCD2345", "Sample", listOf(CitationAuthor("A", "Roy")), "2024")))
+        val original = p.blockText(0)
+        p.applyTextEdit(0, "new", listOf(TextPatch(0, original.length, "new")))
+        assertEquals("new", p.blockText(0))
+        assertTrue(p.citations().isEmpty())
+        assertTrue(p.presentKeys().isEmpty())
+        assertTrue(p.undo())
+        assertEquals(original, p.blockText(0))
+        assertEquals(1, p.citations().size)
+    }
+
+    @Test fun backspaceAndForwardDeleteRespectTheCaretBetweenRepeatedLetters() {
+        val p = project()
+        p.applyTextEdit(0, "AAA")
+        p.applyWordEdit(0, WordEdit(WordTool.Bold, 1, 2, "1"))
+        fun bold() = Paragraph(p.paragraphMarkup(0)).segments.filter { "<w:b " in it.rpr }.joinToString("") { it.text }
+        p.applyTextEdit(0, "AA", listOf(inputPatch("AAA", "AA", 2, 2, 1)))
+        assertEquals("", bold())
+        assertTrue(p.undo())
+        p.applyTextEdit(0, "AA", listOf(inputPatch("AAA", "AA", 1, 1, 1)))
+        assertEquals("", bold())
+        assertTrue(p.undo())
+        p.applyTextEdit(0, "AA", listOf(inputPatch("AAA", "AA", 1, 1, 0)))
+        assertEquals("A", bold())
+    }
+
     @Test fun styledTypingAtExactCaretReopensWithRepeatedLettersAndUndo() {
         val repo = DocumentRepository(temp.root)
         val doc = repo.newDocument("Typed.docx")

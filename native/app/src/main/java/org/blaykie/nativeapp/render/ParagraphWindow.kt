@@ -54,7 +54,7 @@ internal class WindowValue(private val first: Int, private val rows: List<String
     fun dispatch(next: TextFieldValue, select: (BodyRange?) -> Unit, activate: (Int, Int) -> Unit,
                  update: (Int, TextFieldValue) -> Unit, replace: (Int, WordEdit) -> Unit) {
         val patch = if (field.text == next.text) null else
-            inputPatch(field.text, next.text, field.selection.min, field.selection.max)
+            inputPatch(field.text, next.text, field.selection.min, field.selection.max, next.selection.end)
         val target = locate(if (patch == null) next.selection else TextRange(patch.start, patch.end))
         if (target.first != target.last) {
             if (patch == null) select(target)

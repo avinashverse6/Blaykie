@@ -491,7 +491,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         selectionBlock = session?.draft?.block ?: -1
         selectionStart = field.selection.start; selectionEnd = field.selection.end
         if (text != old) session?.draft?.let { draft -> session?.let { current ->
-            val patch = inputPatch(old, text, fieldBefore.min, fieldBefore.max).copy(style = typing)
+            val patch = inputPatch(old, text, fieldBefore.min, fieldBefore.max, field.selection.end).copy(style = typing)
             // Old drafts and a user-corrected refusal have no reliable edit sequence.
             val patches = if (rejectedDraft || (draft.patches.isEmpty() && old != project?.blockText(draft.block)))
                 emptyList() else draft.patches.appendPatch(patch)
