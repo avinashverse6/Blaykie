@@ -29,7 +29,9 @@ jobs:
           set -eu
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-30;default;x86_64"
-          "$tools/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "emulator" "$image"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$tools/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "$image"
           echo no | "$tools/avdmanager" create avd -n editor -k "$image" -d pixel_2
           if [[ ! -w /dev/kvm ]]; then
             sudo chgrp "$(id -gn)" /dev/kvm

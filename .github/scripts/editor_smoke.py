@@ -15,20 +15,25 @@ def shell(*args):
 
 def find(label=None, *, focused=False):
     deadline = time.monotonic() + 35
+    visible = []
     while time.monotonic() < deadline:
-        shell("uiautomator", "dump", "/sdcard/editor.xml")
+        if "dumped" not in shell("uiautomator", "dump", "/sdcard/editor.xml"):
+            time.sleep(0.5)
+            continue
         xml = shell("cat", "/sdcard/editor.xml")
         if "<hierarchy" not in xml:
             continue
+        visible = []
         for node in ET.fromstring(xml).iter("node"):
             if node.get("package") != PACKAGE or node.get("enabled") != "true":
                 continue
+            visible.append(node.get("text") or node.get("content-desc"))
             if focused and (node.get("class") != "android.widget.EditText" or node.get("focused") != "true"):
                 continue
             if label is None or label in (node.get("text"), node.get("content-desc")):
                 return node
         time.sleep(0.3)
-    raise AssertionError(f"Could not find {label!r}, focused={focused}")
+    raise AssertionError(f"Could not find {label!r}, focused={focused}, visible={list(filter(None, visible))[:20]}")
 
 
 def tap(node, near_start=False):
@@ -69,6 +74,12 @@ if __name__ == "__main__":
     reopen()
     tap(find(BODY), near_start=True)
     find(BODY, focused=True)
+    for attempt in range(20):
+        if "mInputShown=true" in shell("dumpsys", "input_method"):
+            break
+        time.sleep(0.3)
+    else:
+        raise AssertionError("No soft keyboard after tapping the reopened document")
     shell("input", "text", "z")
     changed = find(focused=True).get("text")
     assert changed.replace("z", "") == BODY and changed.count("z") == 1
