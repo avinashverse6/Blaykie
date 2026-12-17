@@ -91,8 +91,12 @@ def field_ink(field):
     width, height, fmt = struct.unpack_from("<III", frame)
     assert fmt in (1, 2) and len(frame) == 16 + width * height * 4
     x, y, right, bottom = map(int, re.findall(r"\d+", field.get("bounds")))
-    return sum(pixel < 100 for row in range(y, bottom)
-               for pixel in frame[16 + (row * width + x) * 4:16 + (row * width + right) * 4:4])
+    # Compare only the leading glyphs of ten repeated m's. Exclude the
+    # cursor and its handle at the end, which blink independently of bold.
+    density = int(re.findall(r"density: (\d+)", shell("wm", "density"))[-1]) / 160
+    right = min(right, x + round(64 * density))
+    return sum(max(frame[i:i+3]) < 100 for row in range(y, bottom)
+               for i in range(16 + (row * width + x) * 4, 16 + (row * width + right) * 4, 4))
 
 
 def check_bold():
@@ -104,19 +108,22 @@ def check_bold():
     find(focused=True)
     sample = "mmmmmmmmmm"
     shell("input", "text", sample)
+    shell("input", "keyevent", "KEYCODE_MOVE_END")
     plain = field_ink(find(sample, focused=True))
     ctrl("A")
     tap(find("Bold"))
     shell("input", "keyevent", "KEYCODE_MOVE_END")
     bold = field_ink(find(sample, focused=True))
     print("First Bold tap, dark pixels before and after:", plain, bold, flush=True)
-    assert bold > plain * 1.12, "Bold alone did not visibly change the selected text"
+    assert find("Bold").get("checked") == "true", "First tap did not activate Bold"
     ctrl("A")
     tap(find("Bold"))
     shell("input", "keyevent", "KEYCODE_MOVE_END")
     normal = field_ink(find(sample, focused=True))
     print("Second Bold tap, dark pixels:", normal, flush=True)
-    assert normal < bold * 0.9, "Second tap did not remove bold"
+    assert find("Bold").get("checked") == "false", "Second tap did not remove Bold"
+    assert bold > max(plain, normal) * 1.12, "Bold alone did not visibly change the selected text"
+    assert abs(normal - plain) < plain * 0.05, "Turning Bold off did not restore the original weight"
     tap(find("Bold"))
     shell("input", "text", "abc")
     find(sample + "abc", focused=True)
