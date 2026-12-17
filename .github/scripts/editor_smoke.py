@@ -83,6 +83,52 @@ def ctrl(key):
     time.sleep(0.5)
 
 
+def field_ink(field):
+    # API 34 emulator, raw RGBA frame. Count dark pixels inside the synthetic
+    # field only, so a checked toolbar button alone cannot satisfy this test.
+    import struct
+    frame = subprocess.check_output(["adb", "exec-out", "screencap"], timeout=25)
+    width, height, fmt = struct.unpack_from("<III", frame)
+    assert fmt in (1, 2) and len(frame) == 16 + width * height * 4
+    x, y, right, bottom = map(int, re.findall(r"\d+", field.get("bounds")))
+    return sum(pixel < 100 for row in range(y, bottom)
+               for pixel in frame[16 + (row * width + x) * 4:16 + (row * width + right) * 4:4])
+
+
+def check_bold():
+    tap(find("New document"))
+    tap(find("Document name"))
+    find(focused=True)
+    shell("input", "text", "BoldCheck")
+    tap(find("Create"))
+    find(focused=True)
+    sample = "mmmmmmmmmm"
+    shell("input", "text", sample)
+    plain = field_ink(find(sample, focused=True))
+    ctrl("A")
+    tap(find("Bold"))
+    shell("input", "keyevent", "KEYCODE_MOVE_END")
+    bold = field_ink(find(sample, focused=True))
+    print("First Bold tap, dark pixels before and after:", plain, bold, flush=True)
+    assert bold > plain * 1.12, "Bold alone did not visibly change the selected text"
+    ctrl("A")
+    tap(find("Bold"))
+    shell("input", "keyevent", "KEYCODE_MOVE_END")
+    normal = field_ink(find(sample, focused=True))
+    print("Second Bold tap, dark pixels:", normal, flush=True)
+    assert normal < bold * 0.9, "Second tap did not remove bold"
+    tap(find("Bold"))
+    shell("input", "text", "abc")
+    find(sample + "abc", focused=True)
+    shell("input", "keyevent", "KEYCODE_DPAD_LEFT")
+    assert find("Bold").get("checked") == "true", "Caret in newly typed bold text lost Bold"
+    tap(find("Bold"))
+    shell("input", "text", "x")
+    find(sample + "abxc", focused=True)
+    close()
+    print("Standalone Bold selection, toggle off and draft caret passed", flush=True)
+
+
 def check_drag(body):
     # Start with a long press, then extend the selection to the third line without lifting.
     # Use the field bounds so this also works on different emulator densities.
@@ -227,6 +273,7 @@ if __name__ == "__main__":
     assert shell("getprop", "ro.kernel.qemu").strip() == "1", "Use a disposable emulator"
     start()
     tap(find("Skip for now"))
+    check_bold()
     tap(find("New document"))
     tap(find("Document name"))
     find(focused=True)
