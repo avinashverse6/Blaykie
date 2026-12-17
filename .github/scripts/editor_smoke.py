@@ -99,6 +99,24 @@ def field_ink(field):
                for i in range(16 + (row * width + x) * 4, 16 + (row * width + right) * 4, 4))
 
 
+def active(node):
+    # The content description may belong to a nested node of the toggle.
+    x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    cx, cy = (x + right) // 2, (y + bottom) // 2
+    nodes = ET.fromstring(shell("cat", "/sdcard/editor.xml")).iter("node")
+    toggles = []
+    for item in nodes:
+        if item.get("package") != PACKAGE or item.get("checkable") != "true":
+            continue
+        left, top, r, b = map(int, re.findall(r"\d+", item.get("bounds")))
+        if left <= cx < r and top <= cy < b:
+            toggles.append(item.get("checked"))
+    print("Emphasis", node.get("content-desc"), node.get("class"), node.get("bounds"),
+          node.get("checkable"), node.get("checked"), toggles, flush=True)
+    assert len(toggles) == 1, "Expected one checkable control at the tap location"
+    return toggles[0] == "true"
+
+
 def check_bold():
     tap(find("New document"))
     tap(find("Document name"))
@@ -115,13 +133,14 @@ def check_bold():
     shell("input", "keyevent", "KEYCODE_MOVE_END")
     bold = field_ink(find(sample, focused=True))
     print("First Bold tap, dark pixels before and after:", plain, bold, flush=True)
-    assert find("Bold").get("checked") == "true", "First tap did not activate Bold"
+    first_active = active(find("Bold"))
     ctrl("A")
     tap(find("Bold"))
     shell("input", "keyevent", "KEYCODE_MOVE_END")
     normal = field_ink(find(sample, focused=True))
     print("Second Bold tap, dark pixels:", normal, flush=True)
-    assert find("Bold").get("checked") == "false", "Second tap did not remove Bold"
+    second_active = active(find("Bold"))
+    assert first_active and not second_active, "Standalone Bold did not toggle on then off"
     assert bold > max(plain, normal) * 1.12, "Bold alone did not visibly change the selected text"
     assert abs(normal - plain) < plain * 0.05, "Turning Bold off did not restore the original weight"
     tap(find("Bold"))
@@ -129,21 +148,21 @@ def check_bold():
     find(sample + "abc", focused=True)
     shell("input", "keyevent", "KEYCODE_DPAD_LEFT")
     button = find("Bold")
-    assert button.get("checked") == "true", "Caret in newly typed bold text lost Bold"
+    assert active(button), "Caret in newly typed bold text lost Bold"
     tap(button)
     shell("input", "text", "x")
     find(sample + "abxc", focused=True)
-    assert find("Bold").get("checked") == "false"
+    assert not active(find("Bold"))
     shell("input", "keyevent", "KEYCODE_MOVE_END")
-    assert find("Bold").get("checked") == "true", "The original bold suffix was lost"
+    assert active(find("Bold")), "The original bold suffix was lost"
     ctrl("A")
     tap(find("Bold"))
-    assert find("Bold").get("checked") == "true", "Bold did not cover a mixed selection"
+    assert active(find("Bold")), "Bold did not cover a mixed selection"
     tap(find("Italic"))
     tap(find("Underline"))
     tap(find("Bold"))
-    assert find("Bold").get("checked") == "false"
-    assert find("Italic").get("checked") == find("Underline").get("checked") == "true"
+    assert not active(find("Bold"))
+    assert active(find("Italic")) and active(find("Underline"))
     close()
     print("Standalone Bold selection, toggle off and draft caret passed", flush=True)
 
@@ -165,10 +184,10 @@ def check_drag(body):
     commands.append(f"input touchscreen motionevent UP {end_x} {end_y}")
     shell("; ".join(commands))
     tap(find("Bold"))
-    assert find("Bold").get("checked") == "true", "Drag selection lost standalone Bold"
+    assert active(find("Bold")), "Drag selection lost standalone Bold"
     tap(find("Show formatting tools"))
     find("Selected text")
-    assert find("Bold").get("checked") == "true", "Ribbon lost the quick strip's Bold state"
+    assert active(find("Bold")), "Ribbon lost the quick strip's Bold state"
     tap(find("Font"))
     tap(find("Lora"))
     find("Selected text")
