@@ -147,7 +147,12 @@ def check_clipboard(first):
         find(body, focused=True)
     three_lines = field_height(find(body, focused=True))
     print(f"Single line {one_line}px, three lines {three_lines}px", flush=True)
-    assert 2.5 * one_line <= three_lines <= 3.5 * one_line, "Unexpected extra lines in the editor"
+    # UIAutomator reports touch bounds, including Compose's 48 dp minimum.
+    # Three 12 pt lines at 1.2 spacing fit in that minimum. Five lines do not.
+    density = int(re.findall(r"density: (\d+)", shell("wm", "density"))[-1]) / 160
+    for count, height in [(1, one_line), (3, three_lines)]:
+        expected = max(48, count * 12 * 1.2) * density
+        assert abs(height - expected) <= 3 * density, (count, height, expected)
     ctrl("A")
     ctrl("C")
     shell("input", "text", "q")
@@ -199,8 +204,11 @@ def check_size():
     find("xyz", focused=True)
     shell("input", "keyevent", "KEYCODE_MOVE_HOME")
     inspect_size(expected="8")
-    shell("input", "keyevent", "KEYCODE_DPAD_RIGHT")
-    shell("input", "keyevent", "KEYCODE_DPAD_RIGHT")
+    # Anchor to the end after the ribbon detaches the previous input connection.
+    shell("input", "keyevent", "KEYCODE_MOVE_END")
+    find("xyz", focused=True)
+    shell("input", "keyevent", "KEYCODE_DPAD_LEFT")
+    find("xyz", focused=True)
     inspect_size(expected=original)
     shell("input", "keyevent", "KEYCODE_MOVE_END")
     inspect_size(expected="9")
