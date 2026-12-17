@@ -3,6 +3,7 @@ package org.blaykie.nativeapp.render
 import android.graphics.Typeface
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import org.blaykie.nativeapp.docx.WordEdit
 import org.blaykie.nativeapp.docx.TextPatch
 import org.blaykie.nativeapp.docx.WordTool
 import org.blaykie.nativeapp.highlightColor
@@ -71,7 +72,9 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                                   onLightPageChanged: () -> Unit, onParagraph: (Int, Int) -> Unit, onCitation: (Int, Int) -> Unit,
                                   editingBlock: Int? = null, editorText: TextFieldValue = TextFieldValue(),
                                   onEditorChange: (TextFieldValue) -> Unit = {}, editorFocus: FocusRequester? = null,
-                                  patches: List<TextPatch> = emptyList(), previewSelection: Boolean = false) {
+                                  patches: List<TextPatch> = emptyList(), previewSelection: Boolean = false,
+                                  updateBlock: (Int, TextFieldValue) -> Unit,
+                                  replaceRange: (Int, WordEdit) -> Unit) {
     var failed by remember(project, state.revision) { mutableStateOf(false) }
     val hideBibliography = remember(project) { project.hasBlaykieBibliography() } && when {
         footer == null || footer.error != null -> false
@@ -95,6 +98,9 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
     val fonts = remember(catalog) { mutableMapOf<String, FontFamily?>() }
     val tableScroll = remember(state) { mutableMapOf<Int, ScrollState>() }
     val content = state.page
+    val window = remember(content, editingBlock, state.view) {
+        if (editingBlock != null && state.view == DocumentView.Mobile) content?.editWindow(editingBlock) else null
+    }
     var viewportHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     // Keep the paragraph being edited fully in view when the keyboard resizes the viewport,
@@ -102,14 +108,15 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
     LaunchedEffect(editingBlock, content, viewportHeight, state.view) {
         val target = editingBlock ?: return@LaunchedEffect
         if (state.view != DocumentView.Mobile) return@LaunchedEffect
-        val index = content?.items?.indexOfFirst { it.blockIndex == target } ?: return@LaunchedEffect
+        val index = window?.firstItem ?: content?.items?.indexOfFirst { it.blockIndex == target } ?: return@LaunchedEffect
         if (index < 0) return@LaunchedEffect
         val info = state.scroll.layoutInfo
         val shown = info.visibleItemsInfo.firstOrNull { it.index == index }
         val barAllowance = with(density) { 12.dp.toPx() }
         val fullyVisible = shown != null && shown.offset >= info.viewportStartOffset &&
             shown.offset + shown.size <= info.viewportEndOffset - barAllowance
-        if (!fullyVisible) state.scroll.scrollToItem(index)
+        if (!fullyVisible && (shown == null || shown.size < info.viewportEndOffset - info.viewportStartOffset))
+            state.scroll.scrollToItem(index)
     }
     val bodyTypography = MaterialTheme.typography.bodyLarge
     // References match the body paragraphs' sp size, line height and font family instead of
@@ -158,7 +165,7 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
         Modifier.nestedScroll(observer)
     } else Modifier
     LaunchedEffect(content, state.view) {
-        if (content != null && state.view == DocumentView.Mobile) state.restoreMobileFocus(content)
+        if (content != null && state.view == DocumentView.Mobile) state.restoreMobileFocus(content, window)
     }
     Column(Modifier.fillMaxSize()) {
         if (lightPageAvailable && showLightPage) {
@@ -181,7 +188,21 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                     start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp)) {
                     if (content.items.isEmpty()) item { Text("No readable document content.", Modifier.padding(16.dp)) }
                     itemsIndexed(content.items) { index, item ->
-                        DocumentBlock(content.source, item, fonts, tableScroll,
+                        if (window != null && editingBlock != null && index in window.firstItem..window.lastItem) {
+                            if (index == window.firstItem) {
+                                val input = window.bind(editingBlock, editorText, state.bodyRange)
+                                MobileParagraph(window.combined, fonts,
+                                    onParagraph = { pos ->
+                                        val hit = input.locate(androidx.compose.ui.text.TextRange(pos))
+                                        onParagraph(hit.first, hit.range.start)
+                                    },
+                                    editing = true, editorText = input.field, editorFocus = editorFocus,
+                                    patches = input.patches(patches),
+                                    onEditorChange = if (previewSelection) null else { next ->
+                                        input.dispatch(next, { state.bodyRange = it }, onParagraph, updateBlock, replaceRange)
+                                    })
+                            }
+                        } else DocumentBlock(content.source, item, fonts, tableScroll,
                             previousAfterTwips = ((content.items.getOrNull(index - 1) as? MobilePageItem.Block)
                                 ?.content as? RenderParagraph)?.afterTwips ?: 0,
                             onParagraph = { position -> onParagraph(item.blockIndex, position) },

@@ -57,13 +57,14 @@ internal fun ParagraphEditBar(
         content?.items?.firstOrNull { it.blockIndex == block && it is MobilePageItem.Block && it.content is RenderParagraph }
             ?.let { (it as MobilePageItem.Block).content as RenderParagraph }
     }
-    val format = remember(paragraph, selection, typing) {
+    val bodyRange = mobile.bodyRange
+    val format = remember(paragraph, selection, typing, bodyRange) {
         val base = editorFormat(paragraph, selection)
-        if (selection.collapsed) base.withTyping(typing) else base
+        if (selection.collapsed && bodyRange == null) base.withTyping(typing) else base
     }
     fun set(tool: WordTool, value: String) = apply(block, formatChange(tool, value, selection, length), selection)
     if (page != null && page != RibbonPage.Find) {
-        WordTools(page, format, selection, block, project, content?.setup, onPage, onClose, onCite, onUndo, ::set) {
+        WordTools(page, format, bodyRange?.range ?: selection, block, project, content?.setup, onPage, onClose, onCite, onUndo, ::set) {
             apply(block, it, selection)
         }
         return

@@ -47,7 +47,7 @@ internal fun redoTransaction(
         replayEdit(ready.project, ready.session, edit)
         val draft = draftBlock?.let {
             val block = when (edit.word?.tool) {
-                WordTool.Break -> edit.block + edit.word.value.count { ch -> ch == '\n' }
+                WordTool.Break, WordTool.Replace -> edit.block + edit.word.value.count { ch -> ch == '\n' }
                 WordTool.Picture, WordTool.InsertTable, WordTool.Join -> edit.block
                 else -> it
             }

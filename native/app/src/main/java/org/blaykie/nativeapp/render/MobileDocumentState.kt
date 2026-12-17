@@ -20,6 +20,7 @@ internal data class MobilePage(val source: File, val items: List<MobilePageItem>
 
 /** The page survives trips into the editor. Only changed paragraphs are parsed on return. */
 internal class MobileDocumentState(position: DocumentPosition = DocumentPosition(), initialView: DocumentView = DocumentView.Mobile, initialLightPrintPage: Boolean = false) {
+    var bodyRange by mutableStateOf<BodyRange?>(null)
     val scroll = LazyListState()
     var lightPrintPage by mutableStateOf(initialLightPrintPage)
     val printScroll = LazyListState()
@@ -81,6 +82,7 @@ internal class MobileDocumentState(position: DocumentPosition = DocumentPosition
         ?.minByOrNull { kotlin.math.abs(it.blockIndex - anchor) }?.blockIndex
 
     fun focusParagraph(block: Int) {
+        bodyRange = null
         focus = DocumentPosition(block)
     }
 
@@ -140,14 +142,17 @@ internal class MobileDocumentState(position: DocumentPosition = DocumentPosition
         dirty.clear()
     }
 
-    suspend fun restoreMobileFocus(page: MobilePage) {
+    suspend fun restoreMobileFocus(page: MobilePage, window: ParagraphWindow? = null) {
         if (view != DocumentView.Mobile) return
         val position = focus ?: return
         if (page.items.isNotEmpty()) {
             val index = page.items.indexOfFirst { it.blockIndex >= position.paragraphIndex }
                 .takeIf { it >= 0 } ?: page.items.lastIndex
             val offset = if (page.items[index].blockIndex == position.paragraphIndex) position.scrollOffset else 0
-            scroll.scrollToItem(index, offset)
+            if (window != null && index in window.firstItem..window.lastItem) {
+                if (scroll.layoutInfo.visibleItemsInfo.none { it.index == window.firstItem })
+                    scroll.scrollToItem(window.firstItem)
+            } else scroll.scrollToItem(index, offset)
         }
         focus = null
     }

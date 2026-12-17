@@ -418,7 +418,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             if (!persist(updated)) { if (changed) p.undo(); false }
             else {
                 if (changed) mobile.changed(draft.block)
-                if (!keepDraft) typing = emptyMap()
+                if (!keepDraft) { typing = emptyMap(); mobile.bodyRange = null }
                 rejectedDraft = false
                 message = ""
                 true
@@ -453,11 +453,21 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             toolPage = page
         }
     }
-    fun wordAction(block: Int, change: WordEdit?, selection: TextRange) {
+    fun wordAction(block: Int, command: WordEdit?, selection: TextRange) {
         val page = toolPage
         val draft = session?.draft ?: return
-        if (loading || (page != RibbonPage.Find && draft.block != block)) return
-        if (change != null && change.tool.characterStyle && selection.collapsed) {
+        val across = mobile.bodyRange?.takeIf { page != RibbonPage.Find && command?.span == 0 }
+        if (loading || (page != RibbonPage.Find && draft.block != block && command?.span == 0)) return
+        val change = when {
+            command == null -> null
+            across != null && (command.tool.characterStyle || command.tool == WordTool.Alignment ||
+                command.tool == WordTool.Spacing || command.tool == WordTool.Heading || command.tool == WordTool.ListStyle) ->
+                across.target(command)
+            across != null -> { message = "Place the cursor in one paragraph for this action."; return }
+            command.tool == WordTool.Break -> command.copy(typing = typing)
+            else -> command
+        }
+        if (change != null && change.span == 0 && change.tool.characterStyle && selection.collapsed) {
             typing = typing + (change.tool to change.value)
             toolPage = page?.parent ?: page
             return
@@ -466,7 +476,9 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val p = project ?: return
         val current = session ?: return
         try {
-            val result = changeWordDocument(p, current, block, change, selection, ::persist)
+            val local = if (across == null) selection else TextRange(across.range.min)
+            val result = changeWordDocument(p, current, across?.first ?: block, change, local, ::persist)
+            if (across == null || change?.tool?.characterStyle != true) mobile.bodyRange = null
             if (change?.tool != WordTool.Break) typing = emptyMap()
             field = TextFieldValue(p.blockText(result.block), result.range)
             selectionBlock = result.block
@@ -1054,7 +1066,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                             editingBlock = session?.draft?.block,
                             editorText = if (showTools) field.copy(selection = TextRange(toolStart, toolEnd)) else field,
                             onEditorChange = { applyEditorValue(it) }, editorFocus = editorFocus,
-                            patches = session?.draft?.patches.orEmpty(), previewSelection = showTools)
+                            patches = session?.draft?.patches.orEmpty(), previewSelection = showTools,
+                            updateBlock = { index, value ->
+                                if (session?.draft?.block == index) applyEditorValue(value)
+                            },
+                            replaceRange = { index, command -> wordAction(index, command, TextRange(command.start)) })
                     }
                 }
                 selectedCitation?.let { (block, number) ->

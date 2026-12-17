@@ -243,13 +243,14 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         }
         val id = if (op.tool == WordTool.ListStyle) parts.listId(blocks, index, op.value) else 0
         val result = wordChange(blocks, index, op, id)
-        if (result.consumed == 1 && result.paragraphs.singleOrNull() == blocks[index].xml) return false
+        if (result.consumed == result.paragraphs.size &&
+            result.paragraphs.indices.all { result.paragraphs[it] == blocks[index + it].xml }) return false
         val previous = snapshot()
         parts = parts.withEdit(op, id)
         val delta = result.paragraphs.size - result.consumed
-        val gap = blocks[index].gap
+        val gaps = blocks.subList(index, index + result.consumed).map { it.gap }
         blocks.subList(index, index + result.consumed).clear()
-        blocks.addAll(index, result.paragraphs.mapIndexed { i, xml -> Block("w:p", if (i == 0) gap else "", xml) })
+        blocks.addAll(index, result.paragraphs.mapIndexed { i, xml -> Block("w:p", gaps.getOrNull(i).orEmpty(), xml) })
         if (delta != 0) citationOperations = citationOperations.mapTo(mutableListOf()) { it.shiftedAfter(index, delta) }
         if (op.tool == WordTool.Replace || op.tool == WordTool.Break) {
             removed += op.end - op.start

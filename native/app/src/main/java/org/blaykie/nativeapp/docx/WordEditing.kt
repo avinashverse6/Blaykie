@@ -8,7 +8,10 @@ enum class WordTool { Bold, Italic, Underline, Font, Size, Colour, Highlight, Al
 /** Offsets use the same UTF-16 coordinates as the Android editor. Never journal raw XML. */
 @Serializable
 data class WordEdit(val tool: WordTool, val start: Int, val end: Int, val value: String = "",
-                    val plainNext: Boolean = false)
+                    val plainNext: Boolean = false,
+                    // Additional source paragraphs. Offsets count one LF between paragraphs.
+                    val span: Int = 0,
+                    val typing: Map<WordTool, String> = emptyMap())
 
 internal data class WordResult(val paragraphs: List<String>, val consumed: Int = 1)
 internal data class WordMatch(val block: Int, val start: Int, val end: Int)
@@ -172,7 +175,7 @@ private fun split(xml: String, p: Paragraph, op: WordEdit): WordResult {
         require(op.value == "\n" && op.start == op.end && op.end == p.text.length)
         return WordResult(listOf(xml, "<w:p/>"))
     }
-    val style = p.format(op.start, op.end)
+    val style = withStyleProperties(p.format(op.start, op.end), op.typing)
     val lines = op.value.split('\n')
     if ((props.length.toLong() + style.length) * lines.size > 1024 * 1024)
         throw NotEditable("Too much formatting to copy. Paste fewer paragraphs.")
@@ -195,9 +198,10 @@ private fun split(xml: String, p: Paragraph, op: WordEdit): WordResult {
 internal fun wordChange(blocks: List<Block>, index: Int, op: WordEdit, listId: Int = 0): WordResult {
     val xml = blocks.getOrNull(index)?.takeIf { it.tag == "w:p" }?.xml ?: reject()
     val p = Paragraph(xml)
-    if (op.start > op.end || !p.text.boundary(op.start) || !p.text.boundary(op.end)) reject()
     if (op.value.any { it < ' ' && it != '\n' || it == '\uFFFE' || it == '\uFFFF' } ||
         !Charsets.UTF_8.newEncoder().canEncode(op.value)) reject()
+    if (op.span != 0) return editParagraphRange(blocks, index, op, listId)
+    if (op.start > op.end || !p.text.boundary(op.start) || !p.text.boundary(op.end)) reject()
     val updated = when (op.tool) {
         WordTool.Break -> return split(xml, p, op)
         WordTool.Join -> {
@@ -217,6 +221,49 @@ internal fun wordChange(blocks: List<Block>, index: Int, op: WordEdit, listId: I
         else -> formatRuns(xml, p, op)
     }
     return WordResult(listOf(updated))
+}
+
+/** Validate every paragraph before publishing one undoable selection operation. */
+private fun editParagraphRange(blocks: List<Block>, index: Int, op: WordEdit, id: Int): WordResult {
+    if (op.span !in 1..499 || index !in 0 until blocks.size - op.span) reject()
+    val source = (index..index + op.span).map { i ->
+        val block = blocks[i]
+        if (block.tag != "w:p" || "<w:sectPr" in block.xml || "<w:pPrChange" in block.xml) reject()
+        Paragraph(block.xml).also { it.plainRuns() }
+    }
+    val first = source.first()
+    val last = source.last()
+    val end = op.end - source.dropLast(1).sumOf { it.text.length + 1 }
+    if (!first.text.boundary(op.start) || !last.text.boundary(end)) reject()
+    if (op.tool != WordTool.Replace) {
+        if (!op.tool.characterStyle && op.tool !in setOf(WordTool.Alignment, WordTool.Spacing, WordTool.Heading, WordTool.ListStyle))
+            reject()
+        val formatted = source.mapIndexed { i, paragraph ->
+            val a = if (i == 0) op.start else 0
+            val b = if (i == source.lastIndex) end else paragraph.text.length
+            if (a == b && op.tool.characterStyle) paragraph.xml
+            else wordChange(blocks, index + i, op.copy(start = a, end = b, span = 0), id).paragraphs.single()
+        }
+        return WordResult(formatted, source.size)
+    }
+    if (op.value.length > 200_000 || op.value.count { it == '\n' } >= 500) reject()
+    val lines = op.value.split('\n')
+    val style = withStyleProperties(first.format(op.start, first.text.length), op.typing)
+    val tail = last.slice(end, last.text.length)
+    fun properties(p: Paragraph) = p.segments.firstOrNull { it.tag == "w:pPr" }
+        ?.let { p.xml.substring(it.start, it.end) }.orEmpty()
+    val head = tagPattern.find(first.xml)!!.value.replace("/>", ">")
+    val props = properties(first)
+    if ((props.length.toLong() + style.length) * lines.size > 1024 * 1024) reject()
+    val result = lines.mapIndexed { i, line ->
+        val prefix = when (i) {
+            0 -> head + props + first.slice(0, op.start)
+            lines.lastIndex -> "<w:p>" + properties(last)
+            else -> "<w:p>$props"
+        }
+        prefix + makeRun(style, line) + (if (i == lines.lastIndex) tail else "") + "</w:p>"
+    }
+    return WordResult(result, source.size)
 }
 
 /** Called on a background dispatcher with immutable blocks, never on a live project. */

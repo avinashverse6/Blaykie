@@ -33,7 +33,7 @@ internal fun changeWordDocument(
     val index = if (join) block - 1 else block
     if (index < 0) throw NotEditable("There is no previous paragraph.")
     val joinAt = if (join) project.blockText(index).length else 0
-    val breaks = if (action?.tool == WordTool.Break) action.value.count { it == '\n' } else 0
+    val breaks = if (action != null && (action.tool == WordTool.Break || action.tool == WordTool.Replace)) action.value.count { it == '\n' } else 0
     val changed = action != null && project.applyWordEdit(index, action)
     val target = index + breaks
     val next = Draft(target, project.blockText(target))
@@ -45,10 +45,10 @@ internal fun changeWordDocument(
     val range = when (action?.tool) {
         WordTool.Break -> TextRange(action.value.substringAfterLast('\n').length)
         WordTool.Join -> TextRange(joinAt)
-        WordTool.Replace -> TextRange(action.start + action.value.length)
+        WordTool.Replace -> TextRange(if (breaks == 0) action.start + action.value.length else action.value.substringAfterLast('\n').length)
         else -> selection
     }
-    return WordSelection(target, range, breaks > 0 || join || change?.tool?.pageTool == true ||
+    return WordSelection(target, range, (action?.span ?: 0) > 0 || breaks > 0 || join || change?.tool?.pageTool == true ||
         change?.tool == WordTool.Picture || change?.tool == WordTool.InsertTable || change?.tool == WordTool.EditTable ||
         action?.tool == WordTool.ListStyle || change?.tool == WordTool.Heading)
 }

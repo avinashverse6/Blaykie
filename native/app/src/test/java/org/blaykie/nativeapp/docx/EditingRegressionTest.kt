@@ -70,4 +70,40 @@ class EditingRegressionTest {
         assertTrue(p.undo())
         assertEquals("AAA", p.blockText(0))
     }
+    @Test fun formatCutPasteAcrossParagraphsAreAtomicAndReplayable() {
+        val repo = DocumentRepository(temp.root)
+        val doc = repo.newDocument("Paste.docx")
+        val split = WordEdit(WordTool.Break, 0, 0, "abc\ndef\nghi")
+        val size = WordEdit(WordTool.Size, 1, 10, "18", span = 2)
+        val replace = WordEdit(WordTool.Replace, 1, 10, "हिन्दी\nગુજરાતી", span = 2)
+        val ops = listOf(split, size, replace).map { EditOperation(0, type = "word", word = it) }
+        doc.store.save(doc.ready.session.copy(edits = ops))
+        val p = repo.openDocument(doc.id)!!.ready.project
+        assertEquals("aहिन्दी", p.blockText(0))
+        assertEquals("ગુજરાતીi", p.blockText(1))
+        val out = File(temp.root, "paste.docx")
+        p.export(out)
+        assertEquals("ગુજરાતીi", DocxProject(out).blockText(1))
+        assertTrue(p.undo())
+        fun sized(i: Int) = Paragraph(p.paragraphMarkup(i)).segments.filter { "<w:sz " in it.rpr }.joinToString("") { it.text }
+        assertEquals(listOf("bc", "def", "gh"), (0..2).map(::sized))
+        assertTrue(p.undo())
+        assertEquals(listOf("", "", ""), (0..2).map(::sized))
+        assertTrue(p.applyWordEdit(0, replace.copy(value = "")))
+        assertEquals("ai", p.blockText(0))
+        assertTrue(p.undo())
+        assertEquals(listOf("abc", "def", "ghi"), (0..2).map(p::blockText))
+    }
+
+    @Test fun multiParagraphOperationsCannotEraseProtectedContent() {
+        val p = project()
+        p.applyWordEdit(0, WordEdit(WordTool.Break, 0, 0, "first\nmiddle\nlast"))
+        p.insertCitation(1, 0, 0, listOf(CitationItem("ABCD2345", "Book", listOf(CitationAuthor("A","Roy")), "2024")))
+        val before = p.buildXml()
+        val length = (0..2).sumOf { p.blockText(it).length } + 2
+        assertThrows(NotEditable::class.java) {
+            p.applyWordEdit(0, WordEdit(WordTool.Replace, 0, length, "", span = 2))
+        }
+        assertEquals(before, p.buildXml())
+    }
 }

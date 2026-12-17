@@ -1,0 +1,49 @@
+package org.blaykie.nativeapp.render
+
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import org.blaykie.nativeapp.docx.WordEdit
+import org.blaykie.nativeapp.docx.WordTool
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+
+class ParagraphWindowTest {
+    private val paragraphs = listOf("abc", "def", "ghi").map { RenderParagraph(listOf(RenderRun(it, RunFormat()))) }
+    private val window = ParagraphWindow(0, 4, paragraphs)
+
+    @Test fun selectionAndCutAcrossPastedParagraphsKeepNewlinesAndDirection() {
+        val input = window.bind(5, TextFieldValue("def", TextRange(2)), null)
+        assertEquals("abc\ndef\nghi", input.field.text)
+        assertEquals(TextRange(6), input.field.selection)
+        var selected: BodyRange? = null
+        input.dispatch(input.field.copy(selection = TextRange(10, 1)), { selected = it },
+            { _, _ -> fail() }, { _, _ -> fail() }, { _, _ -> fail() })
+        assertEquals(BodyRange(4, 6, TextRange(10, 1)), selected)
+        val highlighted = window.bind(5, TextFieldValue("def"), selected)
+        assertEquals(TextRange(10, 1), highlighted.field.selection)
+        var change: WordEdit? = null
+        highlighted.dispatch(TextFieldValue("ai", TextRange(1)), {}, { _, _ -> fail() }, { _, _ -> fail() },
+            { i, op -> assertEquals(4, i); change = op })
+        assertEquals(WordEdit(WordTool.Replace, 1, 10, "", span = 2), change)
+    }
+
+    @Test fun localTypingAndComposingKeepBlockOffsets() {
+        val input = window.bind(5, TextFieldValue("def", TextRange(1)), null)
+        var typed: TextFieldValue? = null
+        input.dispatch(TextFieldValue("abc\ndXef\nghi", TextRange(6), TextRange(5, 6)), {},
+            { _, _ -> fail() }, { i, value -> assertEquals(5, i); typed = value }, { _, _ -> fail() })
+        assertEquals("dXef", typed?.text)
+        assertEquals(TextRange(2), typed?.selection)
+        assertEquals(TextRange(1, 2), typed?.composition)
+    }
+
+    @Test fun protectedAndNonAdjacentParagraphsAreNeverJoined() {
+        fun page(gap: Int, middle: RenderParagraph) = MobilePage(File("sample.docx"),
+            listOf(MobilePageItem.Block(0, paragraphs[0], true),
+                MobilePageItem.Block(gap, middle, true)), PageSetup())
+        assertNull(page(2, paragraphs[1]).editWindow(0))
+        assertNull(page(1, RenderParagraph(listOf(RenderRun("ref", RunFormat(), 1)))).editWindow(0))
+        assertNotNull(page(1, paragraphs[1]).editWindow(0))
+    }
+}
