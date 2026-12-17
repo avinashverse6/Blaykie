@@ -1,4 +1,5 @@
 """Cold restart check on a freshly provisioned CI emulator with synthetic text only."""
+import json
 import re
 import subprocess
 import time
@@ -11,6 +12,21 @@ BODY = "originaltext"
 
 def shell(*args):
     return subprocess.check_output(["adb", "shell", *args], text=True, timeout=25)
+
+
+def report_failure():
+    # Disposable debug fixture only. Report offsets, operation types and lengths, never document text.
+    for path in shell("run-as", PACKAGE, "find", "files", "-name", "session.json").splitlines():
+        if not re.fullmatch(r"files/[a-zA-Z0-9_/-]*session\.json", path):
+            continue
+        session = json.loads(shell("run-as", PACKAGE, "cat", path))
+        for op in session.get("edits", []):
+            word = op.get("word") or {}
+            print("operation", op.get("block"), op.get("type", "edit"), len(op.get("text", "")),
+                  word.get("tool"), word.get("start"), word.get("end"), len(word.get("value", "")))
+        draft = session.get("draft") or {}
+        print("draft", draft.get("block"), len(draft.get("text", "")))
+    print("Android fatal exception:", "FATAL EXCEPTION" in shell("logcat", "-b", "crash", "-d"))
 
 
 def find(label=None, *, focused=False):
@@ -36,6 +52,7 @@ def find(label=None, *, focused=False):
                     or ("\n" in label and label.replace("\n", " ") == node.get("text"))):
                 return node
         time.sleep(0.3)
+    report_failure()
     raise AssertionError(f"Could not find {label!r}, focused={focused}, visible={list(filter(None, visible))[:20]}")
 
 
@@ -70,6 +87,7 @@ def check_clipboard(first):
     tap(find(first), near_start=True)
     find(first, focused=True)
     shell("input", "keyevent", "KEYCODE_MOVE_END")
+    find(first, focused=True)
     body = first
     for line in ("secondline", "thirdline"):
         shell("input", "keyevent", "KEYCODE_ENTER")
@@ -166,5 +184,20 @@ if __name__ == "__main__":
     reopen()
     find(changed)
     print("Cold reopen, word tap, focused input and persisted edit passed")
-    check_clipboard(changed)
-    check_size()
+    try:
+        check_clipboard(changed)
+    finally:
+        shell("am", "force-stop", PACKAGE)
+        start()
+        tap(find("New document"))
+        tap(find("Document name"))
+        find(focused=True)
+        shell("input", "text", "SizeCheck")
+        tap(find("Create"))
+        find(focused=True)
+        shell("input", "text", "x")
+        find("x", focused=True)
+        close()
+        TITLE = "SizeCheck"
+        reopen()
+        check_size()
