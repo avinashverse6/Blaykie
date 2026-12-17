@@ -30,6 +30,8 @@ def find(label=None, *, focused=False):
             visible.append(node.get("text") or node.get("content-desc"))
             if focused and (node.get("class") != "android.widget.EditText" or node.get("focused") != "true"):
                 continue
+            if label == "<size>" and re.fullmatch(r"Size|\d+(?:\.\d+)?", node.get("text", "")):
+                return node
             if (label is None or label in (node.get("text"), node.get("content-desc"))
                     or ("\n" in label and label.replace("\n", " ") == node.get("text"))):
                 return node
@@ -92,6 +94,48 @@ def check_clipboard(first):
     print("Select all, copy, replace, paste and reselect across three paragraphs passed")
 
 
+def inspect_size(expected=None, choose=None):
+    tap(find("Show formatting tools"))
+    size = find("<size>").get("text")
+    print(f"Ribbon size={size}, expected={expected}, requested={choose}", flush=True)
+    if expected is not None:
+        assert size == expected, f"Expected size {expected}, saw {size}"
+    if choose is not None:
+        tap(find(size))
+        tap(find(choose + " pt"))
+        find(choose)
+    tap(find("Return to keyboard"))
+    find(focused=True)
+    return size
+
+
+def check_size():
+    tap(find("x"), near_start=True)
+    find("x", focused=True)
+    shell("input", "keyevent", "KEYCODE_MOVE_END")
+    shell("input", "text", "y")
+    find("xy", focused=True)
+    shell("input", "keyevent", "KEYCODE_MOVE_HOME")
+    shell("input", "keycombination", "KEYCODE_SHIFT_LEFT", "KEYCODE_DPAD_RIGHT")
+    original = inspect_size(choose="8")
+    shell("input", "keyevent", "KEYCODE_MOVE_END")
+    inspect_size(expected=original, choose="9")
+    shell("input", "text", "z")
+    find("xyz", focused=True)
+    close()
+    reopen()
+    tap(find("xyz"), near_start=True)
+    find("xyz", focused=True)
+    shell("input", "keyevent", "KEYCODE_MOVE_HOME")
+    inspect_size(expected="8")
+    shell("input", "keyevent", "KEYCODE_DPAD_RIGHT")
+    shell("input", "keyevent", "KEYCODE_DPAD_RIGHT")
+    inspect_size(expected=original)
+    shell("input", "keyevent", "KEYCODE_MOVE_END")
+    inspect_size(expected="9")
+    print("Selected x, untouched y and future z retain distinct sizes after cold restart")
+
+
 if __name__ == "__main__":
     assert shell("getprop", "ro.kernel.qemu").strip() == "1", "Use a disposable emulator"
     start()
@@ -123,3 +167,4 @@ if __name__ == "__main__":
     find(changed)
     print("Cold reopen, word tap, focused input and persisted edit passed")
     check_clipboard(changed)
+    check_size()
