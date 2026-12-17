@@ -96,4 +96,40 @@ class WordEditingTest {
         assertTrue(p.undo())
         assertEquals(1, p.citations().single().block)
     }
+
+    @Test fun newDocumentsCarryTwelvePointDefaultsThroughExport() {
+        val doc = DocumentRepository(temp.root).newDocument("Font.docx")
+        val project = doc.ready.project
+        project.applyTextEdit(0, "Normal")
+        project.applyWordEdit(0, WordEdit(WordTool.Size, 1, 3, "20"))
+        val file = temp.newFile("out.docx")
+        project.export(file)
+        val reopened = DocxProject(file)
+        val model = org.blaykie.nativeapp.render.readDocumentRenderModel(file, reopened.buildXml())
+        val para = model.blocks.single() as org.blaykie.nativeapp.render.RenderParagraph
+        assertEquals(listOf(12f, 20f, 12f), para.runs.map { it.format.sizePoints })
+        assertEquals("Normal", reopened.blockText(0))
+    }
+
+    @Test fun indicFontSelectionUpdatesOnlyTheTouchedRuns() {
+        val project = DocxProject(temp.newFile().apply { writeBytes(blankDocx()) })
+        project.applyTextEdit(0, "Aहिन्दी ગુજરાતીZ")
+        val stop = project.blockText(0).lastIndex
+        project.applyWordEdit(0, WordEdit(WordTool.Font, 1, stop, "My Indic"))
+        val runs = Paragraph(project.paragraphMarkup(0)).segments.filter { it.kind == "text" }
+        assertEquals(listOf("हिन्दी ગુજરાતી"), runs.filter { "w:cs=\"My Indic\"" in it.rpr }.map { it.text })
+        assertTrue(project.undo())
+        assertFalse(project.paragraphMarkup(0).contains("My Indic"))
+    }
+
+    @Test fun complexScriptSizeDoesNotChangeLatinInAMixedRun() {
+        val file = temp.newFile().apply { writeBytes(blankDocx()) }
+        val xml = DocxProject(file).buildXml().replace("<w:p/>",
+            """<w:p><w:r><w:rPr><w:sz w:val="22"/><w:szCs w:val="36"/><w:rFonts w:ascii="Latin" w:cs="Indic"/></w:rPr><w:t>Aकગ</w:t></w:r></w:p>""")
+        val model = org.blaykie.nativeapp.render.readDocumentRenderModel(file, xml)
+        val runs = (model.blocks.single() as org.blaykie.nativeapp.render.RenderParagraph).runs
+        assertEquals(listOf(11f, 18f), runs.map { it.format.sizePoints })
+        assertEquals(listOf("Latin", "Indic"), runs.map { it.format.font })
+        assertEquals("Aकગ", runs.joinToString("") { it.text })
+    }
 }

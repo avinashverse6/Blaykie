@@ -52,10 +52,10 @@ internal val WordTool.characterStyle: Boolean get() = when (this) {
     else -> false
 }
 
-internal fun withStyleProperties(base: String, style: Map<WordTool, String>): String =
+internal fun withStyleProperties(base: String, style: Map<WordTool, String>, text: String): String =
     style.entries.fold(base) { result, (tool, value) ->
         require(tool.characterStyle)
-        runProperties(result, WordEdit(tool, 0, 0, value))
+        runProperties(result, WordEdit(tool, 0, 0, value), text)
     }
 
 internal data class EditedText(val xml: String, val removed: Int, val added: Int)
@@ -70,7 +70,7 @@ internal fun editedText(source: String, expected: String, patches: List<TextPatc
             patch.text.any { it < ' ' || it == '\uFFFE' || it == '\uFFFF' } ||
             !Charsets.UTF_8.newEncoder().canEncode(patch.text))
             throw NotEditable("That change contains an unsupported character.")
-        val properties = withStyleProperties(p.format(patch.start, patch.end), patch.style)
+        val properties = withStyleProperties(p.format(patch.start, patch.end), patch.style, patch.text)
         val replacement = makeRun(properties, patch.text)
         val hitsCitation = patch.start < patch.end && p.segments.any {
             it.citation && it.kind == "text" && it.off0 < patch.end && it.off1 > patch.start

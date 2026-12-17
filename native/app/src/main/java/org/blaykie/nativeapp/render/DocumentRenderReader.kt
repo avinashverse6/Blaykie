@@ -1,6 +1,7 @@
 package org.blaykie.nativeapp.render
 
 import java.io.File
+import org.blaykie.nativeapp.docx.isIndicEditorScript
 import org.blaykie.nativeapp.docx.SafeDocumentXml
 import org.blaykie.nativeapp.docx.WordParts
 import org.w3c.dom.Element
@@ -92,11 +93,12 @@ private val highlightColors = mapOf("black" to 0x000000, "blue" to 0x0000ff, "cy
     "white" to 0xffffff, "darkBlue" to 0x000080, "darkCyan" to 0x008080, "darkGreen" to 0x008000,
     "darkMagenta" to 0x800080, "darkRed" to 0x800000, "darkYellow" to 0x808000, "darkGray" to 0x808080, "lightGray" to 0xc0c0c0)
 
-private fun runFormat(properties: Element?): RunFormat {
+private fun runFormat(properties: Element?, indic: Boolean = false): RunFormat {
     val fonts = properties.get("rFonts")
     return RunFormat(properties.enabled("b"), properties.enabled("i"), properties.enabled("u"),
-        fonts.attr("ascii") ?: fonts.attr("hAnsi") ?: fonts.attr("cs"),
-        properties.value("sz")?.toIntOrNull()?.takeIf { it > 0 }?.div(2f),
+        (if (indic) fonts.attr("cs") else null) ?: fonts.attr("ascii") ?: fonts.attr("hAnsi") ?: fonts.attr("cs"),
+        ((if (indic) properties.value("szCs") else null) ?: properties.value("sz"))
+            ?.toIntOrNull()?.takeIf { it > 0 }?.div(2f),
         properties.get("color").rgbAttr("val"), highlightColors[properties.value("highlight")] ?: properties.get("shd").rgbAttr("fill"))
 }
 
@@ -238,9 +240,11 @@ private class Renderer(stylePart: Element?, numberingPart: Element?, private val
                     HEADING.matchEntire(it)?.groupValues?.get(1)?.toInt()
                 }
             } else null
-        val baseRun = inherited.fold(runFormat(defaults.get("rPrDefault").get("rPr"))) { acc, style ->
-            acc.overlay(runFormat(style.get("rPr")))
+        fun baseFormat(indic: Boolean) = inherited.fold(runFormat(defaults.get("rPrDefault").get("rPr"), indic)) { acc, style ->
+            acc.overlay(runFormat(style.get("rPr"), indic))
         }
+        val baseRun = baseFormat(false)
+        val indicRun by lazy(LazyThreadSafetyMode.NONE) { baseFormat(true) }
         val pieces = mutableListOf<Any>()
         val pageBreaks = mutableListOf<Int>()
         var textLength = 0
@@ -269,7 +273,27 @@ private class Renderer(stylePart: Element?, numberingPart: Element?, private val
                         fun flush() {
                             val runField = fieldOverride ?: if (fieldPhase == 2) complexField else null
                             if (text.isNotEmpty()) {
-                                pieces.add(RenderRun(text.toString(), format, activeCitations.values.lastOrNull(), runField))
+                                val content = text.toString()
+                                val number = activeCitations.values.lastOrNull()
+                                val indic = if (content.none { it.isIndicEditorScript() }) format else
+                                    chain(props.value("rStyle")).fold(indicRun) { acc, style ->
+                                        acc.overlay(runFormat(style.get("rPr"), true))
+                                    }.overlay(runFormat(props, true))
+                                if (indic == format) pieces.add(RenderRun(content, format, number, runField))
+                                else {
+                                    // Keep joiners and combining marks with the preceding base character.
+                                    var from = 0
+                                    var complex = content.first().isIndicEditorScript()
+                                    for (i in 1 until content.length) {
+                                        val c = content[i]
+                                        if (c == '\u200c' || c == '\u200d' || c in '\u0300'..'\u036f') continue
+                                        if (c.isIndicEditorScript() == complex) continue
+                                        pieces.add(RenderRun(content.substring(from, i), if (complex) indic else format, number, runField))
+                                        from = i
+                                        complex = !complex
+                                    }
+                                    pieces.add(RenderRun(content.substring(from), if (complex) indic else format, number, runField))
+                                }
                                 if (runField != null) fieldResultSeen = true
                             }
                             textLength += text.length

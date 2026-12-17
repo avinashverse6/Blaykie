@@ -52,7 +52,10 @@ internal fun property(xml: String, container: String, name: String, attrs: Map<S
     return expanded.replaceRange(pos, end, node)
 }
 
-internal fun runProperties(before: String, op: WordEdit): String {
+// Devanagari and Gujarati use the complex-script font slot in Word.
+internal fun Char.isIndicEditorScript() = this in '\u0900'..'\u097f' || this in '\u0a80'..'\u0aff'
+
+internal fun runProperties(before: String, op: WordEdit, text: String): String {
     val value = op.value
     fun set(name: String, v: String, original: String = before): String =
         property(original, "rPr", name, mapOf("val" to v),
@@ -60,8 +63,14 @@ internal fun runProperties(before: String, op: WordEdit): String {
     return when (op.tool) {
         WordTool.Font -> {
             require(validFamilyName(value))
-            property(before, "rPr", "rFonts", mapOf("ascii" to value, "hAnsi" to value),
-                setOf("asciiTheme", "hAnsiTheme"))
+            val fonts = mutableMapOf("ascii" to value, "hAnsi" to value)
+            val themes = mutableSetOf("asciiTheme", "hAnsiTheme")
+            if (text.any { it.isIndicEditorScript() }) {
+                fonts["cs"] = value
+                themes += "cstheme"
+                themes += "csTheme"
+            }
+            property(before, "rPr", "rFonts", fonts, themes)
         }
         WordTool.Bold, WordTool.Italic -> {
             require(value == "1" || value == "0")
@@ -131,7 +140,7 @@ private fun formatRuns(xml: String, p: Paragraph, op: WordEdit): String {
     if (p.text.isEmpty()) {
         p.plainRuns()
         val empty = p.segments.firstOrNull { it.kind == "text" }
-        val marker = "<w:r>" + runProperties(empty?.rpr.orEmpty(), op) + "<w:t/></w:r>"
+        val marker = "<w:r>" + runProperties(empty?.rpr.orEmpty(), op, "") + "<w:t/></w:r>"
         return if (empty == null) p.replace(0, 0, marker) else xml.replaceRange(empty.start, empty.end, marker)
     }
     val runs = p.checkedRuns(op.start, op.end)
@@ -142,7 +151,8 @@ private fun formatRuns(xml: String, p: Paragraph, op: WordEdit): String {
             val a = maxOf(0, op.start - r.off0)
             val b = minOf(r.text.length, op.end - r.off0)
             append(makeRun(r.rpr, r.text.substring(0, a)))
-            append(makeRun(runProperties(r.rpr, op), r.text.substring(a, b)))
+            val selected = r.text.substring(a, b)
+            append(makeRun(runProperties(r.rpr, op, selected), selected))
             append(makeRun(r.rpr, r.text.substring(b)))
             cursor = r.end
         }
@@ -175,7 +185,7 @@ private fun split(xml: String, p: Paragraph, op: WordEdit): WordResult {
         require(op.value == "\n" && op.start == op.end && op.end == p.text.length)
         return WordResult(listOf(xml, "<w:p/>"))
     }
-    val style = withStyleProperties(p.format(op.start, op.end), op.typing)
+    val style = withStyleProperties(p.format(op.start, op.end), op.typing, op.value)
     val lines = op.value.split('\n')
     if ((props.length.toLong() + style.length) * lines.size > 1024 * 1024)
         throw NotEditable("Too much formatting to copy. Paste fewer paragraphs.")
@@ -248,7 +258,7 @@ private fun editParagraphRange(blocks: List<Block>, index: Int, op: WordEdit, id
     }
     if (op.value.length > 200_000 || op.value.count { it == '\n' } >= 500) reject()
     val lines = op.value.split('\n')
-    val style = withStyleProperties(first.format(op.start, first.text.length), op.typing)
+    val style = withStyleProperties(first.format(op.start, first.text.length), op.typing, op.value)
     val tail = last.slice(end, last.text.length)
     fun properties(p: Paragraph) = p.segments.firstOrNull { it.tag == "w:pPr" }
         ?.let { p.xml.substring(it.start, it.end) }.orEmpty()
