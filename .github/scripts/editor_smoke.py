@@ -30,7 +30,8 @@ def find(label=None, *, focused=False):
             visible.append(node.get("text") or node.get("content-desc"))
             if focused and (node.get("class") != "android.widget.EditText" or node.get("focused") != "true"):
                 continue
-            if label is None or label in (node.get("text"), node.get("content-desc")):
+            if (label is None or label in (node.get("text"), node.get("content-desc"))
+                    or ("\n" in label and label.replace("\n", " ") == node.get("text"))):
                 return node
         time.sleep(0.3)
     raise AssertionError(f"Could not find {label!r}, focused={focused}, visible={list(filter(None, visible))[:20]}")
@@ -56,6 +57,39 @@ def reopen():
     shell("am", "force-stop", PACKAGE)
     start()
     tap(find(TITLE))
+
+
+def ctrl(key):
+    shell("input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_" + key)
+    time.sleep(0.5)
+
+
+def check_clipboard(first):
+    tap(find(first), near_start=True)
+    find(first, focused=True)
+    shell("input", "keyevent", "KEYCODE_MOVE_END")
+    body = first
+    for line in ("secondline", "thirdline"):
+        shell("input", "keyevent", "KEYCODE_ENTER")
+        find(body + "\n", focused=True)
+        shell("input", "text", line)
+        body += "\n" + line
+        find(body, focused=True)
+    print("Three editable paragraphs share a focused field", flush=True)
+    ctrl("A")
+    ctrl("C")
+    shell("input", "text", "q")
+    find("q", focused=True)
+    ctrl("A")
+    ctrl("V")
+    find(body, focused=True)
+    ctrl("A")
+    shell("input", "text", "x")
+    find("x", focused=True)
+    close()
+    reopen()
+    find("x")
+    print("Select all, copy, replace, paste and reselect across three paragraphs passed")
 
 
 if __name__ == "__main__":
@@ -88,3 +122,4 @@ if __name__ == "__main__":
     reopen()
     find(changed)
     print("Cold reopen, word tap, focused input and persisted edit passed")
+    check_clipboard(changed)

@@ -28,7 +28,7 @@ jobs:
         run: |
           set -eu
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
-          image="system-images;android-30;default;x86_64"
+          image="system-images;android-34;default;x86_64"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           "$tools/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "$image"
@@ -42,7 +42,7 @@ jobs:
       - name: Build debug without credentials
         working-directory: native
         run: ./gradlew :app:assembleDebug
-      - name: Test cold restart, tap, focused typing and saved text
+      - name: Test cold restart, focused typing, multiline selection and clipboard
         run: |
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 2; done' || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
           adb shell input keyevent 82
