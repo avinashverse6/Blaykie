@@ -121,10 +121,22 @@ def check_bold():
     shell("input", "text", "abc")
     find(sample + "abc", focused=True)
     shell("input", "keyevent", "KEYCODE_DPAD_LEFT")
-    assert find("Bold").get("checked") == "true", "Caret in newly typed bold text lost Bold"
-    tap(find("Bold"))
+    button = find("Bold")
+    assert button.get("checked") == "true", "Caret in newly typed bold text lost Bold"
+    tap(button)
     shell("input", "text", "x")
     find(sample + "abxc", focused=True)
+    assert find("Bold").get("checked") == "false"
+    shell("input", "keyevent", "KEYCODE_MOVE_END")
+    assert find("Bold").get("checked") == "true", "The original bold suffix was lost"
+    ctrl("A")
+    tap(find("Bold"))
+    assert find("Bold").get("checked") == "true", "Bold did not cover a mixed selection"
+    tap(find("Italic"))
+    tap(find("Underline"))
+    tap(find("Bold"))
+    assert find("Bold").get("checked") == "false"
+    assert find("Italic").get("checked") == find("Underline").get("checked") == "true"
     close()
     print("Standalone Bold selection, toggle off and draft caret passed", flush=True)
 
@@ -145,8 +157,11 @@ def check_drag(body):
         commands.append(f"input touchscreen motionevent MOVE {px} {py}")
     commands.append(f"input touchscreen motionevent UP {end_x} {end_y}")
     shell("; ".join(commands))
+    tap(find("Bold"))
+    assert find("Bold").get("checked") == "true", "Drag selection lost standalone Bold"
     tap(find("Show formatting tools"))
     find("Selected text")
+    assert find("Bold").get("checked") == "true", "Ribbon lost the quick strip's Bold state"
     tap(find("Font"))
     tap(find("Lora"))
     find("Selected text")

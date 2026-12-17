@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.remember
 import org.blaykie.nativeapp.docx.DocxProject
+import org.blaykie.nativeapp.docx.TextPatch
 import org.blaykie.nativeapp.docx.WordEdit
 import org.blaykie.nativeapp.docx.WordTool
 import org.blaykie.nativeapp.render.MobileDocumentState
@@ -52,7 +53,7 @@ internal fun ParagraphEditorActions(onFormat: () -> Unit, onInsert: () -> Unit, 
 /** The quick strip and expanded ribbon share the editor's selection and commands. */
 @Composable
 internal fun ParagraphEditBar(
-    project: DocxProject, mobile: MobileDocumentState, block: Int, selection: TextRange, length: Int,
+    project: DocxProject, mobile: MobileDocumentState, block: Int, patches: List<TextPatch>, selection: TextRange, length: Int,
     typing: Map<WordTool, String>, page: RibbonPage?, onPage: (RibbonPage) -> Unit, onClose: () -> Unit,
     onCite: () -> Unit, onUndo: () -> Unit, apply: (Int, WordEdit?, TextRange) -> Unit,
 ) {
@@ -61,10 +62,11 @@ internal fun ParagraphEditBar(
         content?.items?.firstOrNull { it.blockIndex == block && it is MobilePageItem.Block && it.content is RenderParagraph }
             ?.let { (it as MobilePageItem.Block).content as RenderParagraph }
     }
+    val draft = remember(paragraph, patches) { paragraph?.withDraftRuns(patches) }
     val bodyRange = mobile.bodyRange
-    val format = remember(content, paragraph, selection, typing, bodyRange) {
-        val base = if (content != null && bodyRange != null) content.selectionFormat(bodyRange)
-            else editorFormat(paragraph, selection)
+    val format = remember(content, block, draft, selection, typing, bodyRange) {
+        val base = if (content != null && bodyRange != null) content.selectionFormat(bodyRange, block, draft)
+            else editorFormat(draft, selection)
         if (selection.collapsed && bodyRange == null) base.withTyping(typing) else base
     }
     fun set(tool: WordTool, value: String) = apply(block, formatChange(tool, value, selection, length), selection)

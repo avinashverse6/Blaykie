@@ -43,6 +43,32 @@ class WordEditingTest {
         assertArrayEquals(original, input.readBytes())
     }
 
+    @Test fun boldAloneSurvivesExportAndTogglesWithoutChangingOtherEmphasis() {
+        val source = temp.newFile().apply { writeBytes(blankDocx()) }
+        val doc = DocxProject(source)
+        doc.applyTextEdit(0, "aBoldz")
+        fun change(tool: WordTool, value: String) {
+            assertTrue(doc.applyWordEdit(0, WordEdit(tool, 1, 5, value)))
+        }
+        fun exported() = temp.newFile().let { out ->
+            doc.export(out)
+            val model = org.blaykie.nativeapp.render.readDocumentRenderModel(out, DocxProject(out).buildXml())
+            (model.blocks.single() as org.blaykie.nativeapp.render.RenderParagraph).runs
+        }
+        change(WordTool.Bold, "1")
+        val runs = exported()
+        assertEquals(listOf("a", "Bold", "z"), runs.map { it.text })
+        assertEquals(listOf(false, true, false), runs.map { it.format.bold == true })
+        assertTrue(runs.none { it.format.italic == true || it.format.underline == true })
+        change(WordTool.Italic, "1")
+        change(WordTool.Underline, "single")
+        change(WordTool.Bold, "0")
+        val middle = exported().single { it.text == "Bold" }.format
+        assertEquals(false, middle.bold)
+        assertEquals(true, middle.italic)
+        assertEquals(true, middle.underline)
+    }
+
     @Test fun propertiesPreserveUnrelatedAttributesStylesAndMixedScripts() {
         val xml = """<w:p><w:pPr><w:spacing w:before="80" w:line="280"/></w:pPr><w:r><w:rPr><w:rFonts w:cs="Hindi" w:asciiTheme="majorHAnsi"/><w:i/></w:rPr><w:t>ABC</w:t></w:r></w:p>"""
         fun change(source: String, tool: WordTool, value: String) =

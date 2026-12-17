@@ -1,6 +1,7 @@
 package org.blaykie.nativeapp
 
 import androidx.compose.ui.text.TextRange
+import org.blaykie.nativeapp.docx.TextPatch
 import org.blaykie.nativeapp.docx.WordEdit
 import org.blaykie.nativeapp.docx.characterStyle
 import org.blaykie.nativeapp.docx.WordTool
@@ -12,6 +13,7 @@ import org.blaykie.nativeapp.render.ParagraphWindow
 import org.blaykie.nativeapp.render.defaultFontSize
 import org.blaykie.nativeapp.render.RenderParagraph
 import org.blaykie.nativeapp.render.RenderListKind
+import org.blaykie.nativeapp.render.RenderRun
 import org.blaykie.nativeapp.render.RunFormat
 
 internal enum class RibbonPage(val title: String) {
@@ -45,14 +47,51 @@ internal data class EditorFormat(
     }
 }
 
+/** The quick strip is available before a draft has been committed to the DOCX.
+ * Follow Paragraph.format: insertions inherit the left neighbour, replacements
+ * inherit the first replaced character. A caret move clears pending overrides
+ * but must not forget the formatting already applied to typed characters. */
+internal fun RenderParagraph.withDraftRuns(patches: List<TextPatch>): RenderParagraph {
+    var current = this
+    for (patch in patches) {
+        if (patch.start !in 0..patch.end || patch.end > current.runs.sumOf { it.text.length }) return this
+        val next = ArrayList<RenderRun>(current.runs.size + 2)
+        var offset = 0
+        var insertion = 0
+        for (run in current.runs) {
+            val start = offset
+            offset += run.text.length
+            when {
+                offset <= patch.start -> { next.add(run); insertion++ }
+                start >= patch.end -> next.add(run)
+                else -> {
+                    if (start < patch.start) {
+                        next.add(run.copy(text = run.text.take(patch.start - start)))
+                        insertion++
+                    }
+                    if (offset > patch.end) next.add(run.copy(text = run.text.drop(patch.end - start)))
+                }
+            }
+        }
+        if (patch.text.isNotEmpty()) {
+            val sample = if (patch.start == patch.end) patch.start else patch.start + 1
+            val f = editorFormat(current, TextRange(sample)).withTyping(patch.style)
+            next.add(insertion, RenderRun(patch.text, RunFormat(f.bold, f.italic, f.underline,
+                f.font, f.size, f.ink, f.highlight)))
+        }
+        current = current.copy(runs = next)
+    }
+    return current
+}
+
 /** Aggregate only real text. The LF separators occupy offsets but have no font. */
-internal fun MobilePage.selectionFormat(selected: BodyRange): EditorFormat {
+internal fun MobilePage.selectionFormat(selected: BodyRange, active: Int = -1, draft: RenderParagraph? = null): EditorFormat {
     val first = items.indexOfFirst { it.blockIndex == selected.first }
     if (first < 0) return EditorFormat()
     val paragraphs = (selected.first..selected.last).map { index ->
         val item = items.getOrNull(first + index - selected.first) as? MobilePageItem.Block
         if (item?.blockIndex != index) return EditorFormat()
-        item.content as? RenderParagraph ?: return EditorFormat()
+        if (index == active && draft != null) draft else item.content as? RenderParagraph ?: return EditorFormat()
     }
     return editorFormat(ParagraphWindow(first, selected.first, paragraphs).combined, selected.range)
 }

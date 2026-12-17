@@ -957,7 +957,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val active = project
         val block = session?.draft?.block
         if (active != null && block != null) {
-            ParagraphEditBar(active, mobile, block,
+            ParagraphEditBar(active, mobile, block, patches = session?.draft?.patches.orEmpty(),
                 selection = if (showTools) TextRange(toolStart, toolEnd) else field.selection,
                 length = field.text.length, typing = typing, page = toolPage, onPage = ::openTools, onClose = ::closeTools,
                 onCite = {

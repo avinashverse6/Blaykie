@@ -1,6 +1,7 @@
 package org.blaykie.nativeapp
 
 import androidx.compose.ui.text.TextRange
+import org.blaykie.nativeapp.docx.TextPatch
 import org.blaykie.nativeapp.docx.WordEdit
 import org.blaykie.nativeapp.docx.WordTool
 import org.blaykie.nativeapp.render.RenderAlignment
@@ -22,6 +23,41 @@ class EditorFormatTest {
             RenderRun("def", RunFormat(italic = true, underline = true, font = "Lora", sizePoints = 12f)),
         ), alignment = RenderAlignment.Justify, lineSpacing = 360, lineRule = "auto",
     )
+
+    @Test fun boldFollowsDraftTextEvenAfterMovingTheCaret() {
+        val original = RenderParagraph(listOf(RenderRun("plain", RunFormat())))
+        val typed = original.withDraftRuns(listOf(TextPatch(5, 5, "abc", mapOf(WordTool.Bold to "1"))))
+        assertFalse(editorFormat(typed, TextRange(5)).bold)
+        for (selection in listOf(TextRange(7), TextRange(8, 5))) {
+            val state = editorFormat(typed, selection)
+            assertTrue(state.bold)
+            assertFalse(state.italic)
+            assertFalse(state.underline)
+            assertEquals("0", state.toggle(WordTool.Bold))
+        }
+        assertEquals("1", editorFormat(typed, TextRange(4, 8)).toggle(WordTool.Bold))
+        val after = typed.withDraftRuns(listOf(TextPatch(7, 7, "x", mapOf(WordTool.Bold to "0"))))
+        assertEquals("plainabxc", after.runs.joinToString("") { it.text })
+        assertFalse(editorFormat(after, TextRange(8)).bold)
+        assertTrue(editorFormat(after, TextRange(9)).bold)
+        assertEquals("plain", original.runs.single().text)
+    }
+
+    @Test fun draftReplacementUsesFirstReplacedStyleAndHandlesReversedDrag() {
+        val styled = paragraph.withDraftRuns(listOf(
+            TextPatch(3, 5, "XYZ"), TextPatch(6, 7, ""), TextPatch(3, 3, "!", mapOf(WordTool.Bold to "0"))
+        ))
+        assertEquals("abc!XYZ", styled.runs.joinToString("") { it.text })
+        assertFalse(editorFormat(styled, TextRange(5)).bold)
+        assertTrue(editorFormat(styled, TextRange(5)).underline)
+        val plain = RenderParagraph(listOf(RenderRun("X", RunFormat())))
+        val page = MobilePage(File("draft.docx"), listOf(
+            MobilePageItem.Block(0, paragraph.copy(runs = paragraph.runs.take(1)), true), MobilePageItem.Block(1, plain, true)
+        ), PageSetup())
+        val draft = plain.withDraftRuns(listOf(TextPatch(0, 1, "B", mapOf(WordTool.Bold to "1"))))
+        val selection = BodyRange(0, 1, TextRange(5, 0))
+        assertTrue(page.selectionFormat(selection, 1, draft).bold)
+    }
 
     @Test fun reversedSelectionUsesOnlyIntersectingRuns() {
         val first = editorFormat(paragraph, TextRange(3, 1))
