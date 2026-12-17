@@ -37,7 +37,10 @@ internal class RibbonInput {
 
 internal class ParagraphWindow(val firstItem: Int, val firstBlock: Int, val paragraphs: List<RenderParagraph>) {
     val lastItem = firstItem + paragraphs.lastIndex
-    private val lines = paragraphs.map { p -> p.runs.joinToString("") { it.text } }
+    private val lines by lazy(LazyThreadSafetyMode.NONE) {
+        paragraphs.map { p -> p.runs.joinToString("") { it.text } }
+    }
+    private val joined by lazy(LazyThreadSafetyMode.NONE) { lines.joinToString("\n") }
     val combined = paragraphs.first().copy(runs = buildList {
         paragraphs.forEachIndexed { i, p ->
             if (i > 0) add(RenderRun("\n", RunFormat()))
@@ -46,21 +49,24 @@ internal class ParagraphWindow(val firstItem: Int, val firstBlock: Int, val para
     })
 
     fun bind(active: Int, local: TextFieldValue, selection: BodyRange?): WindowValue {
+        // A drag updates offsets far more often than it changes text.
+        val index = active - firstBlock
+        if (local.text == lines[index]) return WindowValue(firstBlock, lines, active, local, selection, joined)
         val rows = lines.toMutableList()
-        rows[active - firstBlock] = local.text
-        return WindowValue(firstBlock, rows, active, local, selection)
+        rows[index] = local.text
+        return WindowValue(firstBlock, rows, active, local, selection, rows.joinToString("\n"))
     }
 }
 
 internal class WindowValue(private val first: Int, private val rows: List<String>,
-                           private val active: Int, local: TextFieldValue, selection: BodyRange?) {
+                           private val active: Int, local: TextFieldValue, selection: BodyRange?, text: String) {
     private val offsets = IntArray(rows.size).apply {
         for (i in 1 until size) this[i] = this[i - 1] + rows[i - 1].length + 1
     }
     private fun TextRange.shift(by: Int) = TextRange(start + by, end + by)
     private val base = offsets[active - first]
     private val selected = selection?.takeIf { it.first >= first && it.last < first + rows.size }
-    val field = TextFieldValue(rows.joinToString("\n"),
+    val field = TextFieldValue(text,
         selected?.let { it.range.shift(offsets[it.first - first]) } ?: local.selection.shift(base),
         if (selected == null) local.composition?.shift(base) else null)
 

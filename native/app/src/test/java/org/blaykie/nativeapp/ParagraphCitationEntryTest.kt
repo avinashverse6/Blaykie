@@ -54,9 +54,15 @@ class ParagraphCitationEntryTest {
                 routing.contains("printBarBlock = block"))
             // The bar's Cite reuses the sheet path added in 52ea0ab, at the cursor.
             val cite = source.substringAfter("ParagraphEditBar(").substringBefore("PrintParagraphBar(")
+            val action = cite.substringAfter("onCite = {").substringBefore("onUndo = {")
+            val synced = action.substringAfter("draft != null && syncEditor(true)", "")
             assertTrue("$variant Cite syncs then opens the sheet at the cursor",
-                cite.contains("syncEditor(true)) citationAtParagraph(draft.block, position)") &&
-                    cite.contains("insertionPoint(field.selection.start"))
+                action.contains("insertionPoint(field.selection.start") &&
+                    synced.contains("if (selected == null) citationAtParagraph(draft.block, position)"))
+            assertTrue("$variant Cite uses the last selected paragraph only after activating it",
+                synced.contains("selected.endOffset") &&
+                    synced.substringAfter("startInPlaceEdit(selected.last, end)", "")
+                        .contains("if (session?.draft?.block == selected.last) citationAtParagraph(selected.last, end)"))
             val printBar = source.substringAfter("PrintParagraphBar(")
             assertTrue("$variant print Cite opens at the paragraph end",
                 printBar.contains("citationAtParagraph(block, project?.blockText(block)?.length ?: 0)"))

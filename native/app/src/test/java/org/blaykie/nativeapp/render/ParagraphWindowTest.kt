@@ -74,4 +74,15 @@ class ParagraphWindowTest {
                 restored.target(WordEdit(WordTool.Font, 0, 0, "Lora")))
         }
     }
+
+    @Test fun movingHandlesReusesUnchangedTextButTypingUpdatesTheRange() {
+        val first = window.bind(5, TextFieldValue("def"), null)
+        val second = window.bind(5, TextFieldValue("def"), first.locate(TextRange(9, 0)))
+        assertSame(first.field.text, second.field.text)
+        val edited = window.bind(5, TextFieldValue("LONGER"), null)
+        assertEquals("abc\nLONGER\nghi", edited.field.text)
+        val selected = edited.locate(TextRange(13, 0))
+        assertEquals(2, selected.endOffset { if (it == 5) 6 else 3 })
+        assertEquals("abc\ndef\nghi", window.bind(5, TextFieldValue("def"), null).field.text)
+    }
 }
