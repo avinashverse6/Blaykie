@@ -83,6 +83,49 @@ def ctrl(key):
     time.sleep(0.5)
 
 
+def check_drag(body):
+    # Start with a long press, then extend the selection to the third line without lifting.
+    # Use the field bounds so this also works on different emulator densities.
+    field = find(body, focused=True)
+    x, y, right, bottom = map(int, re.findall(r"\d+", field.get("bounds")))
+    height = (bottom - y) / 3
+    start_x, start_y = x + int(height / 2), y + int(height / 2)
+    end_x, end_y = x + (right - x) * 2 // 3, bottom - int(height / 2)
+    print("Dragging within", field.get("bounds"), flush=True)
+    commands = [f"input touchscreen motionevent DOWN {start_x} {start_y}", "sleep 0.85"]
+    for i in range(1, 9):
+        px = start_x + (end_x - start_x) * i // 8
+        py = start_y + (end_y - start_y) * i // 8
+        commands.append(f"input touchscreen motionevent MOVE {px} {py}")
+    commands.append(f"input touchscreen motionevent UP {end_x} {end_y}")
+    shell("; ".join(commands))
+    tap(find("Show formatting tools"))
+    find("Selected text")
+    tap(find("Font"))
+    tap(find("Lora"))
+    find("Selected text")
+    find("Lora")
+    tap(find("Return to keyboard"))
+    find(body, focused=True)
+    close()
+    for path in shell("run-as", PACKAGE, "find", "files", "-name", "session.json").splitlines():
+        if not re.fullmatch(r"files/[a-zA-Z0-9_/-]*session\.json", path):
+            continue
+        session = json.loads(shell("run-as", PACKAGE, "cat", path))
+        for op in session.get("edits", []):
+            word = op.get("word") or {}
+            if word.get("tool") == "Font" and word.get("value") == "Lora":
+                assert op.get("block") == 0 and word.get("span") == 2, "Drag missed a paragraph"
+                assert word.get("start") == 0 and word.get("end") == len(body), "Selection changed in ribbon"
+                print("Drag to Font persisted the complete range over all three paragraphs", flush=True)
+                reopen()
+                tap(find(body.splitlines()[0]), near_start=True)
+                find(body, focused=True)
+                return
+    report_failure()
+    raise AssertionError("No font operation was saved")
+
+
 def check_clipboard(first):
     tap(find(first), near_start=True)
     find(first, focused=True)
@@ -104,6 +147,7 @@ def check_clipboard(first):
     ctrl("A")
     ctrl("V")
     find(body, focused=True)
+    check_drag(body)
     ctrl("A")
     shell("input", "text", "x")
     find("x", focused=True)
@@ -136,7 +180,7 @@ def check_size():
     find("xy", focused=True)
     shell("input", "keyevent", "KEYCODE_MOVE_HOME")
     shell("input", "keycombination", "KEYCODE_SHIFT_LEFT", "KEYCODE_DPAD_RIGHT")
-    original = inspect_size(choose="8")
+    original = inspect_size(expected="12", choose="8")
     shell("input", "keyevent", "KEYCODE_MOVE_END")
     inspect_size(expected=original, choose="9")
     shell("input", "text", "z")
