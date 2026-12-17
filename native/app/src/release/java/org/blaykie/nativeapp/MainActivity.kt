@@ -366,7 +366,13 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             if (!persist(updated)) { if (changed) p.undo(); false }
             else {
                 if (changed) mobile.changed(draft.block)
-                if (!keepDraft) { typing = emptyMap(); mobile.bodyRange = null }
+                if (!keepDraft) {
+                    // A focus-loss callback may collapse a multi-paragraph range into a
+                    // different block. Do not let the retired field start another draft.
+                    mobile.ribbonInput.detach()
+                    typing = emptyMap()
+                    mobile.bodyRange = null
+                }
                 rejectedDraft = false
                 message = ""
                 true

@@ -66,7 +66,11 @@ class ParagraphWindowTest {
             guard.detach()
             guard.pressing = false
             assertFalse(guard.accepts(old, selectionOnly = true))
-            assertTrue(guard.accepts(guard.generation, selectionOnly = true))
+            val resumed = guard.generation
+            assertTrue(guard.accepts(resumed, selectionOnly = true))
+            guard.detach() // Done retires the new field as well as the original one.
+            assertFalse(guard.accepts(resumed, selectionOnly = true))
+            assertFalse(guard.accepts(resumed, selectionOnly = false))
             val restored = BodyRange.restore(range.coordinates())!!
             assertEquals(drag, window.bind(5, TextFieldValue("def"), restored).field.selection)
             assertEquals(2, restored.endOffset { 3 })

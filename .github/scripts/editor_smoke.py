@@ -108,6 +108,7 @@ def check_drag(body):
     tap(find("Return to keyboard"))
     find(body, focused=True)
     close()
+    print("Done closed the drag selection without re-opening the last paragraph", flush=True)
     for path in shell("run-as", PACKAGE, "find", "files", "-name", "session.json").splitlines():
         if not re.fullmatch(r"files/[a-zA-Z0-9_/-]*session\.json", path):
             continue
@@ -196,7 +197,15 @@ def check_size():
     inspect_size(expected=original)
     shell("input", "keyevent", "KEYCODE_MOVE_END")
     inspect_size(expected="9")
-    print("Selected x, untouched y and future z retain distinct sizes after cold restart")
+    print("Selected x, untouched y and future z retain distinct sizes after cold restart", flush=True)
+    tap(find("Show formatting tools"))
+    tap(find("Mobile zoom"))
+    tap(find("150%"))
+    find("150%")
+    tap(find("Return to keyboard"))
+    find("xyz", focused=True)
+    inspect_size(expected="9")
+    print("150% mobile zoom preserves the 9 pt document size")
 
 
 if __name__ == "__main__":
