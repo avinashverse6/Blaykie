@@ -83,7 +83,7 @@ def ctrl(key):
     time.sleep(0.5)
 
 
-def field_ink(field):
+def field_ink(field, start_dp=0):
     # API 34 emulator, raw RGBA frame. Count dark pixels inside the synthetic
     # field only, so a checked toolbar button alone cannot satisfy this test.
     import struct
@@ -94,6 +94,7 @@ def field_ink(field):
     # Compare only the leading glyphs of ten repeated m's. Exclude the
     # cursor and its handle at the end, which blink independently of bold.
     density = int(re.findall(r"density: (\d+)", shell("wm", "density"))[-1]) / 160
+    x += round(start_dp * density)
     right = min(right, x + round(64 * density))
     return sum(max(frame[i:i+3]) < 100 for row in range(y, bottom)
                for i in range(16 + (row * width + x) * 4, 16 + (row * width + right) * 4, 4))
@@ -117,6 +118,39 @@ def active(node):
     return toggles[0] == "true"
 
 
+def check_saved_word(sample):
+    # Exercise a real long press inside a saved second word. Keep the selection
+    # in place through both taps: moving the caret could hide a stale preview.
+    pair = sample + " " + sample
+    shell("input", "text", pair.replace(" ", "%s"))
+    find(pair, focused=True)
+    close()
+    shell("am", "force-stop", PACKAGE)
+    start()
+    tap(find("BoldCheck"))
+    tap(find(pair), near_start=True)
+    field = find(pair, focused=True)
+    x, y, _, bottom = map(int, re.findall(r"\d+", field.get("bounds")))
+    density = int(re.findall(r"density: (\d+)", shell("wm", "density"))[-1]) / 160
+    px, py = str(x + round(150 * density)), str((y + bottom) // 2)
+    shell("input", "swipe", px, py, px, py, "850")
+
+    def weights():
+        field = find(pair, focused=True)
+        return field_ink(field), field_ink(field, 128)
+
+    before = weights()
+    tap(find("Bold"))
+    during = weights()
+    tap(find("Bold"))
+    after = weights()
+    print("Saved words before, first B, second B:", before, during, after, flush=True)
+    assert during[1] > before[1] * 1.12, "First B did not make the selected word bold"
+    assert abs(after[1] - before[1]) < before[1] * 0.05, "Second B did not restore the word"
+    assert before[0] == during[0] == after[0], "Bold changed unselected text"
+    ctrl("A")
+
+
 def check_bold():
     tap(find("New document"))
     tap(find("Document name"))
@@ -125,6 +159,7 @@ def check_bold():
     tap(find("Create"))
     find(focused=True)
     sample = "mmmmmmmmmm"
+    check_saved_word(sample)
     shell("input", "text", sample)
     shell("input", "keyevent", "KEYCODE_MOVE_END")
     plain = field_ink(find(sample, focused=True))
