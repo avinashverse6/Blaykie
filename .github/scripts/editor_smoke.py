@@ -92,6 +92,7 @@ def check_clipboard(first):
     for line in ("secondline", "thirdline"):
         shell("input", "keyevent", "KEYCODE_ENTER")
         find(body + "\n", focused=True)
+        print("Enter left a single trailing break in the focused field", flush=True)
         shell("input", "text", line)
         body += "\n" + line
         find(body, focused=True)

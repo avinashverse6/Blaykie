@@ -26,6 +26,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -98,6 +100,9 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
     val fonts = remember(catalog) { mutableMapOf<String, FontFamily?>() }
     val tableScroll = remember(state) { mutableMapOf<Int, ScrollState>() }
     val content = state.page
+    // A disposed field may finish IME composition after Enter or paste has switched
+    // paragraphs. Its offsets and text belong to the previous document revision.
+    val revision = state.revision
     val window = remember(content, editingBlock, state.view) {
         if (editingBlock != null && state.view == DocumentView.Mobile) content?.editWindow(editingBlock) else null
     }
@@ -199,7 +204,7 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                                     editing = true, editorText = input.field, editorFocus = editorFocus,
                                     patches = input.patches(patches),
                                     onEditorChange = if (previewSelection) null else { next ->
-                                        input.dispatch(next, { state.bodyRange = it }, onParagraph, updateBlock, replaceRange)
+                                        if (revision == state.revision) input.dispatch(next, { state.bodyRange = it }, onParagraph, updateBlock, replaceRange)
                                     })
                             }
                         } else DocumentBlock(content.source, item, fonts, tableScroll,
@@ -208,7 +213,9 @@ internal fun MobileDocumentScreen(project: DocxProject, state: MobileDocumentSta
                             onParagraph = { position -> onParagraph(item.blockIndex, position) },
                             onCitation = { onCitation(item.blockIndex, it) },
                             editing = editingBlock != null && item.blockIndex == editingBlock,
-                            editorText = editorText, onEditorChange = if (previewSelection) null else onEditorChange,
+                            editorText = editorText, onEditorChange = if (previewSelection) null else { next ->
+                                if (revision == state.revision) onEditorChange(next)
+                            },
                             editorFocus = editorFocus, patches = patches)
                     }
                     if (footer != null) {
@@ -416,7 +423,18 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
         BasicTextField(
             value = editorText,
             onValueChange = onEditorChange,
-            modifier = paragraphModifier.then(if (requester == null) Modifier else Modifier.focusRequester(requester)),
+            modifier = paragraphModifier.then(if (requester == null) Modifier else Modifier.focusRequester(requester))
+                .onPreviewKeyEvent { event ->
+                    val key = event.nativeKeyEvent
+                    if ((key.keyCode != android.view.KeyEvent.KEYCODE_ENTER &&
+                            key.keyCode != android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) ||
+                        key.isCtrlPressed || key.isAltPressed) return@onPreviewKeyEvent false
+                    // Commit on release. Splitting on key-down can detach this field and
+                    // deliver key-up to the toolbar's Done button instead.
+                    if (key.action == android.view.KeyEvent.ACTION_UP && !key.isCanceled)
+                        onEditorChange(editorText.insertParagraphBreak())
+                    true
+                },
             textStyle = body.copy(
                 fontFamily = family,
                 fontSize = (sample?.format?.sizePoints?.coerceIn(6f, 100f) ?: defaultSize).sp,
@@ -577,3 +595,6 @@ internal fun previewEdits(base: AnnotatedString, label: String, draft: String, p
     }
     return if (result.text == label + draft) result else styledDraft(base, label + draft)
 }
+
+internal fun TextFieldValue.insertParagraphBreak(): TextFieldValue =
+    TextFieldValue(text.replaceRange(selection.min, selection.max, "\n"), TextRange(selection.min + 1))

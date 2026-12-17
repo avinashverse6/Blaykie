@@ -28,6 +28,13 @@ class ParagraphWindowTest {
         assertEquals(WordEdit(WordTool.Replace, 1, 10, "", span = 2), change)
     }
 
+    @Test fun enterReplacesReversedSelectionAndFinishesCompositionOnce() {
+        val selected = TextFieldValue("abXYcd", TextRange(4, 2), TextRange(2, 4))
+        assertEquals(TextFieldValue("ab\ncd", TextRange(3)), selected.insertParagraphBreak())
+        val end = TextFieldValue("abc", TextRange(3))
+        assertEquals(TextFieldValue("abc\n", TextRange(4)), end.insertParagraphBreak())
+    }
+
     @Test fun localTypingAndComposingKeepBlockOffsets() {
         val input = window.bind(5, TextFieldValue("def", TextRange(1)), null)
         var typed: TextFieldValue? = null
