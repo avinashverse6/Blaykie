@@ -5,6 +5,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import org.blaykie.nativeapp.render.styledDraft
+import org.blaykie.nativeapp.render.projectEdits
+import org.blaykie.nativeapp.render.previewEdits
 import org.blaykie.nativeapp.render.RenderParagraph
 import org.blaykie.nativeapp.render.RenderRun
 import org.blaykie.nativeapp.render.RunFormat
@@ -82,6 +84,22 @@ class WordEditorTest {
         assertEquals(FontWeight.Bold, span.item.fontWeight)
         assertEquals(1, span.start)
         assertEquals(2, span.end)
+    }
+
+    @Test fun cachedPrefixMatchesFullReplayAcrossComposingRewrites() {
+        val label = "1. "
+        val base = buildAnnotatedString { append(label + "AD") }
+        val colour = androidx.compose.ui.graphics.Color.Black
+        val earlier = listOf(TextPatch(1, 1, "B", mapOf(WordTool.Bold to "1")))
+        val prefix = projectEdits(base, label, earlier, colour)!!
+        for (word in listOf("C", "क", "ગુજરાતી", "😀")) {
+            val next = TextPatch(2, 2, word, mapOf(WordTool.Size to "18"))
+            val draft = "AB${word}D"
+            assertEquals(previewEdits(base, label, draft, earlier + next, colour),
+                previewEdits(prefix, label, draft, listOf(next), colour, base))
+        }
+        assertNull(projectEdits(base, label, listOf(TextPatch(8, 9, "")), colour))
+        assertEquals(styledDraft(base, label + "AD"), previewEdits(prefix, label, "AD", earlier, colour, base))
     }
 
     @Test fun aLargeMiddleParagraphDoesNotInflateItsNeighbours() {

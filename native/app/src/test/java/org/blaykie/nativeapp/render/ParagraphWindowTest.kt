@@ -2,6 +2,7 @@ package org.blaykie.nativeapp.render
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import org.blaykie.nativeapp.docx.TextPatch
 import org.blaykie.nativeapp.docx.WordEdit
 import org.blaykie.nativeapp.docx.WordTool
 import org.junit.Assert.*
@@ -33,6 +34,14 @@ class ParagraphWindowTest {
         assertEquals(TextFieldValue("ab\ncd", TextRange(3)), selected.insertParagraphBreak())
         val end = TextFieldValue("abc", TextRange(3))
         assertEquals(TextFieldValue("abc\n", TextRange(4)), end.insertParagraphBreak())
+    }
+
+    @Test fun windowOnlyShiftsPatchesForLaterParagraphs() {
+        val patch = TextPatch(1, 2, "ક", mapOf(WordTool.Bold to "1"))
+        val local = listOf(patch)
+        assertSame(local, window.bind(4, TextFieldValue("abc"), null).patches(local))
+        assertEquals(listOf(patch.copy(start = 5, end = 6)),
+            window.bind(5, TextFieldValue("def"), null).patches(local))
     }
 
     @Test fun localTypingAndComposingKeepBlockOffsets() {

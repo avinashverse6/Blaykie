@@ -70,7 +70,8 @@ internal class WindowValue(private val first: Int, private val rows: List<String
         selected?.let { it.range.shift(offsets[it.first - first]) } ?: local.selection.shift(base),
         if (selected == null) local.composition?.shift(base) else null)
 
-    fun patches(local: List<TextPatch>) = local.map { it.copy(start = base + it.start, end = base + it.end) }
+    fun patches(local: List<TextPatch>) = if (base == 0 || local.isEmpty()) local
+        else local.map { it.copy(start = base + it.start, end = base + it.end) }
 
     fun locate(range: TextRange): BodyRange {
         val start = offsets.indexOfLast { it <= range.min }.coerceAtLeast(0)

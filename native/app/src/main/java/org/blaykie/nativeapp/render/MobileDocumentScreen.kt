@@ -409,15 +409,25 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
         } ?: FontFamily.SansSerif
         val label = paragraph.list?.let { it.label + "\u00a0\u00a0" } ?: ""
         // Keep the list label visible (and untouchable) while the block's own text is edited.
+        // appendPatch coalesces the word being typed into the final patch. Cache only
+        // the preceding edits so a new character doesn't rebuild every previous span.
+        val history = remember(patches) { patches.dropLast(1) }
+        val preceding = remember(text, label, history, foreground, catalog) {
+            projectEdits(text, label, history, foreground)
+        }
+        val tail = remember(patches) { patches.takeLast(1) }
         val formatted = text
-        val listLabel = object : VisualTransformation {
-            override fun filter(text: AnnotatedString): TransformedText {
-                val display = previewEdits(formatted, label, text.text, patches, foreground)
-                    .withRowHeights(rows, defaultSize)
-                return TransformedText(display, object : OffsetMapping {
-                    override fun originalToTransformed(offset: Int): Int = offset + label.length
-                    override fun transformedToOriginal(offset: Int): Int = (offset - label.length).coerceAtLeast(0)
-                })
+        val listLabel = remember(formatted, label, preceding, tail, rows, foreground, defaultSize, catalog) {
+            object : VisualTransformation {
+                override fun filter(text: AnnotatedString): TransformedText {
+                    val projected = if (preceding == null) styledDraft(formatted, label + text.text)
+                        else previewEdits(preceding, label, text.text, tail, foreground, formatted)
+                    val display = projected.withRowHeights(rows, defaultSize)
+                    return TransformedText(display, object : OffsetMapping {
+                        override fun originalToTransformed(offset: Int): Int = offset + label.length
+                        override fun transformedToOriginal(offset: Int): Int = (offset - label.length).coerceAtLeast(0)
+                    })
+                }
             }
         }
         val requester = editorFocus
@@ -571,13 +581,21 @@ internal fun RenderParagraph.lineHeightPoints(defaultSize: Float): Float {
 
 /** Project journaled input onto the last rendered text, preserving all untouched spans. */
 internal fun previewEdits(base: AnnotatedString, label: String, draft: String, patches: List<TextPatch>,
-                          foreground: Color): AnnotatedString {
-    if (patches.isEmpty()) return styledDraft(base, label + draft)
+                          foreground: Color, original: AnnotatedString = base): AnnotatedString {
+    val expected = label + draft
+    if (patches.isEmpty()) return styledDraft(original, expected)
+    val result = projectEdits(base, label, patches, foreground)
+    return if (result != null && result.text == expected) result else styledDraft(original, expected)
+}
+
+internal fun projectEdits(base: AnnotatedString, label: String, patches: List<TextPatch>,
+                          foreground: Color): AnnotatedString? {
+    if (patches.isEmpty()) return base
     var result = AnnotatedString(base.text, spanStyles = base.spanStyles)
     for (patch in patches) {
         val start = label.length + patch.start
         val end = label.length + patch.end
-        if (start !in 0..end || end > result.length) return styledDraft(base, label + draft)
+        if (start !in 0..end || end > result.length) return null
         val sample = if (end > start || start == label.length) start else start - 1
         val before = result
         result = buildAnnotatedString {
@@ -604,7 +622,7 @@ internal fun previewEdits(base: AnnotatedString, label: String, draft: String, p
             append(before.subSequence(end, before.length))
         }
     }
-    return if (result.text == label + draft) result else styledDraft(base, label + draft)
+    return result
 }
 
 internal fun TextFieldValue.insertParagraphBreak(): TextFieldValue =

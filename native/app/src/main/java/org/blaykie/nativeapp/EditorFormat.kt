@@ -52,9 +52,12 @@ internal data class EditorFormat(
  * inherit the first replaced character. A caret move clears pending overrides
  * but must not forget the formatting already applied to typed characters. */
 internal fun RenderParagraph.withDraftRuns(patches: List<TextPatch>): RenderParagraph {
+    if (patches.isEmpty()) return this
     var current = this
+    var length = runs.sumOf { it.text.length }
     for (patch in patches) {
-        if (patch.start !in 0..patch.end || patch.end > current.runs.sumOf { it.text.length }) return this
+        if (patch.start !in 0..patch.end || patch.end > length) return this
+        length += patch.text.length - (patch.end - patch.start)
         val next = ArrayList<RenderRun>(current.runs.size + 2)
         var offset = 0
         var insertion = 0
@@ -124,6 +127,7 @@ internal fun editorFormat(paragraph: RenderParagraph?, selection: TextRange): Ed
             rgb = prior.rgb?.takeIf { it == f.rgb },
             shadingRgb = prior.shadingRgb?.takeIf { it == f.shadingRgb },
         )
+        if (selection.collapsed || offset >= selection.max) break
     }
     val f = common ?: RunFormat(sizePoints = paragraph.print.mark.sizePoints ?: defaultSize)
     return EditorFormat(f.bold == true, f.italic == true, f.underline == true,
