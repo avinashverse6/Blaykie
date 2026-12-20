@@ -184,6 +184,7 @@ def check_bold():
     assert active(find("Centre")), "Paragraph alignment did not change"
     assert active(find("Bold")), "Changing alignment discarded Bold for new text"
     tap(find("Align left"))
+    assert active(find("Align left")), "Could not restore left alignment"
     tap(find("Return to keyboard"))
     find(sample, focused=True)
     assert active(find("Bold")), "Returning to the keyboard lost the insertion style"
@@ -196,6 +197,10 @@ def check_bold():
     shell("input", "text", "x")
     find(sample + "abxc", focused=True)
     assert not active(find("Bold"))
+    shell("input", "keyevent", "KEYCODE_DPAD_LEFT")
+    assert active(find("Bold")), "The bold prefix disappeared after inserting plain text"
+    shell("input", "keyevent", "KEYCODE_DPAD_RIGHT")
+    assert not active(find("Bold")), "A caret move changed the plain insertion"
     shell("input", "keyevent", "KEYCODE_MOVE_END")
     assert active(find("Bold")), "The original bold suffix was lost"
     ctrl("A")
