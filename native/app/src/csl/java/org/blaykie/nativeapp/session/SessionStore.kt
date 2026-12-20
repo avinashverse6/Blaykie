@@ -32,13 +32,15 @@ sealed class SessionRead {
     object Invalid : SessionRead()
 }
 
-internal fun replayEdit(project: DocxProject, session: Session, edit: EditOperation) {
+internal fun replayEdit(project: DocxProject, session: Session, edit: EditOperation,
+                        identities: CitationIdentities = session.citationIdentities()) {
     when (edit.type) {
         "word" -> require(project.applyWordEdit(edit.block, requireNotNull(edit.word)))
         "edit" -> require(project.applyTextEdit(edit.block, edit.text, edit.patches))
         "citation" -> {
             require(session.version >= 2)
-            project.insertCitation(edit.block, edit.position, edit.position, edit.items, edit.style, edit.page, edit.prefix, edit.previewText, edit.citationOptions)
+            project.insertCitation(edit.block, edit.position, edit.position,
+                identities.resolve(edit.items, edit.itemLibraries), edit.style, edit.page, edit.prefix, edit.previewText, edit.citationOptions)
         }
         "editCitation" -> project.editCitation(edit.block, edit.position, edit.style, edit.page, edit.prefix, edit.citationOptions, edit.previewText)
         "removeCitation" -> project.removeCitation(edit.block, edit.position)
@@ -98,7 +100,8 @@ class SessionStore(private val root: File, private val workingDocx: File? = null
             val file = source(session.sourceName)
             if (!file.isFile) return SessionRead.Invalid
             val project = DocxProject(file)
-            for (edit in session.edits) replayEdit(project, session, edit)
+            val identities = CitationIdentities()
+            for (edit in session.edits) replayEdit(project, session, edit, identities)
             if (session.draft != null) require(session.draft.block in 0 until project.blockCount)
             SessionRead.Ready(session, project)
         } catch (_: Exception) { SessionRead.Invalid }

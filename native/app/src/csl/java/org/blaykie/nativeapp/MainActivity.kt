@@ -887,9 +887,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     }
     /** Shared by the editor-entry and document-entry sheets; insertion itself is unchanged. */
     fun insertCitationAction() {
-        val p = project; val s = effectiveSession; val snapshot = searchState; val chosen = snapshot.selectedItems()
-        if (chosen.isEmpty()) citationSearch.message("Select a reference first.")
+        val p = project; val s = effectiveSession; val snapshot = searchState; val items = snapshot.selectedItems()
+        if (items.isEmpty()) citationSearch.message("Select a reference first.")
         else if (p != null && s != null) {
+            val chosen = if (snapshot.editNumber != null) items
+                else s.citationIdentities().resolve(items, snapshot.itemLibraries())
             fun insert(preview: String?) {
                 val current = session
                 if (current == null || current.sourceName != s.sourceName || project !== p || citationSearch.state.value != snapshot) {
@@ -906,7 +908,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                             p.citations().last().text
                         }
                     val operation = EditOperation(block = snapshot.block, type = if (edit == null) "citation" else "editCitation",
-                        position = edit ?: snapshot.position, items = if (edit == null) chosen else emptyList(), itemLibraries = if (edit == null) snapshot.itemLibraries() else emptyList(),
+                        position = edit ?: snapshot.position, items = if (edit == null) items else emptyList(), itemLibraries = if (edit == null) snapshot.itemLibraries() else emptyList(),
                         style = snapshot.style, page = page, prefix = prefix, previewText = preview, citationOptions = options)
                     // In-place editing keeps its draft so the cursor can land right after
                     // the new citation; without editing the draft stays cleared as before.
@@ -941,7 +943,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                     try {
                         val existing = p.citations().flatMap { it.items }
                         val importsAtStart = latestImportsEnabled
-                        val preview = renderCitationPreview(context, s, snapshot, existing + chosen, latestCustomStyles)
+                        val preview = renderCitationPreview(context, s, snapshot, existing + chosen, latestCustomStyles, chosen)
                         if (latestCustomStyles && (latestImportsEnabled || !importsAtStart) &&
                             acceptsCslPreview(s, sessionSelection, preview)) {
                             insert(preview)

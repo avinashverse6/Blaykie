@@ -370,11 +370,12 @@ internal fun citationOptionRestriction(context: Context, session: Session?, sear
     if (choice?.disabledReason != null) return choice.disabledReason
     return citationRestriction(choice?.originalId ?: styleId, search.style, search.selectedItems().size, search.page, search.prefix)
 }
-internal suspend fun renderCitationPreview(context: Context, session: Session, search: SearchState, citationContext: List<CitationItem>, enabled: Boolean = true): String? {
+internal suspend fun renderCitationPreview(context: Context, session: Session, search: SearchState, citationContext: List<CitationItem>, enabled: Boolean = true,
+                                           items: List<CitationItem> = search.selectedItems()): String? {
     if (!enabled) return null
     val id = session.debugCitationStyleId ?: return null
     val options = search.savedOptions()
-    return controllerFor(context).render(session.sourceName, id, session.debugCitationLanguage, search.selectedItems(), search.style, search.page.trim(), search.prefix.trim(), citationContext,
+    return controllerFor(context).render(session.sourceName, id, session.debugCitationLanguage, items, search.style, search.page.trim(), search.prefix.trim(), citationContext,
         options.label.name.lowercase(), options.suffix, options.omitAuthor)
 }
 

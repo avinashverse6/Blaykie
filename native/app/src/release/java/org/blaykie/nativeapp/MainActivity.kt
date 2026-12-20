@@ -789,9 +789,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     }
     /** Shared by the editor-entry and document-entry sheets; insertion itself is unchanged. */
     fun insertCitationAction() {
-        val p = project; val s = session; val chosen = searchState.selectedItems()
-        if (chosen.isEmpty()) citationSearch.message("Select a reference first.")
+        val p = project; val s = session; val items = searchState.selectedItems()
+        if (items.isEmpty()) citationSearch.message("Select a reference first.")
         else if (p != null && s != null) {
+            val chosen = if (searchState.editNumber != null) items
+                else s.citationIdentities().resolve(items, searchState.itemLibraries())
             try {
                 val edit = searchState.editNumber
                 val page = searchState.page.trim(); val prefix = searchState.prefix.trim()
@@ -802,7 +804,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                         p.citations().last().text
                     }
                 val operation = EditOperation(block = searchState.block, type = if (edit == null) "citation" else "editCitation",
-                    position = edit ?: searchState.position, items = if (edit == null) chosen else emptyList(), itemLibraries = if (edit == null) searchState.itemLibraries() else emptyList(),
+                    position = edit ?: searchState.position, items = if (edit == null) items else emptyList(), itemLibraries = if (edit == null) searchState.itemLibraries() else emptyList(),
                     style = searchState.style, page = page, prefix = prefix, citationOptions = options)
                 // In-place editing keeps its draft so the cursor can land right after
                 // the new citation; without editing the draft stays cleared as before.

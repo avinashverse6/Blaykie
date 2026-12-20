@@ -17,6 +17,7 @@ import org.blaykie.nativeapp.docx.CitationItem
 import org.blaykie.nativeapp.session.EditOperation
 import org.blaykie.nativeapp.session.SessionRead
 import org.blaykie.nativeapp.session.SessionStore
+import org.blaykie.nativeapp.session.recoverableKeys
 import org.blaykie.nativeapp.zotero.ZoteroClient
 import org.blaykie.nativeapp.zotero.ZoteroItem
 import org.blaykie.nativeapp.zotero.ZoteroResult
@@ -134,6 +135,13 @@ class CitationFlowTest {
         val xml = restored.buildXml()
         assertTrue(xml.contains("First paper") && xml.contains("Other paper"))
         assertEquals(3, restored.citations().size)
+        assertFalse(xml.contains("group:555"))
+        val exported = temp.newFile("scoped.docx")
+        restored.export(exported)
+        val reimported = org.blaykie.nativeapp.docx.DocxProject(exported)
+        val missing = reimported.missingKeys()
+        assertEquals(2, missing.size)
+        assertTrue(missing.recoverableKeys().isEmpty())
         assertTrue(restored.undo())
         assertEquals(2, restored.presentKeys().size)
         assertTrue(restored.undo())
