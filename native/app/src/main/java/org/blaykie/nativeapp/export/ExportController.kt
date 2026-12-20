@@ -24,12 +24,13 @@ import org.blaykie.nativeapp.citation.searchMessage
 import org.blaykie.nativeapp.docx.DocxProject
 import org.blaykie.nativeapp.session.Session
 import org.blaykie.nativeapp.session.matchesExport
+import org.blaykie.nativeapp.session.recoverableKeys
 import org.blaykie.nativeapp.session.SessionRead
 import org.blaykie.nativeapp.session.SessionStore
 import org.blaykie.nativeapp.zotero.ZoteroClient
 import org.blaykie.nativeapp.zotero.ZoteroResult
 
-internal enum class ExportPhase { IDLE, PREPARING, FALLBACK, CHOOSE, WAITING, WRITING, DONE }
+internal enum class ExportPhase { IDLE, PREPARING, FALLBACK, REVIEW, CHOOSE, WAITING, WRITING, DONE }
 internal data class ExportState(
     val phase: ExportPhase = ExportPhase.IDLE, val line: String = "match", val name: String = "",
     val message: String = "", val needsKey: Boolean = false, val omitted: Int = 0,
@@ -71,7 +72,10 @@ internal class ExportController(private val context: Context, private val sessio
                     val project = read.project
                     if (cancelled) return@withContext Pair(null, "Lookup cancelled.")
                     var omitted = 0
-                    if (read.session.bibliography.enabled && project.missingKeys().isNotEmpty()) {
+                    val missing = if (read.session.bibliography.enabled) project.missingKeys() else emptySet()
+                    if (missing.isNotEmpty() && missing.recoverableKeys().isEmpty()) {
+                        omitted = missing.size
+                    } else if (missing.isNotEmpty()) {
                         val account = accounts.read() as? AccountRead.Present
                             ?: return@withContext Pair(null, "Some earlier citations need their references. Add your Zotero details first.")
                         val lookup = ZoteroClient(); client = lookup
@@ -94,14 +98,14 @@ internal class ExportController(private val context: Context, private val sessio
             else {
                 prepared = ready
                 if (selection == null) {
-                    mutable.value = mutable.value.copy(phase = ExportPhase.CHOOSE, omitted = ready.omitted, message = "Choose where to save the document.")
+                    mutable.value = mutable.value.copy(phase = ExportPhase.CHOOSE, omitted = ready.omitted, message = "Choose where to save the document.").reviewMissing()
                 } else {
                     try {
                         val file = File(File(context.cacheDir, CACHE_FOLDER), ready.name)
                         val details = requireNotNull(PlatformExportHook.prepare(ready.project, file, line, ready.omitted > 0 || !ready.session.bibliography.enabled, selection, ready.session.bibliography))
                         check(!cancelled) { "Export cancelled." }
                         prepared = ready.copy(details = details)
-                        mutable.value = mutable.value.copy(phase = ExportPhase.CHOOSE, omitted = ready.omitted, styleTitle = details.title, languageSummary = details.languageSummary, legacyCount = details.legacyCount, message = "Choose where to save the document.")
+                        mutable.value = mutable.value.copy(phase = ExportPhase.CHOOSE, omitted = ready.omitted, styleTitle = details.title, languageSummary = details.languageSummary, legacyCount = details.legacyCount, message = "Choose where to save the document.").reviewMissing()
                     } catch (e: Exception) {
                         if (token != preparationGeneration) return@launch
                         mutable.value = PlatformExportHook.preparationFailed(mutable.value)
@@ -121,7 +125,7 @@ internal class ExportController(private val context: Context, private val sessio
     }
     fun fallbackToApa() {
         if (mutable.value.phase != ExportPhase.FALLBACK || prepared == null) return
-        mutable.value = PlatformExportHook.chooseBuiltIn(mutable.value, prepared!!.omitted)
+        mutable.value = PlatformExportHook.chooseBuiltIn(mutable.value, prepared!!.omitted).reviewMissing()
         optionalSelection = false
     }
     fun cancelFallback() {
@@ -130,6 +134,14 @@ internal class ExportController(private val context: Context, private val sessio
         mutable.value = PlatformExportHook.cancelPreparation(mutable.value)
     }
     fun cancelLookup() { cancelled = true; client?.cancel() }
+    fun resolveMissing(proceed: Boolean) {
+        if (mutable.value.phase != ExportPhase.REVIEW || prepared == null) return
+        if (proceed) mutable.value = mutable.value.copy(phase = ExportPhase.CHOOSE, message = "Choose where to save the document.")
+        else {
+            prepared = null
+            mutable.value = ExportState(line = mutable.value.line, message = "Export cancelled.")
+        }
+    }
     fun chooserLaunched(): Boolean {
         if (mutable.value.phase != ExportPhase.CHOOSE) return false
         mutable.value = mutable.value.copy(phase = ExportPhase.WAITING)

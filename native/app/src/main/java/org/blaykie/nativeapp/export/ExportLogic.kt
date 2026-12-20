@@ -5,6 +5,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
 import org.blaykie.nativeapp.docx.DocxProject
+import org.blaykie.nativeapp.session.recoverableKeys
 import org.blaykie.nativeapp.docx.BibliographyOptions
 import org.blaykie.nativeapp.zotero.ZoteroClient
 import org.blaykie.nativeapp.zotero.ZoteroResult
@@ -36,8 +37,8 @@ internal fun sameDocument(source: String, target: String, sourceId: Pair<String,
     source == target || (sourceId != null && targetId != null && sourceId == targetId)
 internal fun recoverReferences(project: DocxProject, client: ZoteroClient, userId: Long, key: String,
                                groups: List<org.blaykie.nativeapp.zotero.ZoteroGroup> = emptyList()): ZoteroResult<Int> {
-    val missing = project.missingKeys().sorted()
-    if (missing.isEmpty()) return ZoteroResult.Success(0)
+    val missing = project.missingKeys().recoverableKeys()
+    if (missing.isEmpty()) return ZoteroResult.Success(project.missingKeys().size)
     // Item keys are only unique inside a library: personal library first, then each group.
     for (group in missing.chunked(200)) {
         when (val response = client.fetchItems(userId, key, group)) {
@@ -57,7 +58,7 @@ internal fun recoverReferences(project: DocxProject, client: ZoteroClient, userI
 private fun recoverFromGroups(project: DocxProject, client: ZoteroClient, userId: Long, key: String,
                               groups: List<org.blaykie.nativeapp.zotero.ZoteroGroup>): ZoteroResult<Int> {
     for (group in groups) {
-        val remaining = project.missingKeys().sorted()
+        val remaining = project.missingKeys().recoverableKeys()
         if (remaining.isEmpty()) break
         for (chunk in remaining.chunked(200)) {
             // A group this key cannot read (403) is skipped quietly, never an error.
@@ -65,7 +66,10 @@ private fun recoverFromGroups(project: DocxProject, client: ZoteroClient, userId
                 is ZoteroResult.Success -> project.registerItems(response.value.map { it.citationItem() })
                 is ZoteroResult.Cancelled -> return response
                 is ZoteroResult.RateLimited -> return response
-                else -> Unit
+                is ZoteroResult.InvalidKey, is ZoteroResult.EmptyLibrary -> Unit
+                is ZoteroResult.HttpError -> return response
+                is ZoteroResult.NetworkFailure -> return response
+                is ZoteroResult.MalformedJson -> return response
             }
         }
     }
@@ -80,15 +84,26 @@ private fun recoverFromGroups(project: DocxProject, client: ZoteroClient, userId
 internal fun recoverReferencesWithGroups(project: DocxProject, client: ZoteroClient, userId: Long, key: String): ZoteroResult<Int> {
     if (project.missingKeys().isEmpty()) return ZoteroResult.Success(0)
     val personal = recoverReferences(project, client, userId, key)
-    if (personal !is ZoteroResult.Success || project.missingKeys().isEmpty()) return personal
-    val groups = (client.groups(userId, key) as? ZoteroResult.Success)?.value ?: emptyList()
-    if (groups.isEmpty()) return personal
-    return recoverFromGroups(project, client, userId, key, groups)
+    if (personal !is ZoteroResult.Success || project.missingKeys().recoverableKeys().isEmpty()) return personal
+    return when (val groups = client.groups(userId, key)) {
+        is ZoteroResult.Success -> recoverFromGroups(project, client, userId, key, groups.value)
+        is ZoteroResult.EmptyLibrary, is ZoteroResult.InvalidKey -> personal
+        is ZoteroResult.HttpError -> groups
+        is ZoteroResult.NetworkFailure -> groups
+        is ZoteroResult.MalformedJson -> groups
+        is ZoteroResult.RateLimited -> groups
+        is ZoteroResult.Cancelled -> groups
+    }
 }
+
+internal fun ExportState.reviewMissing(): ExportState =
+    if (phase == ExportPhase.CHOOSE && omitted > 0)
+        copy(phase = ExportPhase.REVIEW, message = "Some references could not be matched.")
+    else this
 
 internal fun mayStartExport(phase: ExportPhase): Boolean = phase == ExportPhase.IDLE || phase == ExportPhase.DONE
 internal fun shouldCancelOptionalExport(optional: Boolean, phase: ExportPhase): Boolean =
-    optional && phase in setOf(ExportPhase.PREPARING, ExportPhase.FALLBACK, ExportPhase.CHOOSE, ExportPhase.WAITING)
+    optional && phase in setOf(ExportPhase.PREPARING, ExportPhase.FALLBACK, ExportPhase.REVIEW, ExportPhase.CHOOSE, ExportPhase.WAITING)
 
 internal class SourceDestinationConflict : IllegalArgumentException()
 internal fun writeVerifiedExport(project: DocxProject, file: File, line: String, allowMissing: Boolean, sameSource: Boolean, beforeCopy: () -> Unit, destination: () -> OutputStream, options: BibliographyOptions = BibliographyOptions()) {

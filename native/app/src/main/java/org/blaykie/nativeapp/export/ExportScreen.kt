@@ -118,6 +118,16 @@ internal fun ExportScreen(project: DocxProject, state: ExportState, controller: 
             }
         }
     }
+    if (state.phase == ExportPhase.REVIEW) {
+        AlertDialog(
+            onDismissRequest = { controller.resolveMissing(false) },
+            title = { Text("Export with unmatched references?") },
+            text = { Text("Could not match " + documentCount(state.omitted, "reference") +
+                " to a unique source. The bibliography may be incomplete or out of date. Cancel to check your library or reopen the original session.") },
+            confirmButton = { TextButton(onClick = { controller.resolveMissing(true) }) { Text("Export anyway") } },
+            dismissButton = { TextButton(onClick = { controller.resolveMissing(false) }) { Text("Cancel") } },
+        )
+    }
     PlatformExportHook.Fallback(state, controller::fallbackToApa, controller::cancelFallback)
 }
 

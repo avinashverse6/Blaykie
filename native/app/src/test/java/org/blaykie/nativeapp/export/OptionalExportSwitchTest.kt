@@ -4,8 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OptionalExportSwitchTest {
+    @Test fun omissionsRequireAChoiceBeforeOpeningThePicker() {
+        val state = ExportState(phase = ExportPhase.CHOOSE)
+        assertEquals(state, state.reviewMissing())
+        val prompt = state.copy(omitted = 1).reviewMissing()
+        assertEquals(ExportPhase.REVIEW, prompt.phase)
+        assertFalse(mayStartExport(prompt.phase))
+        assertFalse(prompt.canShare)
+    }
+
     @Test fun disablingOnlyCancelsPendingOptionalWork() {
-        for (phase in listOf(ExportPhase.PREPARING, ExportPhase.FALLBACK, ExportPhase.CHOOSE, ExportPhase.WAITING)) {
+        for (phase in listOf(ExportPhase.PREPARING, ExportPhase.FALLBACK, ExportPhase.REVIEW, ExportPhase.CHOOSE, ExportPhase.WAITING)) {
             assertTrue(shouldCancelOptionalExport(true, phase))
             assertFalse(shouldCancelOptionalExport(false, phase))
         }
