@@ -50,6 +50,34 @@ class EditingRegressionTest {
         assertEquals(marked, p.blockText(0))
     }
 
+    @Test fun correctingProtectedTextPreservesEarlierAndLaterTypingStyles() {
+        val p = project()
+        p.insertCitation(0, 0, 0, listOf(CitationItem("ABCD2345", "Sample", listOf(CitationAuthor("A", "Roy")), "2024")))
+        val marked = p.blockText(0)
+        val before = TextPatch(0, 0, "X", mapOf(WordTool.Bold to "1"))
+        val end = marked.length + 1
+        val refused = listOf(before, TextPatch(end - 1, end, ""))
+        val source = p.paragraphMarkup(0)
+        assertNull(correctedDraftPatches(source, "X" + marked.dropLast(1), refused))
+        val after = TextPatch(end, end, "Y", mapOf(WordTool.Italic to "1"))
+        val changes = refused + TextPatch(end - 1, end - 1, marked.takeLast(1)) + after
+        val text = "X${marked}Y"
+        val corrected = correctedDraftPatches(source, text, changes)!!
+        assertEquals(listOf(before, after), corrected)
+        val composing = refused + after.copy(start = end - 1, end = end - 1, text = marked.takeLast(1) + "Y")
+        assertEquals(corrected, correctedDraftPatches(source, text, composing))
+        p.applyTextEdit(0, text, corrected)
+        val runs = Paragraph(p.paragraphMarkup(0)).segments
+        assertTrue(runs.any { it.text == "X" && "<w:b " in it.rpr })
+        assertTrue(runs.any { it.text == "Y" && "<w:i " in it.rpr })
+        assertEquals(1, p.citations().size)
+        assertTrue(p.undo())
+        assertEquals(marked, p.blockText(0))
+        val complete = refused + TextPatch(1, end - 1, "")
+        p.applyTextEdit(0, "X", correctedDraftPatches(source, "X", complete)!!)
+        assertTrue(p.citations().isEmpty())
+    }
+
     @Test fun replacingACitationDoesNotLeaveOrdinaryTextInsideItsBookmark() {
         val p = project()
         p.insertCitation(0, 0, 0, listOf(CitationItem("ABCD2345", "Sample", listOf(CitationAuthor("A", "Roy")), "2024")))

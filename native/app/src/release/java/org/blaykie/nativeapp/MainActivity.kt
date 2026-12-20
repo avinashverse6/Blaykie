@@ -105,6 +105,8 @@ import org.blaykie.nativeapp.docx.WordTool
 import org.blaykie.nativeapp.docx.characterStyle
 import org.blaykie.nativeapp.docx.inputPatch
 import org.blaykie.nativeapp.docx.appendPatch
+import org.blaykie.nativeapp.docx.correctedDraftPatches
+import org.blaykie.nativeapp.docx.draftPatches
 import org.blaykie.nativeapp.docx.DocxProject
 import org.blaykie.nativeapp.docx.NotEditable
 import org.blaykie.nativeapp.session.*
@@ -271,7 +273,6 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     // the shared FocusRequester lives here and both entry paths feed `field`.
     val editorFocus = remember { FocusRequester() }
     var typing by rememberSaveable { mutableStateOf<Map<WordTool, String>>(emptyMap()) }
-    var rejectedDraft by remember { mutableStateOf(false) }
     var printBarBlock by remember { mutableStateOf<Int?>(null) }
     var sheetWasOpen by remember { mutableStateOf(false) }
     // The draft text is already persisted in the session; save only its selection in
@@ -359,11 +360,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
     fun syncEditor(keepDraft: Boolean): Boolean {
         val p = project ?: return false
         val s = session ?: return false
-        val draft = s.draft ?: return true
-        return try {
+        val pending = s.draft ?: return true
+        fun commitDraft(draft: Draft): Boolean {
             val changed = p.applyTextEdit(draft.block, field.text, draft.patches)
             val updated = s.copy(edits = if (changed) s.edits + EditOperation(draft.block, field.text, patches = draft.patches) else s.edits, draft = if (keepDraft) Draft(draft.block, field.text) else null)
-            if (!persist(updated)) { if (changed) p.undo(); false }
+            return if (!persist(updated)) { if (changed) p.undo(); false }
             else {
                 if (changed) mobile.changed(draft.block)
                 if (!keepDraft) {
@@ -373,13 +374,19 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                     typing = emptyMap()
                     mobile.bodyRange = null
                 }
-                rejectedDraft = false
                 message = ""
                 true
             }
+        }
+        return try {
+            try {
+                commitDraft(pending)
+            } catch (refusal: NotEditable) {
+                val corrected = correctedDraftPatches(p.paragraphMarkup(pending.block), field.text, pending.patches)
+                    ?: throw refusal
+                commitDraft(pending.copy(patches = corrected))
+            }
         } catch (error: NotEditable) {
-            // Never overwrite valid unsaved text when a different edit touched a protected run.
-            rejectedDraft = true
             message = error.message?.take(100) ?: "That edit touches protected content."
             false
         }
@@ -501,9 +508,8 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         selectionStart = field.selection.start; selectionEnd = field.selection.end
         if (text != old) session?.draft?.let { draft -> session?.let { current ->
             val patch = inputPatch(old, text, fieldBefore.min, fieldBefore.max, field.selection.end).copy(style = typing)
-            // Old drafts and a user-corrected refusal have no reliable edit sequence.
-            val patches = if (rejectedDraft || (draft.patches.isEmpty() && old != project?.blockText(draft.block)))
-                emptyList() else draft.patches.appendPatch(patch)
+            val previous = draft.patches.ifEmpty { draftPatches(project?.blockText(draft.block) ?: old, old) }
+            val patches = previous.appendPatch(patch)
             val updated = current.copy(draft = draft.copy(text = text, patches = patches))
             writer.redoHistory.clear()
             session = updated

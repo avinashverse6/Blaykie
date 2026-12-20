@@ -58,6 +58,53 @@ internal fun withStyleProperties(base: String, style: Map<WordTool, String>, tex
         runProperties(result, WordEdit(tool, 0, 0, value), text)
     }
 
+/** Older session files contain plain draft text without a list of replacements. */
+internal fun draftPatches(original: String, draft: String) =
+    textChanges(original, draft).asReversed().map { TextPatch(it.start, it.end, it.text) }
+
+/**
+ * Only called after normal application was refused. A partial citation deletion followed
+ * by a correction must not erase the styles of unrelated typing. Replay the valid prefix,
+ * skip an exactly reversed sequence, and keep the remaining IME offsets intact. If the
+ * user completed a replacement instead, revalidate its net effect against the same XML.
+ */
+internal fun correctedDraftPatches(source: String, expected: String, patches: List<TextPatch>): List<TextPatch>? {
+    if (patches.size < 2) return null
+    val result = mutableListOf<TextPatch>()
+    var xml = source
+    var accepted = Paragraph(xml).text
+    var pending = accepted
+    var refused: TextPatch? = null
+    for (patch in patches) {
+        if (patch.start !in 0..patch.end || patch.end > pending.length) return null
+        // Never join unrelated edits across an intervening protected object.
+        val prior = refused
+        if (prior != null && (patch.end < prior.start || patch.start > prior.start + prior.text.length)) return null
+        pending = pending.replaceRange(patch.start, patch.end, patch.text)
+        if (prior != null && pending == accepted) {
+            refused = null
+            continue
+        }
+        // A correction may also be coalesced with the next word by the keyboard.
+        val candidate = if (prior == null) patch else {
+            val start = minOf(prior.start, patch.start)
+            val end = maxOf(prior.end, patch.end + (prior.end - prior.start) - prior.text.length)
+            val replacement = pending.substring(start, pending.length - (accepted.length - end))
+            val change = inputPatch(accepted.substring(start, end), replacement)
+            TextPatch(start + change.start, start + change.end, change.text, patch.style)
+        }
+        try {
+            xml = editedText(xml, pending, listOf(candidate)).xml
+            result += candidate
+            accepted = pending
+            refused = null
+        } catch (_: NotEditable) {
+            refused = candidate
+        }
+    }
+    return result.takeIf { refused == null && accepted == expected && it.size < patches.size }
+}
+
 internal data class EditedText(val xml: String, val removed: Int, val added: Int)
 
 internal fun editedText(source: String, expected: String, patches: List<TextPatch>): EditedText {
