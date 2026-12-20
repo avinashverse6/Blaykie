@@ -13,6 +13,12 @@ class OptionalExportSwitchTest {
         assertFalse(prompt.canShare)
     }
 
+    @Test fun cancellationKeepsLineSettingAndClearsStaleProcessorDetails() {
+        val pending = ExportState(phase = ExportPhase.PREPARING, line = "double",
+            languageSummary = "English", styleTitle = "Earlier", omitted = 2)
+        assertEquals(ExportState(line = "double", message = "Export cancelled."), pending.cancelledExport())
+    }
+
     @Test fun disablingOnlyCancelsPendingOptionalWork() {
         for (phase in listOf(ExportPhase.PREPARING, ExportPhase.FALLBACK, ExportPhase.REVIEW, ExportPhase.CHOOSE, ExportPhase.WAITING)) {
             assertTrue(shouldCancelOptionalExport(true, phase))

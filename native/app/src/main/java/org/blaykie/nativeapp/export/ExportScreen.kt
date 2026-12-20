@@ -65,7 +65,7 @@ internal fun ExportScreen(project: DocxProject, state: ExportState, controller: 
                         color = if (state.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                 }
                 if (!idle && state.phase != ExportPhase.FALLBACK) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (state.phase == ExportPhase.PREPARING) TextButton(onClick = controller::cancelLookup) { Text("Cancel lookup") }
+                if (state.phase == ExportPhase.PREPARING) TextButton(onClick = controller::cancelLookup) { Text("Cancel export") }
                 if (state.needsKey) OutlinedButton(onClick = onAddKey) { Text("Add Zotero key") }
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

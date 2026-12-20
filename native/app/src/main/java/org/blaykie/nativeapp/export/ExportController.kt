@@ -9,7 +9,9 @@ import androidx.lifecycle.ViewModelProvider
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -37,13 +39,12 @@ internal data class ExportState(
     val isError: Boolean = false,
     val shareFile: File? = null, val styleTitle: String = "", val legacyCount: Int = 0, val languageSummary: String = "",
 ) { override fun toString() = "ExportState(redacted)" }
-private data class Prepared(val store: SessionStore, val project: DocxProject, val session: Session, val sourceUri: String, val name: String, val omitted: Int, val details: ExportDetails? = null)
+private data class Prepared(val store: SessionStore, val project: DocxProject, val session: Session, val sourceUri: String, val file: File, val omitted: Int, val details: ExportDetails? = null)
 internal class ExportController(private val context: Context, private val sessions: SessionStore, private val accounts: AccountStore) : ViewModel() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutable = MutableStateFlow(ExportState())
     val state: StateFlow<ExportState> = mutable
-    @Volatile private var client: ZoteroClient? = null
-    @Volatile private var cancelled = false
+    private var client: ZoteroClient? = null
     private var prepared: Prepared? = null
     private var preparationJob: Job? = null
     private var preparationGeneration = 0
@@ -51,7 +52,7 @@ internal class ExportController(private val context: Context, private val sessio
     fun setLine(line: String) { if (mutable.value.phase in setOf(ExportPhase.IDLE, ExportPhase.DONE)) mutable.value = mutable.value.copy(line = line) }
     fun begin(session: Session, selection: ProcessorSelection? = null, showOptionalSummary: Boolean = true, store: SessionStore = sessions) {
         if (!mayStartExport(mutable.value.phase)) return
-        cancelled = false; prepared = null
+        prepared = null
         val token = ++preparationGeneration
         optionalSelection = selection != null
         val line = mutable.value.line
@@ -70,7 +71,7 @@ internal class ExportController(private val context: Context, private val sessio
                         return@withContext Pair(null, "Document changed. Return to the document and finish editing before exporting.")
                     }
                     val project = read.project
-                    if (cancelled) return@withContext Pair(null, "Lookup cancelled.")
+                    ensureActive()
                     var omitted = 0
                     val missing = if (read.session.bibliography.enabled) project.missingKeys() else emptySet()
                     if (missing.isNotEmpty() && missing.recoverableKeys().isEmpty()) {
@@ -78,34 +79,42 @@ internal class ExportController(private val context: Context, private val sessio
                     } else if (missing.isNotEmpty()) {
                         val account = accounts.read() as? AccountRead.Present
                             ?: return@withContext Pair(null, "Some earlier citations need their references. Add your Zotero details first.")
-                        val lookup = ZoteroClient(); client = lookup
-                        if (cancelled) lookup.cancel()
+                        val lookup = ZoteroClient()
+                        // Register on the same dispatcher as Cancel. A retired job cannot
+                        // replace the client of a newer export.
+                        withContext(Dispatchers.Main.immediate) { client = lookup }
                         when (val response = recoverReferencesWithGroups(project, lookup, account.account.verified.userId, account.account.key)) {
                             is ZoteroResult.Success -> omitted = response.value
                             is ZoteroResult.Cancelled -> return@withContext Pair(null, "Lookup cancelled.")
                             else -> return@withContext Pair(null, searchMessage(response))
                         }
-                        client = null
                     }
-                    if (cancelled) return@withContext Pair(null, "Lookup cancelled.")
-                    Pair(Prepared(store, project, read.session, session.uri, exportName(session.fileName), omitted), "")
-                } catch (e: Exception) { Pair(null, exportError(e, stage)) }
+                    ensureActive()
+                    stage = FailureStage.PRIVATE
+                    val file = newExportFile(context.cacheDir, exportName(session.fileName))
+                    Pair(Prepared(store, project, read.session, session.uri, file, omitted), "")
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { Pair(null, exportError(e, stage)) }
             }
             if (token != preparationGeneration) return@launch
             client = null
             val ready = result.first
-            if (ready == null) mutable.value = mutable.value.copy(phase = ExportPhase.IDLE, message = result.second, isError = !cancelled, needsKey = result.second.startsWith("Some earlier citations"))
+            if (ready == null) mutable.value = mutable.value.copy(phase = ExportPhase.IDLE, message = result.second, isError = true, needsKey = result.second.startsWith("Some earlier citations"))
             else {
                 prepared = ready
                 if (selection == null) {
                     mutable.value = mutable.value.copy(phase = ExportPhase.CHOOSE, omitted = ready.omitted, message = "Choose where to save the document.").reviewMissing()
                 } else {
                     try {
-                        val file = File(File(context.cacheDir, CACHE_FOLDER), ready.name)
+                        val file = ready.file
                         val details = requireNotNull(PlatformExportHook.prepare(ready.project, file, line, ready.omitted > 0 || !ready.session.bibliography.enabled, selection, ready.session.bibliography))
-                        check(!cancelled) { "Export cancelled." }
+                        ensureActive()
                         prepared = ready.copy(details = details)
                         mutable.value = mutable.value.copy(phase = ExportPhase.CHOOSE, omitted = ready.omitted, styleTitle = details.title, languageSummary = details.languageSummary, legacyCount = details.legacyCount, message = "Choose where to save the document.").reviewMissing()
+                    } catch (e: CancellationException) {
+                        // A processor can cancel independently of the export job.
+                        ensureActive()
+                        if (token == preparationGeneration) stopPreparation()
                     } catch (e: Exception) {
                         if (token != preparationGeneration) return@launch
                         mutable.value = PlatformExportHook.preparationFailed(mutable.value)
@@ -117,11 +126,14 @@ internal class ExportController(private val context: Context, private val sessio
     /** Drop an optional preparation or chooser if that feature is switched off. */
     fun disableOptionalExport() {
         if (!shouldCancelOptionalExport(optionalSelection, mutable.value.phase)) return
+        stopPreparation()
+    }
+    private fun stopPreparation() {
         preparationGeneration++
-        cancelled = true; client?.cancel(); preparationJob?.cancel(); preparationJob = null
+        preparationJob?.cancel(); preparationJob = null
+        client?.cancel(); client = null
         optionalSelection = false; prepared = null
-        mutable.value = mutable.value.copy(phase = ExportPhase.IDLE, message = "Export cancelled.",
-            styleTitle = "", legacyCount = 0, languageSummary = "")
+        mutable.value = mutable.value.cancelledExport()
     }
     fun fallbackToApa() {
         if (mutable.value.phase != ExportPhase.FALLBACK || prepared == null) return
@@ -133,7 +145,9 @@ internal class ExportController(private val context: Context, private val sessio
         prepared = null
         mutable.value = PlatformExportHook.cancelPreparation(mutable.value)
     }
-    fun cancelLookup() { cancelled = true; client?.cancel() }
+    fun cancelLookup() {
+        if (mutable.value.phase == ExportPhase.PREPARING) stopPreparation()
+    }
     fun resolveMissing(proceed: Boolean) {
         if (mutable.value.phase != ExportPhase.REVIEW || prepared == null) return
         if (proceed) mutable.value = mutable.value.copy(phase = ExportPhase.CHOOSE, message = "Choose where to save the document.")
@@ -160,7 +174,7 @@ internal class ExportController(private val context: Context, private val sessio
                 var stage = FailureStage.PRIVATE
                 var outputOpened = false
                 val savedName = try { context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } } catch (_: Exception) { null }
-                val destinationName = savedName?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: work.name
+                val destinationName = savedName?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: work.file.name
                 try {
                     val source = Uri.parse(work.sourceUri)
                     fun identity(value: Uri): Pair<String, String>? = try {
@@ -168,7 +182,7 @@ internal class ExportController(private val context: Context, private val sessio
                     } catch (_: Exception) { null }
                     val sameSource = sameDocument(source.toString(), uri.toString(), identity(source), identity(uri))
                     if (uri.scheme != ContentResolver.SCHEME_CONTENT) return@withContext Pair(null, "The destination is not writable.")
-                    val file = File(File(context.cacheDir, CACHE_FOLDER), work.name)
+                    val file = work.file
                     val preparedFile = work.details?.file
                     if (preparedFile != null) {
                         if (sameSource) throw SourceDestinationConflict()
@@ -204,7 +218,7 @@ internal class ExportController(private val context: Context, private val sessio
     }
     fun message(value: String) { mutable.value = mutable.value.copy(message = value, isError = true) }
     fun reset() { if (mutable.value.phase in setOf(ExportPhase.IDLE, ExportPhase.DONE)) { prepared = null; mutable.value = ExportState() } }
-    override fun onCleared() { client?.cancel(); scope.cancel() }
+    override fun onCleared() { scope.cancel(); client?.cancel() }
     class Factory(private val context: Context, private val sessions: SessionStore, private val accounts: AccountStore) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T = ExportController(context.applicationContext, sessions, accounts) as T
     }

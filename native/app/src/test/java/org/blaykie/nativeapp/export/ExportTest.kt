@@ -262,6 +262,21 @@ class ExportTest {
         assertTrue(mayStartExport(ExportPhase.IDLE)); assertTrue(mayStartExport(ExportPhase.DONE))
         for (phase in listOf(ExportPhase.PREPARING, ExportPhase.CHOOSE, ExportPhase.WAITING, ExportPhase.WRITING)) assertFalse(mayStartExport(phase))
     }
+    @Test fun sharePathsAreUniqueAndStaleCopiesExpire() {
+        cleanExportCache(temp.root)
+        val first = newExportFile(temp.root, "Paper.docx").apply { writeText("old") }
+        cleanExportCache(temp.root)
+        val next = newExportFile(temp.root, "Paper.docx").apply { writeText("new") }
+        assertNotEquals(first, next)
+        assertEquals("old", first.readText())
+        assertEquals(first.name, next.name)
+        assertTrue(first.parentFile!!.setLastModified(1000))
+        cleanExportCache(temp.root)
+        assertFalse(first.exists())
+        assertEquals("new", next.readText())
+        assertThrows(IllegalArgumentException::class.java) { newExportFile(temp.root, "../Paper.docx") }
+    }
+
     @Test fun cleanupConfinedToShareFolder() {
         val other = File(temp.root, "keep.txt").apply { writeText("keep") }
         cleanExportCache(temp.root); val folder = File(temp.root, CACHE_FOLDER)

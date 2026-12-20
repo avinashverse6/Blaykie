@@ -22,8 +22,27 @@ internal fun exportName(name: String): String {
 internal fun cleanExportCache(cache: File) {
     val folder = File(cache, CACHE_FOLDER)
     if (folder.exists()) check(folder.isDirectory && folder.canonicalFile == File(cache.canonicalFile, CACHE_FOLDER))
-    folder.listFiles()?.forEach { if (it.isFile) check(it.delete()) }
-    check(folder.isDirectory || folder.mkdirs())
+    check(folder.isDirectory || folder.mkdirs() || folder.isDirectory)
+    val entries = folder.listFiles().orEmpty()
+    // Pre-isolation versions shared flat files directly from the root.
+    entries.filter { it.isFile }.forEach { it.delete() }
+    val expiry = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+    entries.filter { it.isDirectory && it.name.startsWith("copy-") &&
+        it.canonicalFile == File(folder.canonicalFile, it.name) }
+        .sortedByDescending { it.lastModified() }.forEachIndexed { index, dir ->
+            if (index >= 4 || dir.lastModified() < expiry) {
+                dir.listFiles()?.filter { it.isFile }?.forEach { it.delete() }
+                dir.delete()
+            }
+        }
+}
+
+/** Keep the display name but never reuse a FileProvider URI for another document. */
+internal fun newExportFile(cache: File, name: String): File {
+    require(name.isNotBlank() && name == File(name).name && name != "." && name != "..")
+    val folder = File(File(cache, CACHE_FOLDER), "copy-" + java.util.UUID.randomUUID())
+    check(folder.mkdir())
+    return File(folder, name)
 }
 internal enum class FailureStage { SOURCE, DESTINATION, PRIVATE }
 internal fun exportError(error: Throwable, stage: FailureStage): String {
@@ -95,6 +114,8 @@ internal fun recoverReferencesWithGroups(project: DocxProject, client: ZoteroCli
         is ZoteroResult.Cancelled -> groups
     }
 }
+
+internal fun ExportState.cancelledExport() = ExportState(line = line, message = "Export cancelled.")
 
 internal fun ExportState.reviewMissing(): ExportState =
     if (phase == ExportPhase.CHOOSE && omitted > 0)
