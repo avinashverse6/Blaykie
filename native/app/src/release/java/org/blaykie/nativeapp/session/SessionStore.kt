@@ -22,7 +22,10 @@ import org.blaykie.nativeapp.docx.CitationOptions
     val patches: List<TextPatch> = emptyList(),
 )
 @Serializable data class Draft(val block: Int, val text: String, val patches: List<TextPatch> = emptyList())
-@Serializable data class Session(val uri: String, val fileName: String, val sourceName: String, val edits: List<EditOperation> = emptyList(), val draft: Draft? = null, val version: Int = 1, val bibliography: BibliographyOptions = BibliographyOptions())
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@Serializable data class Session(val uri: String, val fileName: String, val sourceName: String, val edits: List<EditOperation> = emptyList(), val draft: Draft? = null, val version: Int = 1,
+    // Distinguish an explicit reset from an old journal that only had index settings.
+    @kotlinx.serialization.EncodeDefault val bibliography: BibliographyOptions = BibliographyOptions())
 sealed class SessionRead {
     data class Ready(val session: Session, val project: DocxProject) : SessionRead()
     object Missing : SessionRead()
@@ -100,6 +103,10 @@ class SessionStore(private val root: File, private val workingDocx: File? = null
             SessionRead.Ready(session, project)
         } catch (_: Exception) { SessionRead.Invalid }
     }
+    // Called only on a conflict with an older non-default index.
+    @Synchronized internal fun missingBibliographyField(): Boolean =
+        "bibliography" !in (json.parseToJsonElement(metadata.readText()) as kotlinx.serialization.json.JsonObject)
+
     @Synchronized fun save(session: Session) {
         require(source(session.sourceName).isFile)
         root.mkdirs()

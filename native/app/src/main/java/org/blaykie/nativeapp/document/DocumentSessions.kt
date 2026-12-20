@@ -24,9 +24,17 @@ internal fun DocumentRepository.openDocument(id: String): OpenDocument? {
     val document = load(id) ?: return null
     val store = document.sessionStore()
     val ready = store.read() as? SessionRead.Ready ?: return null
-    val session = ready.session.copy(fileName = document.state.displayName, bibliography = document.state.bibliography)
+    // The document list is a secondary index. Its write can fail independently of
+    // the journal. Only consult it for older journals without a bibliography field.
+    val indexed = document.state.bibliography
+    val saved = ready.session.bibliography
+    val legacy = saved != indexed && saved == org.blaykie.nativeapp.docx.BibliographyOptions() &&
+        store.missingBibliographyField()
+    val session = ready.session.copy(fileName = document.state.displayName,
+        bibliography = if (legacy) indexed else saved)
     if (session != ready.session) store.save(session)
-    return OpenDocument(id, store, ready.copy(session = session), document.state)
+    return OpenDocument(id, store, ready.copy(session = session),
+        document.state.copy(bibliography = session.bibliography))
 }
 
 private fun StoredDocument.sessionStore() = SessionStore(checkNotNull(workingDocx.parentFile), workingDocx)

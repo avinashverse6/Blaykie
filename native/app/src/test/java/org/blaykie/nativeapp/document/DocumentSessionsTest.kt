@@ -104,6 +104,18 @@ class DocumentSessionsTest {
         assertEquals(BibliographyOptions(), repo.openDocument(doc.id)!!.ready.session.bibliography)
     }
 
+    @Test fun oldIndexOnlyBibliographyMigratesOnce() {
+        val repo = DocumentRepository(temp.newFolder())
+        val doc = docx("Body").use { repo.importDocument("content://docs/old", "Old.docx", it) }
+        val old = BibliographyOptions(enabled = false)
+        repo.saveState(doc.id, doc.state.copy(bibliography = old))
+        val journal = File(repo.load(doc.id)!!.workingDocx.parentFile, "session.json")
+        journal.writeText("""{"uri":"content://docs/old","fileName":"Old.docx","sourceName":"${doc.ready.session.sourceName}","version":2}""")
+        assertEquals(old, repo.openDocument(doc.id)!!.ready.session.bibliography)
+        repo.saveState(doc.id, doc.state)
+        assertEquals(old, repo.openDocument(doc.id)!!.ready.session.bibliography)
+    }
+
     @Test fun olderStateWithoutResumeFieldsUsesDefaults() {
         val repository = DocumentRepository(temp.newFolder())
         val document = docx("First text").use { repository.importDocument("content://docs/old", "Old.docx", it) }
