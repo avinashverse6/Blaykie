@@ -29,6 +29,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import org.blaykie.nativeapp.csl.CslWebViewHost
 import org.blaykie.nativeapp.csl.CslHostState
 import org.blaykie.nativeapp.csl.CitationItemToCsl
@@ -89,6 +90,27 @@ private class StyleController(context: Context) : ViewModel() {
     private var operationJob: Job? = null
     private var generation = 0
     private var importsEnabled = false
+    private var inventoryVersion = 0
+
+    private fun beginInventoryChange() {
+        inventoryVersion++
+        operationJob?.cancel()
+    }
+
+    // A session can activate while Settings is still importing a file. Read styles
+    // and locales together, and retry if a mutation overlapped the disk read.
+    private suspend fun inventory(): Pair<List<StyleChoice>, List<LocaleMetadata>> {
+        while (true) {
+            state.first { !it.importing }
+            val version = inventoryVersion
+            val imports = importsEnabled
+            val snapshot = withContext(Dispatchers.IO) {
+                styleChoices(StyleRegistry.load({ app.assets.open(it) }, if (imports) File(app.filesDir, "styles") else null)) to
+                    if (imports) LocaleImportStore(File(app.filesDir, "locales")).list() else emptyList()
+            }
+            if (version == inventoryVersion && imports == importsEnabled) return snapshot
+        }
+    }
 
     fun setEnabled(enabled: Boolean, imports: Boolean = enabled) {
         if (gate.enabled == enabled && importsEnabled == imports) return
@@ -126,11 +148,7 @@ private class StyleController(context: Context) : ViewModel() {
         state.value = state.value.copy(preparing = styleId != null, ready = false, message = fallbackMessage, failedStyle = null, failedLanguage = null, requestedLanguage = null)
         job = scope.launch {
             try {
-                val choices = withContext(Dispatchers.IO) {
-                    styleChoices(StyleRegistry.load({ app.assets.open(it) }, if (importsEnabled) File(app.filesDir, "styles") else null))
-                }
-                if (token != generation) return@launch
-                val locales = withContext(Dispatchers.IO) { if (importsEnabled) LocaleImportStore(File(app.filesDir, "locales")).list() else emptyList() }
+                val (choices, locales) = inventory()
                 if (token != generation) return@launch
                 state.value = state.value.copy(choices = choices, locales = locales)
                 val option = choices.singleOrNull { it.id == styleId && it.disabledReason == null }
@@ -203,10 +221,7 @@ private class StyleController(context: Context) : ViewModel() {
         operationJob?.cancel()
         operationJob = scope.launch {
             try {
-                val (choices, locales) = withContext(Dispatchers.IO) {
-                    styleChoices(StyleRegistry.load({ app.assets.open(it) }, if (importsEnabled) File(app.filesDir, "styles") else null)) to
-                        if (importsEnabled) LocaleImportStore(File(app.filesDir, "locales")).list() else emptyList()
-                }
+                val (choices, locales) = inventory()
                 if (gate.enabled) state.value = state.value.copy(choices = choices, locales = locales)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (gate.enabled) state.value = state.value.copy(message = "Could not load styles or languages.") }
@@ -214,6 +229,7 @@ private class StyleController(context: Context) : ViewModel() {
     }
     fun importStyle(uri: Uri) {
         if (!gate.enabled || !importsEnabled || state.value.importing) return
+        beginInventoryChange()
         state.value = state.value.copy(importing = true, message = "Importing style…")
         previewJob = scope.launch {
             try {
@@ -252,6 +268,7 @@ private class StyleController(context: Context) : ViewModel() {
     }
     fun importLocale(uri: Uri) {
         if (!gate.enabled || !importsEnabled || state.value.importing) return
+        beginInventoryChange()
         state.value = state.value.copy(importing = true, message = "Importing language…")
         operationJob = scope.launch {
             try {
@@ -271,6 +288,7 @@ private class StyleController(context: Context) : ViewModel() {
     }
     fun removeLocale(locale: LocaleMetadata) {
         if (!gate.enabled || !importsEnabled || state.value.importing) return
+        beginInventoryChange()
         state.value = state.value.copy(importing = true)
         operationJob = scope.launch {
             try {
@@ -297,6 +315,7 @@ private class StyleController(context: Context) : ViewModel() {
     fun removeStyle(choice: StyleChoice) {
         val asset = choice.asset ?: return
         if (!gate.enabled || !importsEnabled || choice.source != StyleSource.PRIVATE || state.value.importing) return
+        beginInventoryChange()
         state.value = state.value.copy(importing = true)
         operationJob = scope.launch {
             try {
