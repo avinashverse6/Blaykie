@@ -141,6 +141,13 @@ internal fun formatChange(tool: WordTool, value: String, selection: TextRange, l
     if (selection.collapsed && !tool.characterStyle) WordEdit(tool, 0, length, value)
     else WordEdit(tool, selection.min, selection.max, value)
 
+// These actions leave the insertion style alone, even when the paragraph is still empty.
+internal fun keepTypingStyle(tool: WordTool?) = when (tool) {
+    WordTool.Break, WordTool.Alignment, WordTool.Spacing, WordTool.ListStyle,
+    WordTool.Layout, WordTool.Header, WordTool.Footer, WordTool.PageNumber -> true
+    else -> false
+}
+
 internal fun keepRibbonOpen(tool: WordTool?) = when (tool) {
     null, WordTool.Join, WordTool.Break, WordTool.Picture, WordTool.InsertTable, WordTool.EditTable, WordTool.Replace -> false
     else -> true

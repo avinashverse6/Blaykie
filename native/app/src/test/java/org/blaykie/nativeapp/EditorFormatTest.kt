@@ -108,6 +108,12 @@ class EditorFormatTest {
     }
 
     @Test fun styleChangesKeepToolsVisibleAndContentEditsRestoreKeyboard() {
+        assertTrue(keepTypingStyle(WordTool.Alignment))
+        assertTrue(keepTypingStyle(WordTool.Spacing))
+        assertTrue(keepTypingStyle(WordTool.Break))
+        assertTrue(keepTypingStyle(WordTool.Layout))
+        assertFalse(keepTypingStyle(WordTool.Replace))
+        assertFalse(keepTypingStyle(null))
         assertTrue(keepRibbonOpen(WordTool.Font))
         assertTrue(keepRibbonOpen(WordTool.Alignment))
         assertTrue(keepRibbonOpen(WordTool.Bold))

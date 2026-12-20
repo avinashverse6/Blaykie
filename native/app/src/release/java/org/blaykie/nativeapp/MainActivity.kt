@@ -434,7 +434,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
             val local = if (across == null) selection else TextRange(across.range.min)
             val result = changeWordDocument(p, current, across?.first ?: block, change, local, ::persist)
             if (across == null || change?.tool?.characterStyle != true) mobile.bodyRange = null
-            if (change?.tool != WordTool.Break) typing = emptyMap()
+            if (!keepTypingStyle(change?.tool)) typing = emptyMap()
             field = TextFieldValue(p.blockText(result.block), result.range)
             selectionBlock = result.block
             selectionStart = result.range.start

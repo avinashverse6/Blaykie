@@ -95,7 +95,8 @@ private val highlightColors = mapOf("black" to 0x000000, "blue" to 0x0000ff, "cy
 
 private fun runFormat(properties: Element?, indic: Boolean = false): RunFormat {
     val fonts = properties.get("rFonts")
-    return RunFormat(properties.enabled("b"), properties.enabled("i"), properties.enabled("u"),
+    fun emphasis(name: String) = (if (indic) properties.enabled(name + "Cs") else null) ?: properties.enabled(name)
+    return RunFormat(emphasis("b"), emphasis("i"), properties.enabled("u"),
         (if (indic) fonts.attr("cs") else null) ?: fonts.attr("ascii") ?: fonts.attr("hAnsi") ?: fonts.attr("cs"),
         ((if (indic) properties.value("szCs") else null) ?: properties.value("sz"))
             ?.toIntOrNull()?.takeIf { it > 0 }?.div(2f),

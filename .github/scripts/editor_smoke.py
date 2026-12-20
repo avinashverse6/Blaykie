@@ -179,6 +179,14 @@ def check_bold():
     assert bold > max(plain, normal) * 1.12, "Bold alone did not visibly change the selected text"
     assert abs(normal - plain) < plain * 0.05, "Turning Bold off did not restore the original weight"
     tap(find("Bold"))
+    tap(find("Show formatting tools"))
+    tap(find("Centre"))
+    assert active(find("Centre")), "Paragraph alignment did not change"
+    assert active(find("Bold")), "Changing alignment discarded Bold for new text"
+    tap(find("Align left"))
+    tap(find("Return to keyboard"))
+    find(sample, focused=True)
+    assert active(find("Bold")), "Returning to the keyboard lost the insertion style"
     shell("input", "text", "abc")
     find(sample + "abc", focused=True)
     shell("input", "keyevent", "KEYCODE_DPAD_LEFT")
