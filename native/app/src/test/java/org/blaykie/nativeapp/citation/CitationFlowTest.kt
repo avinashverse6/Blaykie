@@ -119,6 +119,27 @@ class CitationFlowTest {
         assertTrue(references.contains("Turing, A. (2021). Group paper."))
         assertEquals(2, references.split("\n\n").size)
     }
+    @Test fun sameKeyFromTwoLibrariesRetainsBothReferencesThroughReplay() {
+        val store = SessionStore(temp.root)
+        val ready = open(store)
+        val first = CitationItem("SAME1234", "First paper", emptyList(), "2020")
+        val second = first.copy(title = "Other paper", date = "2021")
+        val entries = listOf(first to "user", second to "group:555", second to "group:555").map { (item, library) ->
+            EditOperation(1, type = "citation", position = 0, items = listOf(item), itemLibraries = listOf(library))
+        }
+        store.save(ready.session.copy(edits = entries))
+        val restored = (store.read() as SessionRead.Ready).project
+        assertEquals(2, restored.presentKeys().size)
+        assertTrue(restored.missingKeys().isEmpty())
+        val xml = restored.buildXml()
+        assertTrue(xml.contains("First paper") && xml.contains("Other paper"))
+        assertEquals(3, restored.citations().size)
+        assertTrue(restored.undo())
+        assertEquals(2, restored.presentKeys().size)
+        assertTrue(restored.undo())
+        assertEquals(setOf("SAME1234"), restored.presentKeys())
+    }
+
     @Test fun alreadyCitedItemDoesNotDuplicatePresentKeys() {
         val store = SessionStore(temp.root); val project = open(store).project
         val item = items((golden()["cases"] as JsonArray)[0] as JsonObject).single()

@@ -148,6 +148,17 @@ class WordEditingTest {
         assertFalse(project.paragraphMarkup(0).contains("My Indic"))
     }
 
+    @Test fun complexScriptEmphasisHonoursBothOnAndOffOverrides() {
+        val file = temp.newFile().apply { writeBytes(blankDocx()) }
+        val xml = DocxProject(file).buildXml().replace("<w:p/>",
+            """<w:p><w:r><w:rPr><w:b/><w:bCs w:val="0"/><w:i w:val="0"/><w:iCs/></w:rPr><w:t>Aकગ</w:t></w:r></w:p>""")
+        val model = org.blaykie.nativeapp.render.readDocumentRenderModel(file, xml)
+        val runs = (model.blocks.single() as org.blaykie.nativeapp.render.RenderParagraph).runs
+        assertEquals(listOf(true, false), runs.map { it.format.bold })
+        assertEquals(listOf(false, true), runs.map { it.format.italic })
+        assertEquals("Aकગ", runs.joinToString("") { it.text })
+    }
+
     @Test fun complexScriptSizeDoesNotChangeLatinInAMixedRun() {
         val file = temp.newFile().apply { writeBytes(blankDocx()) }
         val xml = DocxProject(file).buildXml().replace("<w:p/>",

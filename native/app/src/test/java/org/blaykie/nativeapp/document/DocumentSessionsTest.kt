@@ -86,6 +86,24 @@ class DocumentSessionsTest {
         assertTrue(other.ready.project.citations().isEmpty())
     }
 
+    @Test fun staleIndexNeverRollsBackAnExplicitJournalChoice() {
+        val root = temp.newFolder()
+        val repo = DocumentRepository(root)
+        val doc = docx("Paper").use { repo.importDocument("content://docs/a", "A.docx", it) }
+        val options = BibliographyOptions(enabled = false, heading = "Bibliography")
+        // Simulate a successful journal flush with a lost secondary index write.
+        doc.store.save(doc.ready.session.copy(bibliography = options))
+        repeat(2) {
+            val restored = checkNotNull(DocumentRepository(root).openDocument(doc.id))
+            assertEquals(options, restored.ready.session.bibliography)
+            assertEquals(options, restored.state.bibliography)
+        }
+        // Resetting to defaults must also survive an older non-default index.
+        repo.saveState(doc.id, doc.state.copy(bibliography = options))
+        doc.store.save(doc.ready.session)
+        assertEquals(BibliographyOptions(), repo.openDocument(doc.id)!!.ready.session.bibliography)
+    }
+
     @Test fun olderStateWithoutResumeFieldsUsesDefaults() {
         val repository = DocumentRepository(temp.newFolder())
         val document = docx("First text").use { repository.importDocument("content://docs/old", "Old.docx", it) }

@@ -195,6 +195,26 @@ class ExportTest {
             assertTrue(server.takeRequest().path!!.startsWith("/groups/555/items"))
         } finally { server.shutdown() }
     }
+    @Test fun groupFailuresNeverBecomeSuccessfulOmissions() {
+        for (listFails in listOf(true, false)) {
+            val project = DocxProject(file("golden-match.docx"))
+            val server = MockWebServer()
+            server.start()
+            try {
+                server.enqueue(MockResponse().setBody("[]"))
+                if (!listFails) server.enqueue(MockResponse().setBody("""[{"id":555,"name":"Team"}]"""))
+                server.enqueue(MockResponse().setResponseCode(500))
+                val transport = OkHttpClient.Builder().addInterceptor { chain ->
+                    val request = chain.request()
+                    chain.proceed(request.newBuilder().url(server.url(request.url.encodedPath)).build())
+                }.build()
+                val result = recoverReferencesWithGroups(project, ZoteroClient.forTesting(transport), 123, "fixture")
+                assertEquals(500, (result as? ZoteroResult.HttpError)?.status)
+                assertEquals(setOf("ONE1"), project.missingKeys())
+            } finally { server.shutdown() }
+        }
+    }
+
     @Test fun recoveryReportsItemsStillMissingAfterGroups() {
         val project = DocxProject(file("golden-match.docx"))
         val server = MockWebServer(); server.start()
