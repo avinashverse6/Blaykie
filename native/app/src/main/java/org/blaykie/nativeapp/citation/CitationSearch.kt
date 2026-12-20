@@ -92,6 +92,8 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
     private var job: Job? = null
     private var client: ZoteroClient? = null
     private var generation = 0
+    private var groupsGeneration = 0
+    private var accountGeneration = 0
     private var exitAction: (() -> Unit)? = null
     fun requestExit(action: () -> Unit) {
         if (mutable.value.exiting) return
@@ -124,7 +126,7 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
         loadGroups()
     }
     private fun loadGroups(force: Boolean = false) {
-        val current = generation
+        val current = ++groupsGeneration
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 when (val read = accounts.read()) {
@@ -132,7 +134,7 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
                     else -> org.blaykie.nativeapp.zotero.GroupsLoad.Loaded(emptyList())
                 }
             }
-            if (current != generation || !mutable.value.open) return@launch
+            if (current != groupsGeneration || !mutable.value.open) return@launch
             val state = mutable.value
             when (result) {
                 is org.blaykie.nativeapp.zotero.GroupsLoad.Loaded -> {
@@ -154,6 +156,7 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
         lastLibraryGroupId = (library as? ZoteroLibrary.Group)?.group?.id ?: 0
         client?.cancel()
         job?.cancel()
+        generation++
         // One citation never mixes libraries: switching clears the current selection.
         mutable.value = state.withLibrary(library)
     }
@@ -165,19 +168,21 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
     }
     fun refreshAccount() {
         if (!mutable.value.open || mutable.value.editNumber != null) return
-        val current = generation
+        val current = ++accountGeneration
         scope.launch {
             val (present, downloaded) = withContext(Dispatchers.IO) {
-                hasUsableKey(accounts.read()) to accounts.metadata.exists()
+                val account = accounts.read()
+                hasUsableKey(account) to (account is AccountRead.Present &&
+                    accounts.metadata.belongsTo(account.account.verified.userId))
             }
-            if (current == generation && mutable.value.open)
+            if (current == accountGeneration && mutable.value.open)
                 mutable.value = mutable.value.copy(hasKey = present, hasDownload = present && downloaded)
         }
     }
     fun close() {
         sheetScrollIndex = 0; sheetScrollOffset = 0
         exitAction = null
-        generation++
+        generation++; accountGeneration++; groupsGeneration++
         client?.cancel(); client = null; job?.cancel(); job = null
         mutable.value = SearchState()
     }

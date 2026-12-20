@@ -75,6 +75,25 @@ class LibraryControllerTest {
         assertEquals("/users/42/groups", server.takeRequest().path)
     }
 
+    @Test fun savedGroupRestoresOnlyAfterMembershipIsVerified() {
+        server.enqueue(ok(groupsJson))
+        server.enqueue(ok("[]"))
+        controller.start(555)
+        await("group restored") { controller.state.value.collectionsLoaded }
+        assertEquals(555L, (controller.state.value.library as ZoteroLibrary.Group).group.id)
+        assertEquals(listOf("/users/42/groups", "/groups/555/collections"), drainPaths())
+        assertTrue(controller.back())
+        assertEquals(LibraryRoute.Libraries, controller.state.value.route)
+    }
+
+    @Test fun lostMembershipLeavesLibraryPickerOpen() {
+        server.enqueue(ok(groupsJson))
+        controller.start(999)
+        await("groups loaded") { controller.state.value.groupsLoaded }
+        assertEquals(LibraryRoute.Libraries, controller.state.value.route)
+        assertEquals(listOf("/users/42/groups"), drainPaths())
+    }
+
     @Test fun groups403ShowsErrorAndRetryReloads() {
         server.enqueue(MockResponse().setResponseCode(403))
         controller.start(0)

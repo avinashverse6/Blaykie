@@ -206,6 +206,8 @@ internal class LibraryController(private val accounts: AccountStore,
     }
     private val stack = mutableListOf<LibraryRoute>(LibraryRoute.Libraries)
     private var groupsGeneration = 0
+    private var accountGeneration = 0
+    private var restoreGroup: Long? = null
     private var collectionsGeneration = 0
     private var listGeneration = 0
     private var tagsGeneration = 0
@@ -216,13 +218,18 @@ internal class LibraryController(private val accounts: AccountStore,
 
     fun start(initialGroupId: Long) {
         if (mutable.value.started) return
+        restoreGroup = initialGroupId.takeIf { it > 0 }
         mutable.value = mutable.value.copy(started = true)
         refreshAccount()
     }
 
     fun refreshAccount() {
+        val current = ++accountGeneration
+        groupsGeneration++
         scope.launch {
             val present = withContext(Dispatchers.IO) { accounts.read() is AccountRead.Present }
+            if (current != accountGeneration) return@launch
+            if (!present) restoreGroup = null
             mutable.value = mutable.value.copy(signedIn = present)
             if (present) loadGroups()
         }
@@ -241,7 +248,14 @@ internal class LibraryController(private val accounts: AccountStore,
             }
             if (current != groupsGeneration) return@launch
             when (result) {
-                is GroupsLoad.Loaded -> mutable.value = mutable.value.copy(groups = result.groups, groupsLoaded = true, groupsError = null)
+                is GroupsLoad.Loaded -> {
+                    mutable.value = mutable.value.copy(groups = result.groups, groupsLoaded = true, groupsError = null)
+                    val saved = restoreGroup
+                    restoreGroup = null
+                    if (saved != null && mutable.value.route == LibraryRoute.Libraries) {
+                        result.groups.firstOrNull { it.id == saved }?.let { openLibrary(ZoteroLibrary.Group(it)) }
+                    }
+                }
                 is GroupsLoad.Failed -> mutable.value = mutable.value.copy(groupsLoaded = false, groupsError = result.message)
             }
         }
@@ -255,6 +269,7 @@ internal class LibraryController(private val accounts: AccountStore,
     }
 
     fun openLibrary(library: ZoteroLibrary) {
+        restoreGroup = null
         onLibraryChosen((library as? ZoteroLibrary.Group)?.group?.id ?: 0)
         stack.clear(); stack += LibraryRoute.Libraries; stack += LibraryRoute.Root(library)
         publish(stack.last())
@@ -290,6 +305,7 @@ internal class LibraryController(private val accounts: AccountStore,
     }
 
     fun resetToLibraries() {
+        restoreGroup = null
         while (back()) { /* Pop the Library stack to its tab root. */ }
     }
 
@@ -487,7 +503,7 @@ internal class LibraryController(private val accounts: AccountStore,
     private var pendingWrite: PendingWrite? = null
 
     private suspend fun submitItem(draft: ItemDraft, collectionKey: String?): SaveOutcome {
-        val body = buildItemJson(draft, collectionKey)
+        val body = withContext(Dispatchers.Default) { buildItemJson(draft, collectionKey) }
         val request = pendingWrite?.takeIf { it.body == body }
             ?: PendingWrite(body).also { pendingWrite = it }
         val confirmed = request.duplicateConfirmed
