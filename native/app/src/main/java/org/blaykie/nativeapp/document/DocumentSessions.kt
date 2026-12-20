@@ -5,6 +5,7 @@ import org.blaykie.nativeapp.docx.Citation
 import org.blaykie.nativeapp.session.Session
 import org.blaykie.nativeapp.session.SessionRead
 import org.blaykie.nativeapp.session.SessionStore
+import org.blaykie.nativeapp.session.originalItemKey
 
 internal data class OpenDocument(val id: String, val store: SessionStore, val ready: SessionRead.Ready, val state: DocumentState)
 
@@ -43,7 +44,7 @@ internal fun DocumentRepository.recordSession(id: String, session: Session, styl
                                               position: DocumentPosition, languageExplicit: Boolean? = null, activeCitations: List<Citation>? = null, view: DocumentView? = null, lightPrintPage: Boolean? = null, citationLibraryGroupId: Long? = null) {
     val current = load(id)?.state ?: return
     fun citation(block: Int, position: Int, keys: List<String>): InsertedCitation? {
-        val ids = keys.filter { it.matches(zoteroItemId) }
+        val ids = keys.map(::originalItemKey).filter { it.matches(zoteroItemId) }
         return if (ids.isEmpty()) null else InsertedCitation(block, position, ids)
     }
     val citations = activeCitations?.mapNotNull { citation(it.block, it.position, it.keys) }

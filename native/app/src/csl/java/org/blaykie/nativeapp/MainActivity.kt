@@ -896,8 +896,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val p = project; val s = effectiveSession; val snapshot = searchState; val items = snapshot.selectedItems()
         if (items.isEmpty()) citationSearch.message("Select a reference first.")
         else if (p != null && s != null) {
-            val chosen = if (snapshot.editNumber != null) items
-                else s.citationIdentities().resolve(items, snapshot.itemLibraries())
+            val chosen = snapshot.documentItems(s, items)
             fun insert(preview: String?) {
                 val current = session
                 if (current == null || current.sourceName != s.sourceName || project !== p || citationSearch.state.value != snapshot) {

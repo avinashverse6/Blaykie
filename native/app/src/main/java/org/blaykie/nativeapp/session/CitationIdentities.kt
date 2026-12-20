@@ -36,6 +36,9 @@ internal fun Session.citationIdentities(): CitationIdentities = CitationIdentiti
 // Re-imported bookmarks have lost the local library map. Never send an
 // alias to Zotero or bind the ambiguous first item to a personal namesake.
 private val scopedMarker = Regex("[A-Z0-9]{8}L[A-Z0-9]{3}")
+// The home index intentionally stores only raw eight-character Zotero keys.
+internal fun originalItemKey(marker: String) = if (scopedMarker.matches(marker)) marker.take(8) else marker
+
 internal fun Set<String>.recoverableKeys(): List<String> {
     val ambiguous = filter(scopedMarker::matches).mapTo(hashSetOf()) { it.take(8) }
     return filterNot { it.take(8) in ambiguous }.sorted()

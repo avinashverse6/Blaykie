@@ -798,8 +798,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val p = project; val s = session; val items = searchState.selectedItems()
         if (items.isEmpty()) citationSearch.message("Select a reference first.")
         else if (p != null && s != null) {
-            val chosen = if (searchState.editNumber != null) items
-                else s.citationIdentities().resolve(items, searchState.itemLibraries())
+            val chosen = searchState.documentItems(s, items)
             try {
                 val edit = searchState.editNumber
                 val page = searchState.page.trim(); val prefix = searchState.prefix.trim()

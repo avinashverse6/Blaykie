@@ -130,6 +130,10 @@ class CitationFlowTest {
         }
         store.save(ready.session.copy(edits = entries))
         val restored = (store.read() as SessionRead.Ready).project
+        val group = org.blaykie.nativeapp.zotero.ZoteroLibrary.Group(org.blaykie.nativeapp.zotero.ZoteroGroup(555, "Group"))
+        val search = SearchState(library = group, selectedReferences = listOf(ZoteroItem("SAME1234", JsonObject(emptyMap()))))
+        val previewItems = search.documentItems(ready.session.copy(edits = entries.take(1)), listOf(second))
+        assertEquals(restored.citations().last().items, previewItems)
         assertEquals(2, restored.presentKeys().size)
         assertTrue(restored.missingKeys().isEmpty())
         val xml = restored.buildXml()

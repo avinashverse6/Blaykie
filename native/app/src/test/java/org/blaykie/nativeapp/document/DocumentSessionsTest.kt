@@ -30,6 +30,22 @@ import org.junit.rules.TemporaryFolder
 class DocumentSessionsTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun homeCountsBothCitationsWhenTheirRawKeysCollide() {
+        val repo = DocumentRepository(temp.newFolder())
+        val doc = repo.newDocument("Paper.docx")
+        val first = CitationItem("SAME1234", "First", emptyList(), "2020")
+        val edits = listOf("user", "group:555").map { library ->
+            EditOperation(0, type = "citation", items = listOf(first.copy(title = library)),
+                itemLibraries = listOf(library))
+        }
+        val session = doc.ready.session.copy(edits = edits)
+        doc.store.save(session)
+        val active = repo.openDocument(doc.id)!!.ready.project.citations()
+        repo.recordSession(doc.id, session, null, null, DocumentPosition(), activeCitations = active)
+        val indexed = repo.load(doc.id)!!.state.citations
+        assertEquals(listOf("SAME1234", "SAME1234"), indexed.flatMap { it.zoteroItemIds })
+    }
+
     @Test fun separatelyImportedDocumentsResumeTheirOwnEditsAfterRename() {
         val filesDir = temp.newFolder()
         val repository = DocumentRepository(filesDir)

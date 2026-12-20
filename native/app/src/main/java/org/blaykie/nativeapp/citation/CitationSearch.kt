@@ -15,6 +15,8 @@ import kotlinx.coroutines.withContext
 import org.blaykie.nativeapp.account.AccountRead
 import org.blaykie.nativeapp.account.AccountStore
 import org.blaykie.nativeapp.library.LibraryTools
+import org.blaykie.nativeapp.session.Session
+import org.blaykie.nativeapp.session.citationIdentities
 import kotlinx.coroutines.CancellationException
 import org.blaykie.nativeapp.docx.Citation
 import org.blaykie.nativeapp.docx.CitationOptions
@@ -65,7 +67,9 @@ internal data class SearchState(
     fun selectedItems(): List<CitationItem> = if (editNumber != null) existingItems else selectedReferences.map { it.citationItem() }
     /** Journal encoding of each selected item's library, aligned with selectedItems(). */
     fun itemLibraries(): List<String> = if (editNumber != null) emptyList()
-        else List(selectedItems().size) { library.journalValue }
+        else List(selectedReferences.size) { library.journalValue }
+    fun documentItems(session: Session, items: List<CitationItem> = selectedItems()): List<CitationItem> =
+        if (editNumber != null) items else session.citationIdentities().resolve(items, itemLibraries())
     fun savedOptions(): CitationOptions = options.normalized(style, page)
     fun preview(): String = CitationFormatting.citationText(selectedItems(), style, page.trim(), prefix.trim(), options = savedOptions())
 }
