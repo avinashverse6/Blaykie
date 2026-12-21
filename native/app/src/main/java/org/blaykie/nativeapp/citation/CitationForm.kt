@@ -301,7 +301,7 @@ private fun CitationPreview(state: SearchState, cslNote: String?, cslPreview: St
 private fun LibrarySelector(state: SearchState, controller: CitationSearchController) {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (state.groups.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        if (state.groups.isNotEmpty() || state.library is ZoteroLibrary.Group) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = state.library is ZoteroLibrary.Personal,
                 onClick = { controller.selectLibrary(ZoteroLibrary.Personal) }, label = { Text("My Library") },

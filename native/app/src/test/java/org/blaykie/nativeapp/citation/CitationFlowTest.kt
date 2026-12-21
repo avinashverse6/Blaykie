@@ -196,4 +196,16 @@ class CitationFlowTest {
             assertFalse(worker.isAlive); assertSame(ZoteroResult.Cancelled, result.get()); assertEquals("", searchMessage(result.get()))
         } finally { server.shutdown() }
     }
+
+    @Test fun missingRestoredGroupReturnsToPersonalWithoutMovingSelections() {
+        val group = org.blaykie.nativeapp.zotero.ZoteroGroup(555, "Group")
+        val state = SearchState(library = org.blaykie.nativeapp.zotero.ZoteroLibrary.Group(group),
+            selectedReferences = listOf(ZoteroItem("SAME1234", JsonObject(emptyMap()))), loading = true)
+        assertEquals(state.selectedReferences, state.withLoadedGroups(listOf(group)).selectedReferences)
+        val reset = state.withLoadedGroups(emptyList())
+        assertEquals(org.blaykie.nativeapp.zotero.ZoteroLibrary.Personal, reset.library)
+        assertTrue(reset.selectedReferences.isEmpty())
+        assertFalse(reset.loading)
+        assertTrue(reset.message.contains("My Library"))
+    }
 }

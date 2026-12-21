@@ -149,6 +149,7 @@ internal data class LibraryState(
     val expandedCollections: Set<String> = emptySet(),
     val publicationsAvailable: Boolean = false,
     val query: String = "",
+    val submittedQuery: String = "",
     val everything: Boolean = false,
     val tag: String? = null,
     val sort: BrowseSort = BrowseSort.DateAdded,
@@ -368,16 +369,16 @@ internal class LibraryController(private val accounts: AccountStore,
     fun setTag(tag: String?) { mutable.value = mutable.value.copy(tag = tag); loadFirstPage() }
 
     private fun queryKey(state: LibraryState): String = listOf(state.library?.journalValue ?: "?", state.node?.cacheKey ?: "?",
-        libraryQueryForRequest(state.query), state.everything, state.tag ?: "", state.sort.name, state.descending).joinToString("|")
+        state.submittedQuery, state.everything, state.tag ?: "", state.sort.name, state.descending).joinToString("|")
 
     private fun currentQuery(state: LibraryState, start: Int) = BrowseQuery(state.node ?: BrowseNode.All,
-        libraryQueryForRequest(state.query), state.everything, state.tag, state.sort, state.descending, start)
+        state.submittedQuery, state.everything, state.tag, state.sort, state.descending, start)
 
     fun loadFirstPage() {
         val route = mutable.value.route as? LibraryRoute.Node ?: return
         val current = ++listGeneration
         listJob?.cancel()
-        val state = mutable.value
+        val state = mutable.value.copy(submittedQuery = libraryQueryForRequest(mutable.value.query))
         val key = queryKey(state)
         cache.get(key, System.currentTimeMillis())?.let { entry ->
             fetchedRaw = entry.fetchedRaw
@@ -386,7 +387,7 @@ internal class LibraryController(private val accounts: AccountStore,
             return
         }
         fetchedRaw = 0
-        mutable.value = state.copy(loading = true, error = null, items = emptyList(), endReached = false)
+        mutable.value = state.copy(loading = true, loadingMore = false, error = null, items = emptyList(), endReached = false)
         listJob = scope.launch {
             val result = withContext(Dispatchers.IO) {
                 when (val read = accounts.read()) {
@@ -408,17 +409,21 @@ internal class LibraryController(private val accounts: AccountStore,
         }
     }
 
-    fun loadMore() {
+    fun loadMore() = requestNextPage(retry = false)
+    fun retryMore() = requestNextPage(retry = true)
+
+    private fun requestNextPage(retry: Boolean) {
         val route = mutable.value.route as? LibraryRoute.Node ?: return
         val state = mutable.value
-        if (state.loading || state.loadingMore || state.endReached) return
+        if (state.loading || state.loadingMore || state.endReached || state.error != null && !retry) return
         val current = listGeneration
         val key = queryKey(state)
-        mutable.value = state.copy(loadingMore = true)
-        scope.launch {
+        val request = currentQuery(state, fetchedRaw)
+        mutable.value = state.copy(loadingMore = true, error = null)
+        listJob = scope.launch {
             val result = withContext(Dispatchers.IO) {
                 when (val read = accounts.read()) {
-                    is AccountRead.Present -> clientFactory().browsePage(route.library, read.account.verified.userId, read.account.key, currentQuery(state, fetchedRaw))
+                    is AccountRead.Present -> clientFactory().browsePage(route.library, read.account.verified.userId, read.account.key, request)
                     else -> ZoteroResult.Success(ItemsPage(emptyList(), 0, 0))
                 }
             }

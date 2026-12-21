@@ -48,7 +48,8 @@ internal fun searchMessage(result: ZoteroResult<*>): String = when (result) {
     is ZoteroResult.NetworkFailure -> "Network error. Check your internet connection."
     is ZoteroResult.MalformedJson -> "Zotero returned invalid data."
     is ZoteroResult.EmptyLibrary -> "No references found."
-    is ZoteroResult.HttpError -> "Zotero error: ${result.status}"
+    is ZoteroResult.HttpError -> if (result.status == 401) "Zotero sign-in expired. Sign in again or check your API key."
+        else "Zotero error: ${result.status}"
     is ZoteroResult.Cancelled -> ""
     is ZoteroResult.Success -> ""
 }
@@ -82,6 +83,16 @@ internal fun SearchState.toggleReference(item: ZoteroItem): SearchState {
     return copy(selectedReferences = updated.sortedBy { positions[it.key] ?: -1 })
 }
 internal fun SearchState.startSearch(): SearchState = copy(loading = true, results = emptyList(), shown = 20, message = "Searching Zotero...")
+internal fun SearchState.withLoadedGroups(available: List<ZoteroGroup>): SearchState {
+    val loaded = copy(groups = available, groupsLoaded = true, groupsError = null)
+    val chosen = library as? ZoteroLibrary.Group ?: return loaded
+    val group = available.firstOrNull { it.id == chosen.group.id }
+    if (group != null) return loaded.copy(library = ZoteroLibrary.Group(group))
+    return loaded.withLibrary(ZoteroLibrary.Personal).copy(message =
+        if (selectedReferences.isEmpty()) "That group is unavailable. Showing My Library."
+        else "That group is unavailable. Selection cleared. Showing My Library.")
+}
+
 internal fun SearchState.withLibrary(value: ZoteroLibrary): SearchState {
     if (library == value) return this
     return copy(library = value, loading = false, results = emptyList(), selectedReferences = emptyList(), shown = 20,
@@ -142,11 +153,12 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
             val state = mutable.value
             when (result) {
                 is org.blaykie.nativeapp.zotero.GroupsLoad.Loaded -> {
-                    // Resolve the restored group's display name once the list arrives.
-                    val library = (state.library as? ZoteroLibrary.Group)?.let { chosen ->
-                        result.groups.firstOrNull { it.id == chosen.group.id }?.let { ZoteroLibrary.Group(it) } ?: chosen
-                    } ?: state.library
-                    mutable.value = state.copy(groups = result.groups, groupsLoaded = true, groupsError = null, library = library)
+                    val resolved = state.withLoadedGroups(result.groups)
+                    if (state.library is ZoteroLibrary.Group && resolved.library == ZoteroLibrary.Personal) {
+                        // Retire any in-flight search belonging to the unavailable group.
+                        selectLibrary(ZoteroLibrary.Personal)
+                    }
+                    mutable.value = resolved
                 }
                 is org.blaykie.nativeapp.zotero.GroupsLoad.Failed ->
                     mutable.value = state.copy(groupsLoaded = false, groupsError = result.message)

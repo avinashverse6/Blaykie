@@ -375,7 +375,7 @@ private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController
                 if (state.error != null && state.items.isNotEmpty()) item {
                     Row(Modifier.padding(horizontal = Space.large), verticalAlignment = Alignment.CenterVertically) {
                         Text(state.error, Modifier.weight(1f), style = typography.bodySmall)
-                        TextButton(onClick = controller::loadMore) { Text("Retry") }
+                        TextButton(onClick = controller::retryMore) { Text("Retry") }
                     }
                 }
             }
