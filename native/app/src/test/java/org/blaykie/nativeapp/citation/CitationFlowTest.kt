@@ -208,4 +208,10 @@ class CitationFlowTest {
         assertFalse(reset.loading)
         assertTrue(reset.message.contains("My Library"))
     }
+
+    @Test fun apaSheetIncludesOtherDocumentWorksWhenDisambiguating() {
+        val first = CitationItem("PAPER001", "Alpha", listOf(org.blaykie.nativeapp.docx.CitationAuthor("A", "Roy")), "2024")
+        val state = SearchState(editNumber = 2, existingItems = listOf(first.copy(key = "PAPER002", title = "Beta")))
+        assertEquals("(Roy, 2024b)", state.preview(existing = listOf(first)))
+    }
 }

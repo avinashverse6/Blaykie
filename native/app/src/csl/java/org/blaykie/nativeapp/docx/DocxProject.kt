@@ -13,6 +13,7 @@ data class Citation(val number: Int, val keys: List<String>, val text: String) {
     internal var position = 0
     internal var leadingSpace = false
     internal var trailingSpace = false
+    internal var customPreview = false
 }
 /** Immutable inputs for a document-wide citation processor pass. */
 internal data class CitationExportInput(
@@ -115,6 +116,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         if (index !in blocks.indices || blocks[index].tag != "w:p") throw NotEditable("Blaykie can only edit paragraphs.")
         return Paragraph(blocks[index].xml)
     }
+    internal val citationCount: Int get() = citationOperations.size
     fun citations(): List<Citation> = citationOperations.toList()
     /** Older BLK bookmarks carry an operation number but not the options needed to rebuild the citation. */
     fun legacyCitationCount(): Int {
@@ -143,15 +145,23 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
     }
     fun editSummary(): Pair<Int, Int> = removed to added
     private fun snapshot() = Snapshot(blocks.toList(), known.toMap(), nextCitation, nextBookmark, citationOperations.toList(), removed, added, parts)
-    private fun change(index: Int, xml: String, previous: Snapshot) {
+    private fun change(index: Int, xml: String, previous: Snapshot, refresh: Boolean = false) {
         blocks[index] = blocks[index].copy(xml = xml)
         if (citationOperations.any { it.block == index }) {
             val present = bookmarkPattern.findAll(xml).map { it.groupValues[2] }.toSet()
             citationOperations.removeAll { it.block == index && it.number.toString() !in present }
         }
         history += previous
+        if (refresh) {
+            try {
+                refreshApaLabels(blocks, citationOperations)
+            } catch (failure: Exception) {
+                undo()
+                throw failure
+            }
+        }
     }
-    fun insertCitation(block: Int, start: Int, end: Int, items: List<CitationItem>, style: String = "parenthetical", page: String = "", prefix: String = "", previewText: String? = null, options: CitationOptions = CitationOptions()): Int {
+    fun insertCitation(block: Int, start: Int, end: Int, items: List<CitationItem>, style: String = "parenthetical", page: String = "", prefix: String = "", previewText: String? = null, options: CitationOptions = CitationOptions(), documentApa: Boolean = true): Int {
         val chosen = items.distinctBy { it.key }.map(importedMarkers::allocate)
         require(chosen.isNotEmpty()) { "Choose at least one reference." }
         val para = paragraph(block)
@@ -171,16 +181,18 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         val newXml = para.replace(start, end, replacement)
         val old = snapshot(); chosen.forEach { known[itemKey(it)] = it }; val number = nextCitation++
         citationOperations.add(Citation(number, chosen.map { it.key }, citationText).apply {
+            customPreview = previewText != null
             this.items = chosen; this.style = style; this.page = locator; this.prefix = leadIn; this.options = extra
             this.block = block; position = start; leadingSpace = lead.isNotEmpty(); trailingSpace = trail.isNotEmpty()
         })
-        nextBookmark += chosen.size; change(block, newXml, old)
+        nextBookmark += chosen.size
+        change(block, newXml, old, refresh = documentApa)
         return number
     }
     internal fun citationPosition(block: Int, number: Int): Int? = paragraph(block).citationRange(number)?.first
 
     internal fun editCitation(block: Int, number: Int, style: String, page: String, prefix: String,
-                              options: CitationOptions, previewText: String? = null): String {
+                              options: CitationOptions, previewText: String? = null, documentApa: Boolean = true): String {
         val index = citationOperations.indexOfFirst { it.block == block && it.number == number }
         if (index < 0) throw NotEditable("The original citation options are unavailable.")
         val prior = citationOperations[index]
@@ -194,24 +206,25 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         val newXml = para.replace(start, end, makeRun(para.format(start, end), text))
         val previous = snapshot()
         citationOperations[index] = Citation(number, prior.keys, text).apply {
+            customPreview = previewText != null
             items = prior.items; this.style = style; this.page = locator; this.prefix = lead; this.options = extra
             this.block = block; position = start; leadingSpace = prior.leadingSpace; trailingSpace = prior.trailingSpace
         }
-        change(block, newXml, previous)
-        return text
+        change(block, newXml, previous, refresh = documentApa)
+        return citationOperations[index].text
     }
 
     /** Remove the complete tagged citation, never a guessed substring of paragraph text. */
-    internal fun removeCitation(block: Int, number: Int) {
+    internal fun removeCitation(block: Int, number: Int, documentApa: Boolean = true) {
         val para = paragraph(block)
         val (start, end) = para.citationRange(number) ?: throw NotEditable("This citation cannot be removed safely.")
         val inserted = citationOperations.firstOrNull { it.number == number && it.block == block }
         val from = if (inserted?.leadingSpace == true && para.text.getOrNull(start - 1) == ' ') start - 1 else start
         val to = if (inserted?.trailingSpace == true && para.text.getOrNull(end) == ' ') end + 1 else end
-        deleteRange(block, from, to, tidy = inserted == null)
+        deleteRange(block, from, to, tidy = inserted == null, documentApa = documentApa)
         citationOperations.removeAll { it.number == number && it.block == block }
     }
-    fun deleteRange(block: Int, start: Int, end: Int, tidy: Boolean = true) {
+    fun deleteRange(block: Int, start: Int, end: Int, tidy: Boolean = true, documentApa: Boolean = true) {
         val para = paragraph(block)
         var from = start
         if (tidy && from > 0 && from <= para.text.length && para.text[from - 1] == ' ' && (end == para.text.length || (end in para.text.indices && para.text[end] in " .,;:!?)"))) from--
@@ -219,10 +232,10 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         val cleaned = dropEmptyBookmarks(updated)
         val old = snapshot()
         removed += end - from
-        change(block, cleaned, old)
+        change(block, cleaned, old, refresh = documentApa && bookmarkPattern.containsMatchIn(old.blocks[block].xml))
     }
     /** Atomically apply all paragraph changes as one undoable operation. */
-    fun applyTextEdit(block: Int, newText: String, patches: List<TextPatch> = emptyList()): Boolean {
+    fun applyTextEdit(block: Int, newText: String, patches: List<TextPatch> = emptyList(), documentApa: Boolean = true): Boolean {
         val original = paragraph(block).text
         if (original == newText && patches.isEmpty()) return false
         val steps = patches.ifEmpty {
@@ -233,7 +246,8 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         val old = snapshot()
         removed += result.removed
         added += result.added
-        change(block, result.xml, old)
+        change(block, result.xml, old, refresh = documentApa &&
+            bookmarkPattern.findAll(old.blocks[block].xml).count() != bookmarkPattern.findAll(result.xml).count())
         return true
     }
     fun replaceText(block: Int, start: Int, end: Int, text: String) {
@@ -365,6 +379,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
             require(ids.size == input.items.size && ids.toSet() == input.items.map { it.key }.toSet()) { "Bibliography results do not match the document." }
         }
         val items = bibliographyItems(allowMissing || !options.enabled)
+        val labels = CitationFormatting.Labels(items)
         var joined = prefix + blocks.joinToString("") { it.gap + it.xml } + tail + suffix
         for (citation in citationOperations) {
             val first = citation.items.firstOrNull() ?: continue
@@ -372,7 +387,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
             val pattern = Regex("(<w:bookmarkStart w:id=\"\\d+\" w:name=\"${Regex.escape(name)}\"/>(?:<w:bookmarkStart [^>]*/>)*<w:r>(?:<w:rPr>.*?</w:rPr>)?<w:t xml:space=\"preserve\">)(.*?)(</w:t></w:r>)", RegexOption.DOT_MATCHES_ALL)
             val replacement = result?.citations?.firstOrNull { it.id == citation.number.toString() }
             if (result != null && replacement == null) continue
-            val fresh = escape(replacement?.text ?: CitationFormatting.citationText(citation.items, citation.style, citation.page, citation.prefix, items, citation.options))
+            val fresh = escape(replacement?.text ?: CitationFormatting.citationText(citation.items, citation.style, citation.page, citation.prefix, labels, citation.options))
             val matches = pattern.findAll(joined).toList()
             if (result != null) require(matches.size == 1 && replacement!!.text.isNotBlank()) { "Cannot safely replace a session citation." }
             matches.firstOrNull()?.let { match ->

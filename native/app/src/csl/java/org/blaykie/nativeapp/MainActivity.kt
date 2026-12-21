@@ -416,11 +416,28 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val s = session ?: return false
         val pending = s.draft ?: return true
         fun commitDraft(draft: Draft): Boolean {
+            val previousCount = p.citationCount
             val changed = p.applyTextEdit(draft.block, field.text, draft.patches)
-            val updated = s.copy(edits = if (changed) s.edits + EditOperation(draft.block, field.text, patches = draft.patches) else s.edits, draft = if (keepDraft) Draft(draft.block, field.text) else null)
+            val citationsChanged = previousCount != p.citationCount
+            val committed = if (citationsChanged) p.blockText(draft.block) else field.text
+            val updated = s.copy(edits = if (changed) s.edits + EditOperation(draft.block, field.text,
+                patches = draft.patches, documentApa = citationsChanged) else s.edits,
+                draft = if (keepDraft) Draft(draft.block, committed) else null)
             return if (!persist(updated)) { if (changed) p.undo(); false }
             else {
-                if (changed) mobile.changed(draft.block)
+                if (changed) mobile.changed(if (citationsChanged) null else draft.block)
+                if (keepDraft && committed != field.text) {
+                    // The command was captured against the old labels. Never apply
+                    // its stale offsets to a different word.
+                    val at = inputPatch(field.text, committed).start
+                    field = TextFieldValue(committed, TextRange(at))
+                    selectionBlock = draft.block
+                    selectionStart = at
+                    selectionEnd = at
+                    mobile.bodyRange = null
+                    message = "Citation labels updated. Check your selection and try again."
+                    return false
+                }
                 if (!keepDraft) {
                     // A focus-loss callback may collapse a multi-paragraph range into a
                     // different block. Do not let the retired field start another draft.
@@ -656,11 +673,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
         val current = session ?: return
         try {
             p.removeCitation(block, number)
-            val updated = current.copy(edits = current.edits + EditOperation(block, type = "removeCitation", position = number),
+            val updated = current.copy(edits = current.edits + EditOperation(block, type = "removeCitation", position = number, documentApa = true),
                 draft = current.draft?.takeUnless { it.block == block })
             if (!persist(updated)) p.undo()
             else {
-                mobile.changed(block)
+                mobile.changed()
                 message = ""
                 citationNotice = CitationNotice("Citation removed.")
             }
@@ -914,7 +931,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                         }
                     val operation = EditOperation(block = snapshot.block, type = if (edit == null) "citation" else "editCitation",
                         position = edit ?: snapshot.position, items = if (edit == null) items else emptyList(), itemLibraries = if (edit == null) snapshot.itemLibraries() else emptyList(),
-                        style = snapshot.style, page = page, prefix = prefix, previewText = preview, citationOptions = options)
+                        style = snapshot.style, page = page, prefix = prefix, previewText = preview, citationOptions = options, documentApa = true)
                     // In-place editing keeps its draft so the cursor can land right after
                     // the new citation; without editing the draft stays cleared as before.
                     val pendingDraft = current.draft
@@ -924,10 +941,11 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                     else {
                         successHaptic(haptic, vibrationEnabled, HapticEvent.CITATION_SAVED)
                         EvidenceHook.event("overlay dismiss=save"); citationSearch.requestExit {
-                            citationSearch.close(); mobile.changed(snapshot.block); EvidenceHook.event("scroll paragraph=${snapshot.block} caller=saveCitation"); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
+                            citationSearch.close(); mobile.changed(); EvidenceHook.event("scroll paragraph=${snapshot.block} caller=saveCitation"); mobile.focusParagraph(snapshot.block); navigate(Screen.DOCUMENT)
                             if (continuing) {
                                 val text = p.blockText(snapshot.block)
-                                val found = text.indexOf(citation, snapshot.position)
+                                val number = edit ?: p.citations().last().number
+                                val found = p.citationPosition(snapshot.block, number) ?: -1
                                 val cursor = (if (found >= 0) found + citation.length else snapshot.position)
                                     .coerceIn(0, text.length)
                                 field = TextFieldValue(text, TextRange(cursor, cursor))

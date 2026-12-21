@@ -20,6 +20,8 @@ import org.blaykie.nativeapp.docx.CitationOptions
     val itemLibraries: List<String> = emptyList(),
     val word: org.blaykie.nativeapp.docx.WordEdit? = null,
     val patches: List<TextPatch> = emptyList(),
+    // Old operations recorded offsets before whole-document APA disambiguation.
+    val documentApa: Boolean = false,
 )
 @Serializable data class Draft(val block: Int, val text: String, val patches: List<TextPatch> = emptyList())
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
@@ -36,14 +38,14 @@ internal fun replayEdit(project: DocxProject, session: Session, edit: EditOperat
                         identities: CitationIdentities = session.citationIdentities()) {
     when (edit.type) {
         "word" -> require(project.applyWordEdit(edit.block, requireNotNull(edit.word)))
-        "edit" -> require(project.applyTextEdit(edit.block, edit.text, edit.patches))
+        "edit" -> require(project.applyTextEdit(edit.block, edit.text, edit.patches, edit.documentApa))
         "citation" -> {
             require(session.version >= 2)
             project.insertCitation(edit.block, edit.position, edit.position,
-                identities.resolve(edit.items, edit.itemLibraries), edit.style, edit.page, edit.prefix, edit.previewText, edit.citationOptions)
+                identities.resolve(edit.items, edit.itemLibraries), edit.style, edit.page, edit.prefix, edit.previewText, edit.citationOptions, documentApa = edit.documentApa)
         }
-        "editCitation" -> project.editCitation(edit.block, edit.position, edit.style, edit.page, edit.prefix, edit.citationOptions, edit.previewText)
-        "removeCitation" -> project.removeCitation(edit.block, edit.position)
+        "editCitation" -> project.editCitation(edit.block, edit.position, edit.style, edit.page, edit.prefix, edit.citationOptions, edit.previewText, documentApa = edit.documentApa)
+        "removeCitation" -> project.removeCitation(edit.block, edit.position, edit.documentApa)
         else -> error("Unknown operation")
     }
 }

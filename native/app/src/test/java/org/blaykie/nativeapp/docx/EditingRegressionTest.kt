@@ -239,4 +239,41 @@ class EditingRegressionTest {
         assertEquals(before, p.blockText(0))
         assertEquals(0, p.citations().single().block)
     }
+
+    @Test fun documentYearLabelsMatchAfterReplayRemovalAndUndoWithoutChangingOldJournals() {
+        val repo = DocumentRepository(temp.root)
+        val doc = repo.newDocument("Labels.docx")
+        val first = CitationItem("PAPER001", "Alpha", listOf(CitationAuthor("A", "Roy")), "2024")
+        val second = first.copy(key = "PAPER002", title = "Beta")
+        val original = "(Roy, 2024)"
+        val ops = listOf(EditOperation(0, type = "citation", items = listOf(first)),
+            EditOperation(0, type = "citation", position = original.length, items = listOf(second)))
+        doc.store.save(doc.ready.session.copy(edits = ops))
+        val legacy = repo.openDocument(doc.id)!!.ready.project
+        assertEquals("$original $original", legacy.blockText(0))
+        doc.store.save(doc.ready.session.copy(edits = ops.map { it.copy(documentApa = true) }))
+        val p = repo.openDocument(doc.id)!!.ready.project
+        val labels = "(Roy, 2024a) (Roy, 2024b)"
+        assertEquals(labels, p.blockText(0))
+        val out = File(temp.root, "context.docx")
+        p.export(out)
+        assertEquals(labels, DocxProject(out).blockText(0))
+        p.removeCitation(0, p.citations().last().number)
+        assertEquals(original, p.blockText(0))
+        assertTrue(p.undo())
+        assertEquals(labels, p.blockText(0))
+        assertTrue(p.undo())
+        assertEquals(original, p.blockText(0))
+    }
+
+    @Test fun yearLabelsRemainUniqueAfterZ() {
+        val items = (0..52).map { i ->
+            CitationItem("K$i", "Title " + i.toString().padStart(2, '0'), listOf(CitationAuthor("A", "Roy")), "2024")
+        }
+        val labels = CitationFormatting.suffixes(items)
+        assertEquals(53, labels.values.toSet().size)
+        assertEquals("z", labels["K25"])
+        assertEquals("aa", labels["K26"])
+        assertEquals("ba", labels["K52"])
+    }
 }

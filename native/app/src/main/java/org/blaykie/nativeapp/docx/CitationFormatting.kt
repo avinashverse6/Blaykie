@@ -238,6 +238,16 @@ internal object CitationFormatting {
             else -> "$name et al."
         }
     }
+    // Bijective base 26 keeps the 27th and later labels unique (z, aa, ab...).
+    private fun yearSuffix(index: Int): String = buildString {
+        var n = index
+        do {
+            append('a' + n % 26)
+            n = n / 26 - 1
+        } while (n >= 0)
+        reverse()
+    }
+
     internal fun suffixes(items: List<CitationItem>): Map<String, String> {
         val groups = items.distinctBy { it.key }.groupBy { item ->
             val authorKey = item.authors.map { (if (it.group) pythonSortKey(it.last) else sortKey(it.last)) to sortKey(it.first) }
@@ -245,15 +255,22 @@ internal object CitationFormatting {
         }
         val result = mutableMapOf<String, String>()
         groups.values.filter { it.size > 1 }.forEach { group ->
-            group.sortedBy { titleSort(it) }.forEachIndexed { i, item -> result[item.key] = ('a' + (i % 26)).toString() }
+            group.sortedBy { titleSort(it) }.forEachIndexed { i, item -> result[item.key] = yearSuffix(i) }
         }
         return result
     }
-    fun inText(items: List<CitationItem>, context: List<CitationItem> = items): String {
+    class Labels(items: List<CitationItem>) {
+        val suffixes = CitationFormatting.suffixes(items)
+        val flagged = CitationFormatting.surnamesNeedingInitials(items)
+    }
+
+    fun inText(items: List<CitationItem>, context: List<CitationItem> = items): String =
+        inText(items, Labels(context.ifEmpty { items }))
+
+    private fun inText(items: List<CitationItem>, labels: Labels): String {
         if (items.isEmpty()) return ""
-        val pool = context.ifEmpty { items }
-        val suffixes = suffixes(pool)
-        val flagged = surnamesNeedingInitials(pool)
+        val suffixes = labels.suffixes
+        val flagged = labels.flagged
         val groups = linkedMapOf<String, MutableList<String>>()
         for (item in ordered(items)) {
             val suffix = suffixes[item.key].orEmpty()
@@ -266,7 +283,11 @@ internal object CitationFormatting {
         }
     }
 
-    fun citationText(items: List<CitationItem>, style: String = "parenthetical", page: String = "", prefix: String = "", context: List<CitationItem> = items, options: CitationOptions = CitationOptions()): String {
+    fun citationText(items: List<CitationItem>, style: String = "parenthetical", page: String = "", prefix: String = "", context: List<CitationItem> = items, options: CitationOptions = CitationOptions()): String =
+        citationText(items, style, page, prefix, Labels(context.ifEmpty { items }), options)
+
+    fun citationText(items: List<CitationItem>, style: String, page: String, prefix: String,
+                     labels: Labels, options: CitationOptions): String {
         val chosen = items.distinctBy { it.key }
         if (chosen.isEmpty()) return ""
         val pages = page.trim().replace(Regex("\\s*[-‐‑‒–—]+\\s*"), "–")
@@ -275,9 +296,8 @@ internal object CitationFormatting {
         val pageText = if (pages.isEmpty()) "" else "$labelText $pages"
         val suffixText = extra.suffix.takeIf { it.isNotEmpty() }?.let { ", $it" }.orEmpty()
         if (style == "narrative") {
-            val pool = context.ifEmpty { chosen }
-            val suffixes = suffixes(pool)
-            val flagged = surnamesNeedingInitials(pool)
+            val suffixes = labels.suffixes
+            val flagged = labels.flagged
             return ordered(chosen).joinToString("; ") { item ->
                 val suffix = suffixes[item.key].orEmpty()
                 val yr = dateText(item, suffix = suffix)
@@ -286,9 +306,9 @@ internal object CitationFormatting {
             }
         }
         var inner = if (extra.omitAuthor) {
-            val years = suffixes(context.ifEmpty { chosen })
+            val years = labels.suffixes
             ordered(chosen).joinToString("; ") { dateText(it, suffix = years[it.key].orEmpty()) }
-        } else inText(chosen, context).removePrefix("(").removeSuffix(")")
+        } else inText(chosen, labels).removePrefix("(").removeSuffix(")")
         if (chosen.size == 1 && pageText.isNotEmpty()) inner += ", $pageText"
         if (prefix.isNotEmpty()) inner = prefix.trim() + " " + inner
         return "($inner$suffixText)"

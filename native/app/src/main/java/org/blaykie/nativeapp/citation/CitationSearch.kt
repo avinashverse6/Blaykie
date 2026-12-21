@@ -72,7 +72,11 @@ internal data class SearchState(
     fun documentItems(session: Session, items: List<CitationItem> = selectedItems()): List<CitationItem> =
         if (editNumber != null) items else session.citationIdentities().resolve(items, itemLibraries())
     fun savedOptions(): CitationOptions = options.normalized(style, page)
-    fun preview(): String = CitationFormatting.citationText(selectedItems(), style, page.trim(), prefix.trim(), options = savedOptions())
+    fun preview(session: Session? = null, existing: List<CitationItem> = emptyList()): String {
+        val chosen = if (session == null) selectedItems() else documentItems(session)
+        val pool = (existing + chosen).associateBy { it.key }.toSortedMap().values.toList()
+        return CitationFormatting.citationText(chosen, style, page.trim(), prefix.trim(), pool, savedOptions())
+    }
 }
 
 internal fun SearchState.toggleReference(item: ZoteroItem): SearchState {

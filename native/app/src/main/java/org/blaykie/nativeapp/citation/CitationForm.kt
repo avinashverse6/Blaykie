@@ -110,7 +110,9 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                           onCancel: () -> Unit, onSubmit: () -> Unit, onAddKey: () -> Unit,
                           cslNote: String? = null, cslPreview: String? = null, restriction: String? = null, inserting: Boolean = false,
                           styleOptions: List<Pair<String?, String>>? = null, currentStyleId: String? = null,
-                          onStyleChange: ((String?) -> Unit)? = null) {
+                          onStyleChange: ((String?) -> Unit)? = null,
+                          session: org.blaykie.nativeapp.session.Session? = null,
+                          existingCitations: List<org.blaykie.nativeapp.docx.CitationItem> = emptyList()) {
     val editing = state.editNumber != null
     val canSelect = state.hasKey || editing
     val selected = remember(state.selectedReferences, state.existingItems, editing) { state.selectedItems() }
@@ -268,7 +270,7 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
                         }
                     }
                     if (selected.isEmpty() && restriction != null) item { Text(restriction, style = typography.bodySmall) }
-                    if (selected.isNotEmpty()) item { CitationPreview(state, cslNote, cslPreview, optionError) }
+                    if (selected.isNotEmpty()) item { CitationPreview(state, cslNote, cslPreview, optionError, session, existingCitations) }
                 }
             }
             CitationActions(editing, !state.exiting && citationSubmitEnabled(selected.size, state.loading, inserting, optionError != null), { dismiss(CitationOverlayAction.CANCEL) }, onSubmit)
@@ -281,14 +283,16 @@ internal fun CitationForm(state: SearchState, controller: CitationSearchControll
 }
 
 @Composable
-private fun CitationPreview(state: SearchState, cslNote: String?, cslPreview: String?, restriction: String?) {
+private fun CitationPreview(state: SearchState, cslNote: String?, cslPreview: String?, restriction: String?,
+                            session: org.blaykie.nativeapp.session.Session?,
+                            existingCitations: List<org.blaykie.nativeapp.docx.CitationItem>) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Preview", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             val preview = if (cslNote != null) cslPreview ?: cslNote else {
                 remember(state.selectedReferences, state.existingItems, state.editNumber,
-                    state.style, state.page, state.prefix, state.options) { state.preview() }
+                    state.style, state.page, state.prefix, state.options, session, existingCitations) { state.preview(session, existingCitations) }
             }
             if (preview.isNotEmpty()) Text(preview,
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

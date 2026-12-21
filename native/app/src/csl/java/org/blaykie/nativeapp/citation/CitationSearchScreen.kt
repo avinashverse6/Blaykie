@@ -44,6 +44,6 @@ internal fun CitationSearchScreen(state: SearchState, controller: CitationSearch
     val preview = rendered?.takeIf { it.first == request }?.second
     CitationForm(state, controller, paragraph, onCancel, onInsert, onAddKey,
         cslNote = if (cslSelected) citationPreviewNote() else null, cslPreview = preview,
-        restriction = restriction, inserting = inserting,
+        restriction = restriction, inserting = inserting, session = session, existingCitations = existingCitations,
         styleOptions = styleOptions, currentStyleId = currentStyleId, onStyleChange = onStyleChange)
 }

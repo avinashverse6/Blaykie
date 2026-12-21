@@ -361,13 +361,18 @@ internal fun List<Citation>.afterParagraphEdit(index: Int, delta: Int, result: W
 /** A prior undo snapshot owns the original object and its block number. */
 internal fun Citation.shiftedAfter(index: Int, delta: Int): Citation {
     if (block <= index) return this
-    val moved = copy()
+    return revised(block + delta, text)
+}
+
+internal fun Citation.revised(newBlock: Int, newText: String): Citation {
+    val moved = copy(text = newText)
+    moved.customPreview = customPreview
     moved.items = items
     moved.style = style
     moved.page = page
     moved.prefix = prefix
     moved.options = options
-    moved.block = block + delta
+    moved.block = newBlock
     moved.position = position
     moved.leadingSpace = leadingSpace
     moved.trailingSpace = trailingSpace
