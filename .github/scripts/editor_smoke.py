@@ -356,6 +356,17 @@ def check_size():
     find("xyz", focused=True)
     inspect_size(expected="9")
     print("150% mobile zoom preserves the 9 pt document size")
+    # Reopen the mixed-size document, split between runs and persist both
+    # paragraphs. The combined editing field must retain the real newline.
+    shell("input", "keyevent", "KEYCODE_MOVE_END")
+    shell("input", "keyevent", "KEYCODE_DPAD_LEFT")
+    shell("input", "keyevent", "KEYCODE_ENTER")
+    find("xy\nz", focused=True)
+    close()
+    reopen()
+    tap(find("xy"), near_start=True)
+    find("xy\nz", focused=True)
+    print("Enter between styled runs preserved both paragraphs after restart", flush=True)
 
 
 if __name__ == "__main__":
