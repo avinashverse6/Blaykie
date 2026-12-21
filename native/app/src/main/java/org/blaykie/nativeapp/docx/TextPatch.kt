@@ -77,10 +77,25 @@ internal fun correctedDraftPatches(source: String, expected: String, patches: Li
     var refused: TextPatch? = null
     for (patch in patches) {
         if (patch.start !in 0..patch.end || patch.end > pending.length) return null
-        // Never join unrelated edits across an intervening protected object.
         val prior = refused
-        if (prior != null && (patch.end < prior.start || patch.start > prior.start + prior.text.length)) return null
         pending = pending.replaceRange(patch.start, patch.end, patch.text)
+        if (prior != null && (patch.end < prior.start || patch.start > prior.start + prior.text.length)) {
+            // Apply disjoint typing to the last valid XML. Offsets after the damaged
+            // range need translating, while typing before it moves the repair site.
+            val before = patch.end < prior.start
+            val shift = if (before) 0 else prior.end - prior.start - prior.text.length
+            val mapped = patch.copy(start = patch.start + shift, end = patch.end + shift)
+            if (mapped.start < 0 || mapped.end > accepted.length) return null
+            val next = accepted.replaceRange(mapped.start, mapped.end, mapped.text)
+            xml = try { editedText(xml, next, listOf(mapped)).xml } catch (_: NotEditable) { return null }
+            result += mapped
+            accepted = next
+            if (before) {
+                val delta = patch.text.length - (patch.end - patch.start)
+                refused = prior.copy(start = prior.start + delta, end = prior.end + delta)
+            }
+            continue
+        }
         if (prior != null && pending == accepted) {
             refused = null
             continue

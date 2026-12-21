@@ -163,4 +163,25 @@ class EditingRegressionTest {
         }
         assertEquals(before, p.buildXml())
     }
+
+    @Test fun repairingCitationAfterUnrelatedTypingRebasesBothSides() {
+        val p = project()
+        p.applyTextEdit(0, " tail")
+        p.insertCitation(0, 0, 0, listOf(CitationItem("ABCD2345", "Sample", listOf(CitationAuthor("A", "Roy")), "2024")))
+        val source = p.paragraphMarkup(0)
+        val original = p.blockText(0)
+        val bracket = original.indexOf(')')
+        val prefix = TextPatch(0, 0, "X", mapOf(WordTool.Bold to "1"))
+        val suffix = TextPatch(original.length, original.length, "Y", mapOf(WordTool.Italic to "1"))
+        val broken = listOf(TextPatch(bracket, bracket + 1, ""), prefix, suffix)
+        assertNull(correctedDraftPatches(source, "X" + original.removeRange(bracket, bracket + 1) + "Y", broken))
+        val text = "X${original}Y"
+        val fixed = correctedDraftPatches(source, text, broken + TextPatch(bracket + 1, bracket + 1, ")"))!!
+        assertEquals(listOf(prefix, suffix.copy(start = original.length + 1, end = original.length + 1)), fixed)
+        assertTrue(p.applyTextEdit(0, text, fixed))
+        assertEquals(setOf("ABCD2345"), p.presentKeys())
+        assertEquals(text, p.blockText(0))
+        assertTrue(p.undo())
+        assertEquals(original, p.blockText(0))
+    }
 }
