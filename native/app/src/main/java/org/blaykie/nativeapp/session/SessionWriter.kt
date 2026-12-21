@@ -21,6 +21,7 @@ internal class SessionWriter : ViewModel() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val operations = Mutex()
     val failed = MutableStateFlow(false)
+    val redoHistory = RedoHistory()
     val saver = DebouncedSaver<Pair<SessionStore, Session>>(
         scope,
         write = { (store, session) -> store.save(session) },
@@ -65,7 +66,20 @@ internal class SessionWriter : ViewModel() {
     suspend fun undo(store: SessionStore, current: Session, block: Int?): UndoResult =
         operations.withLock {
             if (!drain()) UndoResult.Failed
-            else withContext(Dispatchers.IO) { store.undo(current, block) }
+            else withContext(Dispatchers.IO) { store.undo(current, block) }.also {
+                if (it is UndoResult.Success) redoHistory.afterUndo(current, it.session)
+            }
+        }
+
+    suspend fun redo(store: SessionStore, current: Session, block: Int?): UndoResult =
+        operations.withLock {
+            val edit = redoHistory.next(current) ?: return@withLock UndoResult.Empty
+            if (!drain()) UndoResult.Failed
+            else withContext(Dispatchers.IO) {
+                redoTransaction(current, block, edit, store::read, store::save)
+            }.also {
+                if (it is UndoResult.Success) redoHistory.afterRedo(it.session)
+            }
         }
 
     override fun onCleared() {

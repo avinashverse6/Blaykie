@@ -1,0 +1,54 @@
+name: Android editor reopen check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/advanced-word-editing]
+    paths:
+      - '.github/workflows/editor-smoke.yml'
+      - '.github/scripts/editor_smoke.py'
+
+permissions:
+  contents: read
+
+jobs:
+  edit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Start a disposable AOSP emulator
+        run: |
+          set -eu
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-34;default;x86_64"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$tools/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "$image"
+          echo no | "$tools/avdmanager" create avd -n editor -k "$image" -d pixel_2
+          if [[ ! -w /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          "$ANDROID_HOME/emulator/emulator" -avd editor -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb start-server
+      - name: Build debug without credentials
+        working-directory: native
+        run: ./gradlew :app:assembleDebug
+      - name: Test cold restart, focused typing, multiline selection and clipboard
+        run: |
+          timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 2; done' || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell input keyevent 82
+          adb shell settings put secure show_ime_with_hard_keyboard 1
+          adb install native/app/build/outputs/apk/debug/app-debug.apk
+          python3 .github/scripts/editor_smoke.py
+      - name: Stop disposable emulator
+        if: always()
+        run: adb emu kill || true

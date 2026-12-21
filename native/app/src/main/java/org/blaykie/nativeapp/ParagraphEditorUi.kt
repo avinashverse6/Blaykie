@@ -1,6 +1,10 @@
 package org.blaykie.nativeapp
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -11,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.remember
 import org.blaykie.nativeapp.docx.DocxProject
+import org.blaykie.nativeapp.docx.TextPatch
 import org.blaykie.nativeapp.docx.WordEdit
 import org.blaykie.nativeapp.docx.WordTool
 import org.blaykie.nativeapp.render.MobileDocumentState
@@ -48,8 +53,8 @@ internal fun ParagraphEditorActions(onFormat: () -> Unit, onInsert: () -> Unit, 
 /** The quick strip and expanded ribbon share the editor's selection and commands. */
 @Composable
 internal fun ParagraphEditBar(
-    project: DocxProject, mobile: MobileDocumentState, block: Int, selection: TextRange, length: Int,
-    page: RibbonPage?, onPage: (RibbonPage) -> Unit, onClose: () -> Unit,
+    project: DocxProject, mobile: MobileDocumentState, block: Int, patches: List<TextPatch>, selection: TextRange, length: Int,
+    typing: Map<WordTool, String>, page: RibbonPage?, onPage: (RibbonPage) -> Unit, onClose: () -> Unit,
     onCite: () -> Unit, onUndo: () -> Unit, apply: (Int, WordEdit?, TextRange) -> Unit,
 ) {
     val content = mobile.page
@@ -57,19 +62,35 @@ internal fun ParagraphEditBar(
         content?.items?.firstOrNull { it.blockIndex == block && it is MobilePageItem.Block && it.content is RenderParagraph }
             ?.let { (it as MobilePageItem.Block).content as RenderParagraph }
     }
-    // Moving the cursor alone doesn't change the whole-paragraph formatting target.
-    val target = if (selection.collapsed) TextRange.Zero else selection
-    val format = remember(paragraph, target) { editorFormat(paragraph, target) }
+    val draft = remember(paragraph, patches) { paragraph?.withDraftRuns(patches) }
+    val bodyRange = mobile.bodyRange
+    val format = remember(content, block, draft, selection, typing, bodyRange) {
+        val base = if (content != null && bodyRange != null) content.selectionFormat(bodyRange, block, draft)
+            else editorFormat(draft, selection)
+        if (selection.collapsed && bodyRange == null) base.withTyping(typing) else base
+    }
     fun set(tool: WordTool, value: String) = apply(block, formatChange(tool, value, selection, length), selection)
     if (page != null && page != RibbonPage.Find) {
-        WordTools(page, format, selection, block, onPage, onClose, onCite, onUndo, ::set) {
+        WordTools(page, format, bodyRange?.range ?: selection, block, project, content?.setup, onPage, onClose, onCite, onUndo, mobile.selection, ::set) {
             apply(block, it, selection)
         }
         return
     }
     if (page == RibbonPage.Find) FindText(project, block, selection.min, onClose, apply)
     val colors = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+        .pointerInput(mobile) {
+            // Protect the range from pointer-down through click, before focus changes.
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                mobile.ribbonInput.pressing = true
+                try {
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                    } while (event.changes.any { it.pressed })
+                } finally { mobile.ribbonInput.pressing = false }
+            }
+        },
         contentAlignment = Alignment.Center) {
         val width = maxWidth
         Surface(Modifier.widthIn(max = 460.dp).fillMaxWidth(), shape = CircleShape,

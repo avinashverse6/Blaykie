@@ -103,7 +103,8 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
     val ink = PrintInk(if (darkPaper) DarkPaper(paper, paperColors.onSurface) else null,
         paperColors.background, paperColors.onBackground, paperColors.primaryContainer, paperColors.onPrimaryContainer)
     val measurer = rememberTextMeasurer(cacheSize = 0)
-    val fontScale = LocalDensity.current.fontScale
+    // Physical page measurements must match PDF, independent of UI font scaling.
+    val fontScale = 1f
     val catalog by DocumentFonts.families.collectAsState()
     val measurements = remember(state, catalog) { state.measurementsFor(catalog) }
     val drawMeasure = remember(measurer, fontScale, ink, measurements) {
@@ -206,7 +207,7 @@ internal fun PrintDocument(document: MobilePage, state: MobileDocumentState, foo
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(sheets) { pageIndex, page ->
-                        CompositionLocalProvider(LocalDensity provides Density(scale, density.fontScale),
+                        CompositionLocalProvider(LocalDensity provides Density(scale, fontScale),
                             LocalDarkPaper provides if (darkPaper) DarkPaper(paper, paperColors.onSurface) else null,
                             LocalContentColor provides if (darkPaper) paperColors.onSurface else LocalContentColor.current) {
                             MaterialTheme(colorScheme = paperColors, typography = typography) {

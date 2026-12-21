@@ -18,8 +18,9 @@ internal fun snapToWordEnd(text: String, offset: Int): Int {
  */
 internal fun paragraphTapPosition(rendered: CharSequence, listLabelLength: Int, rawOffset: Int): Int {
     val prefix = listLabelLength.coerceIn(0, rendered.length)
-    val snapped = snapToWordEnd(rendered.toString(), rawOffset)
-    return (snapped - prefix).coerceIn(0, rendered.length - prefix)
+    val at = rawOffset.coerceIn(prefix, rendered.length)
+    val safe = if (at > prefix && at < rendered.length && rendered[at].isLowSurrogate()) at - 1 else at
+    return safe - prefix
 }
 
 /** End-of-paragraph fallback for taps without a character offset (screen-reader activation). */

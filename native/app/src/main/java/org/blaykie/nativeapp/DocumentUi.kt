@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.painterResource
@@ -22,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.blaykie.nativeapp.document.DocumentView
 import org.blaykie.nativeapp.session.EditOperation
 
 internal fun documentTitle(name: String): String =
@@ -33,7 +37,22 @@ internal fun documentMarkers(edits: List<EditOperation>): Map<Int, DocumentMarke
         DocumentMarker(operations.any { it.type == "edit" }, operations.count { it.type == "citation" })
     }
 internal fun documentCount(count: Int, singular: String): String = "$count ${if (count == 1) singular else singular + "s"}"
-internal fun documentSummary(citations: Int, edits: Int): String = "${documentCount(citations, "citation")} · ${documentCount(edits, "edit")}"
+internal fun documentSummary(citations: Int, edits: Int): String? = when {
+    citations > 0 && edits > 0 -> "${documentCount(citations, "citation")} · ${documentCount(edits, "edit")}"
+    citations > 0 -> documentCount(citations, "citation")
+    edits > 0 -> documentCount(edits, "edit")
+    else -> null
+}
+
+// Older documents can contain marked citations even when the current session has none.
+internal fun showInlineBibliography(enabled: Boolean, citations: Int, legacyCitations: Int) =
+    enabled && (citations > 0 || legacyCitations > 0)
+
+internal fun nextDocumentView(view: DocumentView) = when (view) {
+    DocumentView.Mobile -> DocumentView.Print
+    DocumentView.Print -> DocumentView.Mobile
+}
+
 internal fun showLegacyBanner(count: Int, dismissed: Boolean) = count > 0 && !dismissed
 internal fun legacyBannerText(count: Int): String =
     if (count == 1) "1 citation in this file was added by an older version of Blaykie. Its data may be incomplete."
@@ -42,7 +61,8 @@ internal fun legacyBannerText(count: Int): String =
 @Composable
 internal fun DocumentTopBar(filename: String, citations: Int, edits: Int, onClose: () -> Unit,
                             onUndo: () -> Unit, onExport: () -> Unit, editing: Boolean,
-                            onDone: () -> Unit, onFind: () -> Unit, onPrint: () -> Unit,
+                            onDone: () -> Unit, onEdit: () -> Unit, onFind: () -> Unit, view: DocumentView,
+                            onSwitchView: (DocumentView) -> Unit, canRedo: Boolean, onRedo: () -> Unit,
                             menu: @Composable () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.surface) {
@@ -54,18 +74,36 @@ internal fun DocumentTopBar(filename: String, citations: Int, edits: Int, onClos
             }
             if (editing) {
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onFind) { Icon(painterResource(R.drawable.ic_search), "Find and replace") }
-                IconButton(onClick = onPrint) { Icon(painterResource(R.drawable.ic_document_outline), "Print view") }
+                // Find remains available from Home on narrow screens.
+                if (!canRedo || LocalConfiguration.current.screenWidthDp >= 352) {
+                    IconButton(onClick = onFind) { Icon(painterResource(R.drawable.ic_search), "Find and replace") }
+                }
             } else {
                 Column(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 4.dp)) {
                     Text(documentTitle(filename), style = MaterialTheme.typography.titleSmall, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
-                    Text(documentSummary(citations, edits), style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    documentSummary(citations, edits)?.let { summary ->
+                        Text(summary, style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            if (!editing) IconButton(onClick = onEdit) {
+                Icon(Icons.Filled.Edit, "Edit document", tint = colors.primary)
+            }
+            val target = nextDocumentView(view)
+            IconButton(onClick = { onSwitchView(target) }) {
+                if (target == DocumentView.Print) {
+                    Icon(painterResource(R.drawable.ic_document_outline), "Switch to print view")
+                } else {
+                    Icon(painterResource(R.drawable.ic_mobile_view), "Switch to mobile view")
                 }
             }
             IconButton(onClick = onUndo, enabled = editing || edits > 0) {
                 Icon(painterResource(R.drawable.ic_undo), "Undo")
+            }
+            if (canRedo) IconButton(onClick = onRedo) {
+                Icon(painterResource(R.drawable.ic_undo), "Redo", Modifier.graphicsLayer { scaleX = -1f })
             }
             IconButton(onClick = onExport) {
                 Icon(painterResource(R.drawable.ic_export_arrow), "Export a copy", tint = colors.primary)

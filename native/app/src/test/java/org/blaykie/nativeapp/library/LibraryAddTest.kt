@@ -185,6 +185,29 @@ class LibraryAddTest {
         assertNotNull(tokens[0]); assertEquals(tokens[0], tokens[1])
     }
 
+    @Test fun duplicateFoundOn412StopsBeforeSecondPost() {
+        server.enqueue(ok("[]"))
+        server.enqueue(MockResponse().setResponseCode(412))
+        server.enqueue(ok("""[{"key":"OLD1","data":{"itemType":"journalArticle","title":"Existing","DOI":"10.1000/XYZ123"}}]"""))
+        server.enqueue(ok(created))
+        controller.saveDraft(draft, inCollection = false)
+        await("save finished") { !controller.state.value.add.saving }
+        assertEquals("Existing", controller.state.value.add.duplicateTitle)
+        assertEquals(3, server.requestCount)
+        assertNull(controller.state.value.add.savedKey)
+    }
+
+    @Test fun failedRecheckPreventsBlindRetry() {
+        server.enqueue(ok("[]"))
+        server.enqueue(MockResponse().setResponseCode(412))
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(ok(created))
+        controller.saveDraft(draft, inCollection = false)
+        await("save finished") { !controller.state.value.add.saving }
+        assertNotNull(controller.state.value.add.error)
+        assertEquals(3, server.requestCount)
+    }
+
     @Test fun duplicateIsReportedBeforeSaving() {
         server.enqueue(ok("""[{"key":"OLD1","data":{"itemType":"journalArticle","title":"The Existing Paper","DOI":"10.1000/XYZ123"}}]"""))
         controller.saveDraft(draft, inCollection = false)

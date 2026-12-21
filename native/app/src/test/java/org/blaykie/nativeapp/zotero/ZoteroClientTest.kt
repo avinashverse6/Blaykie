@@ -154,4 +154,14 @@ class ZoteroClientTest {
         assertEquals((golden["combinedCitation"] as JsonPrimitive).content, CitationFormatting.inText(items))
         assertEquals((golden["referenceList"] as JsonPrimitive).content, CitationFormatting.referenceList(items))
     }
+
+    @Test fun unauthorizedGroupRequestsAreNotSkippablePermissionDenials() {
+        server.enqueue(MockResponse().setResponseCode(401))
+        assertEquals(401, (client.groups(42, key) as ZoteroResult.HttpError).status)
+        server.enqueue(MockResponse().setResponseCode(401))
+        val library = ZoteroLibrary.Group(ZoteroGroup(555, "Group"))
+        assertEquals(401, (client.fetchItems(library, 42, key, listOf("SAME1234")) as ZoteroResult.HttpError).status)
+        server.enqueue(MockResponse().setResponseCode(403))
+        assertSame(ZoteroResult.InvalidKey, client.groups(42, key))
+    }
 }

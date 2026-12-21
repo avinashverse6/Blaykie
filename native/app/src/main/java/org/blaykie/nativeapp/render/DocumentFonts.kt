@@ -52,22 +52,39 @@ internal object DocumentFonts {
         val temp = File.createTempFile("import-", ".part", dir)
         try {
             requireNotNull(context.contentResolver.openInputStream(uri)).use { copyFont(it, temp) }
-            val face = readFontFace(temp)
-            if (face in files) throw FontImportFailure("This face of " + face.family + " is already installed.")
-            if (files.size >= 48 || files.values.sumOf { it.length() } + temp.length() > 64L * 1024 * 1024)
-                throw FontImportFailure("Font storage is full. Remove an unused family and try again.")
-            val file = File(dir, UUID.randomUUID().toString() + ".font")
-            check(temp.renameTo(file))
-            try {
-                val updated = family(files + (face to file), face.family)
-                files[face] = file
-                catalog.value = catalog.value + (face.family to updated)
-                return face.family
-            } catch (e: Exception) {
-                file.delete()
-                throw e
-            }
+            return commit(temp, readFontFace(temp))
         } finally { temp.delete() }
+    }
+
+    suspend fun download(context: Context, font: DownloadableFont) {
+        require(fontCatalog.values.any { font in it })
+        load(context)
+        val dir = directory(context)
+        check(dir.isDirectory || dir.mkdirs())
+        checkSpace(font.face, font.bytes.toLong())
+        fetchFont(font, dir) { temp, face -> commit(temp, face) }
+    }
+
+    @Synchronized private fun checkSpace(face: FontFace, bytes: Long) {
+        if (face in files) throw FontImportFailure("This face of " + face.family + " is already installed.")
+        if (files.size >= 48 || files.values.sumOf { it.length() } + bytes > 64L * 1024 * 1024)
+            throw FontImportFailure("Font storage is full. Remove an unused family and try again.")
+    }
+
+    // Recheck under the lock because other imports can finish during a download.
+    @Synchronized private fun commit(temp: File, face: FontFace): String {
+        checkSpace(face, temp.length())
+        val file = File(temp.parentFile, UUID.randomUUID().toString() + ".font")
+        check(temp.renameTo(file))
+        try {
+            val updated = family(files + (face to file), face.family)
+            files[face] = file
+            catalog.value = catalog.value + (face.family to updated)
+            return face.family
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
     }
 
     @Synchronized fun remove(name: String) {

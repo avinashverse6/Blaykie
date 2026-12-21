@@ -349,7 +349,7 @@ private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController
                     Spacer(Modifier.height(Space.medium)); AppPrimaryButton(onClick = controller::retry) { Text("Retry") }
                 }
             }
-            state.items.isEmpty() && subcollections.isEmpty() -> item { EmptyState(emptyLibraryText(route.node, state.query, state.tag), Modifier.fillMaxWidth()) }
+            state.items.isEmpty() && subcollections.isEmpty() -> item { EmptyState(emptyLibraryText(route.node, state.submittedQuery, state.tag), Modifier.fillMaxWidth()) }
             else -> {
                 if (subcollections.isNotEmpty()) {
                     item { Text("Subcollections", Modifier.padding(horizontal = Space.large), style = typography.titleSmall, fontWeight = FontWeight.Bold) }
@@ -370,12 +370,12 @@ private fun LibraryNodeScreen(state: LibraryState, controller: LibraryController
                         }
                     }
                 }
-                if (state.items.isEmpty() && subcollections.isNotEmpty()) item { EmptyState(emptyLibraryText(route.node, state.query, state.tag), Modifier.fillMaxWidth()) }
+                if (state.items.isEmpty() && subcollections.isNotEmpty()) item { EmptyState(emptyLibraryText(route.node, state.submittedQuery, state.tag), Modifier.fillMaxWidth()) }
                 if (state.loadingMore) item { LoadingState(Modifier.fillMaxWidth()) }
                 if (state.error != null && state.items.isNotEmpty()) item {
                     Row(Modifier.padding(horizontal = Space.large), verticalAlignment = Alignment.CenterVertically) {
                         Text(state.error, Modifier.weight(1f), style = typography.bodySmall)
-                        TextButton(onClick = controller::loadMore) { Text("Retry") }
+                        TextButton(onClick = controller::retryMore) { Text("Retry") }
                     }
                 }
             }

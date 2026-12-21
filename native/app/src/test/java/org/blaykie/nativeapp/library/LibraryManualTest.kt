@@ -152,6 +152,18 @@ class LibraryManualTest {
         assertEquals(tokens[0], tokens[1])
     }
 
+    @Test fun editedPayloadGetsItsOwnWriteToken() {
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(ok(created))
+        controller.saveManualDraft(noIdentifier, false)
+        await("first request failed") { controller.state.value.manual.error != null }
+        val changed = noIdentifier.copy(fields = linkedMapOf("title" to "Changed title"))
+        controller.saveManualDraft(changed, false)
+        await("saved revised draft") { controller.state.value.manual.savedKey != null }
+        assertNotEquals(server.takeRequest().getHeader("Zotero-Write-Token"),
+            server.takeRequest().getHeader("Zotero-Write-Token"))
+    }
+
     @Test fun saveForbiddenShowsPermissionSheet() {
         server.enqueue(MockResponse().setResponseCode(403))
         controller.saveManualDraft(noIdentifier, inCollection = false)

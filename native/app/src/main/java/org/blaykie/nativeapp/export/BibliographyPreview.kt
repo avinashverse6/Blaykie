@@ -7,6 +7,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.blaykie.nativeapp.account.AccountRead
 import org.blaykie.nativeapp.docx.DocxProject
+import org.blaykie.nativeapp.session.recoverableMissingKeys
 import org.blaykie.nativeapp.docx.DocumentEndPreview
 import org.blaykie.nativeapp.docx.SafeDocumentXml
 import org.blaykie.nativeapp.docx.readDocumentEnd
@@ -53,7 +54,7 @@ internal suspend fun preparePreviewReferences(
     clientFactory: () -> ZoteroClient = ::ZoteroClient,
 ): PreviewReferences {
     val missing = withContext(Dispatchers.Default) { if (enabled) project.missingKeys() else emptySet() }
-    if (missing.isEmpty()) return PreviewReferences.Ready(project, emptySet(), lookupAttempted = false)
+    if (missing.isEmpty() || withContext(Dispatchers.Default) { project.recoverableMissingKeys().isEmpty() }) return PreviewReferences.Ready(project, missing, lookupAttempted = false)
     val account = (withContext(Dispatchers.IO) { readAccount() } as? AccountRead.Present)?.account
         ?: return PreviewReferences.LookupFailed(keyMissing = true)
     onFetching(missing.size)

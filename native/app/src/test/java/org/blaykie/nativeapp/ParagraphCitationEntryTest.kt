@@ -34,10 +34,12 @@ class ParagraphCitationEntryTest {
     @Test fun tapPositionStripsTheListLabelPrefix() {
         // Rendered list paragraphs start with "1." plus two non-breaking spaces; the block's
         // own text begins right after them.
-        assertEquals(12, paragraphTapPosition("1.  Introduction section", 4, 6))
+        assertEquals(2, paragraphTapPosition("1.  Introduction section", 4, 6))
         assertEquals(12, paragraphEndPosition("1.  Introduction", 4))
         assertEquals(5, paragraphTapPosition("Plain body", 0, 5))
-        assertEquals(10, paragraphTapPosition("Plain body", 0, 7))
+        assertEquals(7, paragraphTapPosition("Plain body", 0, 7))
+        assertEquals(1, paragraphTapPosition("a😀b", 0, 2))
+        assertEquals(0, paragraphTapPosition("1.  text", 4, 1))
     }
 
     @Test fun bothVariantsRouteTapsAndTheBarIntoTheSharedSheetPath() {
@@ -52,9 +54,15 @@ class ParagraphCitationEntryTest {
                 routing.contains("printBarBlock = block"))
             // The bar's Cite reuses the sheet path added in 52ea0ab, at the cursor.
             val cite = source.substringAfter("ParagraphEditBar(").substringBefore("PrintParagraphBar(")
+            val action = cite.substringAfter("onCite = {").substringBefore("onUndo = {")
+            val synced = action.substringAfter("draft != null && syncEditor(true)", "")
             assertTrue("$variant Cite syncs then opens the sheet at the cursor",
-                cite.contains("syncEditor(true)) citationAtParagraph(draft.block, position)") &&
-                    cite.contains("insertionPoint(field.selection.start"))
+                action.contains("insertionPoint(field.selection.start") &&
+                    synced.contains("if (selected == null) citationAtParagraph(draft.block, position)"))
+            assertTrue("$variant Cite uses the last selected paragraph only after activating it",
+                synced.contains("selected.endOffset") &&
+                    synced.substringAfter("startInPlaceEdit(selected.last, end)", "")
+                        .contains("if (session?.draft?.block == selected.last) citationAtParagraph(selected.last, end)"))
             val printBar = source.substringAfter("PrintParagraphBar(")
             assertTrue("$variant print Cite opens at the paragraph end",
                 printBar.contains("citationAtParagraph(block, project?.blockText(block)?.length ?: 0)"))

@@ -182,7 +182,9 @@ class ZoteroClient private constructor(private val calls: Call.Factory, private 
                 }
                 response.use {
                     if (cancelled) return ZoteroResult.Cancelled
-                    if (it.code == 401 || it.code == 403) return ZoteroResult.InvalidKey
+                    // Recovery may skip an inaccessible group (403), but must
+                    // propagate authentication failure (401) via HttpError below.
+                    if (it.code == 403) return ZoteroResult.InvalidKey
                     if (!it.isSuccessful) return ZoteroResult.HttpError(it.code)
                     pendingWaitSeconds = delay
                     return try {

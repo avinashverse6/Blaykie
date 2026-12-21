@@ -125,8 +125,11 @@ class LibraryToolsTest {
             assertEquals(2, tools.offline(42, "पटेल").items.size)
             assertTrue(tools.offline(42, "lastName").items.isEmpty())
             assertTrue(store.metadata.exists())
+            assertTrue(store.metadata.belongsTo(42))
+            assertFalse(store.metadata.belongsTo(43))
             tools.clear(42)
             assertFalse(store.metadata.exists())
+            assertFalse(store.metadata.belongsTo(42))
         }
     }
 

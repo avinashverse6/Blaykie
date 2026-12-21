@@ -4,6 +4,7 @@ import android.content.Context
 import java.io.File
 import org.blaykie.nativeapp.docx.BibliographyOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.blaykie.nativeapp.docx.CitationExportInput
 import org.blaykie.nativeapp.citation.processor.BibliographyLayout
@@ -39,13 +40,16 @@ internal suspend fun previewBibliographyXml(context: Context, project: DocxProje
 internal suspend fun prepareCslExport(project: DocxProject, file: File, line: String, allowMissing: Boolean, style: ExportCslStyle?, options: BibliographyOptions = BibliographyOptions()): Int {
     try {
         val selected = requireNotNull(style) { "Citation style is not ready" }
-        val input = project.citationExportInput(allowMissing)
+        val input = withContext(Dispatchers.Default) { project.citationExportInput(allowMissing) }
+        // The processor owns a WebView. Keep its calls on the caller's dispatcher.
         val result = buildCslBibliography(input, selected.processor)
-        project.exportWithProcessor(file, line, allowMissing, result, options)
-        DocxProject(file)
+        withContext(Dispatchers.IO) {
+            project.exportWithProcessor(file, line, allowMissing, result, options)
+            DocxProject(file)
+        }
         return input.legacyCount
     } catch (e: Exception) {
-        file.delete()
+        withContext(NonCancellable + Dispatchers.IO) { file.delete() }
         throw e
     }
 }

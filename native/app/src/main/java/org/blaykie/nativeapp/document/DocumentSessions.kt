@@ -5,6 +5,7 @@ import org.blaykie.nativeapp.docx.Citation
 import org.blaykie.nativeapp.session.Session
 import org.blaykie.nativeapp.session.SessionRead
 import org.blaykie.nativeapp.session.SessionStore
+import org.blaykie.nativeapp.session.originalItemKey
 
 internal data class OpenDocument(val id: String, val store: SessionStore, val ready: SessionRead.Ready, val state: DocumentState)
 
@@ -24,9 +25,17 @@ internal fun DocumentRepository.openDocument(id: String): OpenDocument? {
     val document = load(id) ?: return null
     val store = document.sessionStore()
     val ready = store.read() as? SessionRead.Ready ?: return null
-    val session = ready.session.copy(fileName = document.state.displayName, bibliography = document.state.bibliography)
+    // The document list is a secondary index. Its write can fail independently of
+    // the journal. Only consult it for older journals without a bibliography field.
+    val indexed = document.state.bibliography
+    val saved = ready.session.bibliography
+    val legacy = saved != indexed && saved == org.blaykie.nativeapp.docx.BibliographyOptions() &&
+        store.missingBibliographyField()
+    val session = ready.session.copy(fileName = document.state.displayName,
+        bibliography = if (legacy) indexed else saved)
     if (session != ready.session) store.save(session)
-    return OpenDocument(id, store, ready.copy(session = session), document.state)
+    return OpenDocument(id, store, ready.copy(session = session),
+        document.state.copy(bibliography = session.bibliography))
 }
 
 private fun StoredDocument.sessionStore() = SessionStore(checkNotNull(workingDocx.parentFile), workingDocx)
@@ -35,7 +44,7 @@ internal fun DocumentRepository.recordSession(id: String, session: Session, styl
                                               position: DocumentPosition, languageExplicit: Boolean? = null, activeCitations: List<Citation>? = null, view: DocumentView? = null, lightPrintPage: Boolean? = null, citationLibraryGroupId: Long? = null) {
     val current = load(id)?.state ?: return
     fun citation(block: Int, position: Int, keys: List<String>): InsertedCitation? {
-        val ids = keys.filter { it.matches(zoteroItemId) }
+        val ids = keys.map(::originalItemKey).filter { it.matches(zoteroItemId) }
         return if (ids.isEmpty()) null else InsertedCitation(block, position, ids)
     }
     val citations = activeCitations?.mapNotNull { citation(it.block, it.position, it.keys) }

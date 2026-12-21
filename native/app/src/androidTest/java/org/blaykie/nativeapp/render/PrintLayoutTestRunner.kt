@@ -58,6 +58,38 @@ class PrintLayoutTestRunner : Instrumentation() {
             RenderAlignment.Justify)
         val centered = paragraph("Centered heading", RenderAlignment.Center)
         val right = paragraph("Right aligned", RenderAlignment.Right)
+        val model = DocumentRenderModel(
+            listOf(long, centered, right, paragraph("ગુજરાતી • हिन्दी", RenderAlignment.Start)),
+            java.io.File(targetContext.cacheDir, "text-only.docx"), listOf(0, 1, 2, 3), setup,
+        )
+        val book = PdfPages(model, TextMeasurer(createFontFamilyResolver(targetContext), Density(4f), LayoutDirection.Ltr)) {}
+        check(book.pages.size > 1)
+        val pdf = java.io.File.createTempFile("print-check", ".pdf", targetContext.cacheDir)
+        try {
+            val output = android.graphics.pdf.PdfDocument()
+            try {
+                book.pages.forEachIndexed { index, page ->
+                    val sheet = output.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, index).create())
+                    try { book.draw(sheet.canvas, page) } finally { output.finishPage(sheet) }
+                }
+                pdf.outputStream().use { output.writeTo(it) }
+            } finally { output.close() }
+            val reader = android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(pdf,
+                android.os.ParcelFileDescriptor.MODE_READ_ONLY))
+            try {
+                check(reader.pageCount == book.pages.size)
+                val page = reader.openPage(0)
+                try {
+                    val image = android.graphics.Bitmap.createBitmap(612, 792, android.graphics.Bitmap.Config.ARGB_8888)
+                    image.eraseColor(android.graphics.Color.WHITE)
+                    page.render(image, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    check((72 until 720 step 3).any { y -> (72 until 540 step 3).any { x ->
+                        image.getPixel(x, y) != android.graphics.Color.WHITE
+                    } })
+                    image.recycle()
+                } finally { page.close() }
+            } finally { reader.close() }
+        } finally { pdf.delete() }
         val cache = PrintMeasurements()
         val measure = PrintMeasure(TextMeasurer(createFontFamilyResolver(targetContext), Density(4f), LayoutDirection.Ltr),
             12f, 1f, cache, PrintInk(null, Color.White, Color.Black, Color.Yellow, Color.Black))

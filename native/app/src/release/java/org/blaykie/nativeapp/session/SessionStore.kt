@@ -7,6 +7,7 @@ import org.blaykie.nativeapp.docx.BibliographyOptions
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.blaykie.nativeapp.docx.DocxProject
+import org.blaykie.nativeapp.docx.TextPatch
 import org.blaykie.nativeapp.docx.CitationItem
 import org.blaykie.nativeapp.docx.CitationOptions
 
@@ -18,13 +19,35 @@ import org.blaykie.nativeapp.docx.CitationOptions
     /** Per-item library ("user" or "group:<id>"), aligned with items; empty in old journals. */
     val itemLibraries: List<String> = emptyList(),
     val word: org.blaykie.nativeapp.docx.WordEdit? = null,
+    val patches: List<TextPatch> = emptyList(),
+    // Old operations recorded offsets before whole-document APA disambiguation.
+    val documentApa: Boolean = false,
 )
-@Serializable data class Draft(val block: Int, val text: String)
-@Serializable data class Session(val uri: String, val fileName: String, val sourceName: String, val edits: List<EditOperation> = emptyList(), val draft: Draft? = null, val version: Int = 1, val bibliography: BibliographyOptions = BibliographyOptions())
+@Serializable data class Draft(val block: Int, val text: String, val patches: List<TextPatch> = emptyList())
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@Serializable data class Session(val uri: String, val fileName: String, val sourceName: String, val edits: List<EditOperation> = emptyList(), val draft: Draft? = null, val version: Int = 1,
+    // Distinguish an explicit reset from an old journal that only had index settings.
+    @kotlinx.serialization.EncodeDefault val bibliography: BibliographyOptions = BibliographyOptions())
 sealed class SessionRead {
     data class Ready(val session: Session, val project: DocxProject) : SessionRead()
     object Missing : SessionRead()
     object Invalid : SessionRead()
+}
+
+internal fun replayEdit(project: DocxProject, session: Session, edit: EditOperation,
+                        identities: CitationIdentities = session.citationIdentities()) {
+    when (edit.type) {
+        "word" -> require(project.applyWordEdit(edit.block, requireNotNull(edit.word)))
+        "edit" -> require(project.applyTextEdit(edit.block, edit.text, edit.patches, edit.documentApa))
+        "citation" -> {
+            require(session.version >= 2)
+            project.insertCitation(edit.block, edit.position, edit.position,
+                identities.resolve(edit.items, edit.itemLibraries), edit.style, edit.page, edit.prefix, edit.citationOptions, documentApa = edit.documentApa)
+        }
+        "editCitation" -> project.editCitation(edit.block, edit.position, edit.style, edit.page, edit.prefix, edit.citationOptions, documentApa = edit.documentApa)
+        "removeCitation" -> project.removeCitation(edit.block, edit.position, edit.documentApa)
+        else -> error("Unknown operation")
+    }
 }
 
 internal sealed class UndoResult {
@@ -42,7 +65,10 @@ internal fun undoTransaction(session: Session, draftBlock: Int?, load: () -> Ses
         if (!ready.project.undo()) return UndoResult.Failed
         val draft = draftBlock?.let {
             val restored = session.edits.last().let { last ->
-                if (last.word?.tool == org.blaykie.nativeapp.docx.WordTool.Break ||
+                if ((last.word?.span ?: 0) > 0 ||
+                    last.word?.tool == org.blaykie.nativeapp.docx.WordTool.Break ||
+                    last.word?.tool == org.blaykie.nativeapp.docx.WordTool.Picture ||
+                    last.word?.tool == org.blaykie.nativeapp.docx.WordTool.InsertTable ||
                     last.word?.tool == org.blaykie.nativeapp.docx.WordTool.Join) last.block else it
             }
             Draft(restored, ready.project.blockText(restored))
@@ -76,23 +102,16 @@ class SessionStore(private val root: File, private val workingDocx: File? = null
             val file = source(session.sourceName)
             if (!file.isFile) return SessionRead.Invalid
             val project = DocxProject(file)
-            for (edit in session.edits) {
-                when (edit.type) {
-                    "word" -> require(project.applyWordEdit(edit.block, requireNotNull(edit.word)))
-                    "edit" -> require(project.applyTextEdit(edit.block, edit.text))
-                    "citation" -> {
-                        require(session.version >= 2)
-                        project.insertCitation(edit.block, edit.position, edit.position, edit.items, edit.style, edit.page, edit.prefix, edit.citationOptions)
-                    }
-                    "editCitation" -> project.editCitation(edit.block, edit.position, edit.style, edit.page, edit.prefix, edit.citationOptions)
-                    "removeCitation" -> project.removeCitation(edit.block, edit.position)
-                    else -> error("Unknown operation")
-                }
-            }
+            val identities = CitationIdentities()
+            for (edit in session.edits) replayEdit(project, session, edit, identities)
             if (session.draft != null) require(session.draft.block in 0 until project.blockCount)
             SessionRead.Ready(session, project)
         } catch (_: Exception) { SessionRead.Invalid }
     }
+    // Called only on a conflict with an older non-default index.
+    @Synchronized internal fun missingBibliographyField(): Boolean =
+        "bibliography" !in (json.parseToJsonElement(metadata.readText()) as kotlinx.serialization.json.JsonObject)
+
     @Synchronized fun save(session: Session) {
         require(source(session.sourceName).isFile)
         root.mkdirs()

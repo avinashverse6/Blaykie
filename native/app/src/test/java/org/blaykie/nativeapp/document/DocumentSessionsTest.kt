@@ -30,6 +30,22 @@ import org.junit.rules.TemporaryFolder
 class DocumentSessionsTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun homeCountsBothCitationsWhenTheirRawKeysCollide() {
+        val repo = DocumentRepository(temp.newFolder())
+        val doc = repo.newDocument("Paper.docx")
+        val first = CitationItem("SAME1234", "First", emptyList(), "2020")
+        val edits = listOf("user", "group:555").map { library ->
+            EditOperation(0, type = "citation", items = listOf(first.copy(title = library)),
+                itemLibraries = listOf(library))
+        }
+        val session = doc.ready.session.copy(edits = edits)
+        doc.store.save(session)
+        val active = repo.openDocument(doc.id)!!.ready.project.citations()
+        repo.recordSession(doc.id, session, null, null, DocumentPosition(), activeCitations = active)
+        val indexed = repo.load(doc.id)!!.state.citations
+        assertEquals(listOf("SAME1234", "SAME1234"), indexed.flatMap { it.zoteroItemIds })
+    }
+
     @Test fun separatelyImportedDocumentsResumeTheirOwnEditsAfterRename() {
         val filesDir = temp.newFolder()
         val repository = DocumentRepository(filesDir)
@@ -84,6 +100,36 @@ class DocumentSessionsTest {
         assertEquals(b.state, other.state)
         assertEquals(BibliographyOptions(), other.ready.session.bibliography)
         assertTrue(other.ready.project.citations().isEmpty())
+    }
+
+    @Test fun staleIndexNeverRollsBackAnExplicitJournalChoice() {
+        val root = temp.newFolder()
+        val repo = DocumentRepository(root)
+        val doc = docx("Paper").use { repo.importDocument("content://docs/a", "A.docx", it) }
+        val options = BibliographyOptions(enabled = false, heading = "Bibliography")
+        // Simulate a successful journal flush with a lost secondary index write.
+        doc.store.save(doc.ready.session.copy(bibliography = options))
+        repeat(2) {
+            val restored = checkNotNull(DocumentRepository(root).openDocument(doc.id))
+            assertEquals(options, restored.ready.session.bibliography)
+            assertEquals(options, restored.state.bibliography)
+        }
+        // Resetting to defaults must also survive an older non-default index.
+        repo.saveState(doc.id, doc.state.copy(bibliography = options))
+        doc.store.save(doc.ready.session)
+        assertEquals(BibliographyOptions(), repo.openDocument(doc.id)!!.ready.session.bibliography)
+    }
+
+    @Test fun oldIndexOnlyBibliographyMigratesOnce() {
+        val repo = DocumentRepository(temp.newFolder())
+        val doc = docx("Body").use { repo.importDocument("content://docs/old", "Old.docx", it) }
+        val old = BibliographyOptions(enabled = false)
+        repo.saveState(doc.id, doc.state.copy(bibliography = old))
+        val journal = File(repo.load(doc.id)!!.workingDocx.parentFile, "session.json")
+        journal.writeText("""{"uri":"content://docs/old","fileName":"Old.docx","sourceName":"${doc.ready.session.sourceName}","version":2}""")
+        assertEquals(old, repo.openDocument(doc.id)!!.ready.session.bibliography)
+        repo.saveState(doc.id, doc.state)
+        assertEquals(old, repo.openDocument(doc.id)!!.ready.session.bibliography)
     }
 
     @Test fun olderStateWithoutResumeFieldsUsesDefaults() {

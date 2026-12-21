@@ -15,6 +15,8 @@ import kotlinx.coroutines.withContext
 import org.blaykie.nativeapp.account.AccountRead
 import org.blaykie.nativeapp.account.AccountStore
 import org.blaykie.nativeapp.library.LibraryTools
+import org.blaykie.nativeapp.session.Session
+import org.blaykie.nativeapp.session.citationIdentities
 import kotlinx.coroutines.CancellationException
 import org.blaykie.nativeapp.docx.Citation
 import org.blaykie.nativeapp.docx.CitationOptions
@@ -46,7 +48,8 @@ internal fun searchMessage(result: ZoteroResult<*>): String = when (result) {
     is ZoteroResult.NetworkFailure -> "Network error. Check your internet connection."
     is ZoteroResult.MalformedJson -> "Zotero returned invalid data."
     is ZoteroResult.EmptyLibrary -> "No references found."
-    is ZoteroResult.HttpError -> "Zotero error: ${result.status}"
+    is ZoteroResult.HttpError -> if (result.status == 401) "Zotero sign-in expired. Sign in again or check your API key."
+        else "Zotero error: ${result.status}"
     is ZoteroResult.Cancelled -> ""
     is ZoteroResult.Success -> ""
 }
@@ -65,9 +68,15 @@ internal data class SearchState(
     fun selectedItems(): List<CitationItem> = if (editNumber != null) existingItems else selectedReferences.map { it.citationItem() }
     /** Journal encoding of each selected item's library, aligned with selectedItems(). */
     fun itemLibraries(): List<String> = if (editNumber != null) emptyList()
-        else List(selectedItems().size) { library.journalValue }
+        else List(selectedReferences.size) { library.journalValue }
+    fun documentItems(session: Session, items: List<CitationItem> = selectedItems()): List<CitationItem> =
+        if (editNumber != null) items else session.citationIdentities().resolve(items, itemLibraries())
     fun savedOptions(): CitationOptions = options.normalized(style, page)
-    fun preview(): String = CitationFormatting.citationText(selectedItems(), style, page.trim(), prefix.trim(), options = savedOptions())
+    fun preview(session: Session? = null, existing: List<CitationItem> = emptyList()): String {
+        val chosen = if (session == null) selectedItems() else documentItems(session)
+        val pool = (existing + chosen).associateBy { it.key }.toSortedMap().values.toList()
+        return CitationFormatting.citationText(chosen, style, page.trim(), prefix.trim(), pool, savedOptions())
+    }
 }
 
 internal fun SearchState.toggleReference(item: ZoteroItem): SearchState {
@@ -78,6 +87,16 @@ internal fun SearchState.toggleReference(item: ZoteroItem): SearchState {
     return copy(selectedReferences = updated.sortedBy { positions[it.key] ?: -1 })
 }
 internal fun SearchState.startSearch(): SearchState = copy(loading = true, results = emptyList(), shown = 20, message = "Searching Zotero...")
+internal fun SearchState.withLoadedGroups(available: List<ZoteroGroup>): SearchState {
+    val loaded = copy(groups = available, groupsLoaded = true, groupsError = null)
+    val chosen = library as? ZoteroLibrary.Group ?: return loaded
+    val group = available.firstOrNull { it.id == chosen.group.id }
+    if (group != null) return loaded.copy(library = ZoteroLibrary.Group(group))
+    return loaded.withLibrary(ZoteroLibrary.Personal).copy(message =
+        if (selectedReferences.isEmpty()) "That group is unavailable. Showing My Library."
+        else "That group is unavailable. Selection cleared. Showing My Library.")
+}
+
 internal fun SearchState.withLibrary(value: ZoteroLibrary): SearchState {
     if (library == value) return this
     return copy(library = value, loading = false, results = emptyList(), selectedReferences = emptyList(), shown = 20,
@@ -92,6 +111,8 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
     private var job: Job? = null
     private var client: ZoteroClient? = null
     private var generation = 0
+    private var groupsGeneration = 0
+    private var accountGeneration = 0
     private var exitAction: (() -> Unit)? = null
     fun requestExit(action: () -> Unit) {
         if (mutable.value.exiting) return
@@ -124,7 +145,7 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
         loadGroups()
     }
     private fun loadGroups(force: Boolean = false) {
-        val current = generation
+        val current = ++groupsGeneration
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 when (val read = accounts.read()) {
@@ -132,15 +153,16 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
                     else -> org.blaykie.nativeapp.zotero.GroupsLoad.Loaded(emptyList())
                 }
             }
-            if (current != generation || !mutable.value.open) return@launch
+            if (current != groupsGeneration || !mutable.value.open) return@launch
             val state = mutable.value
             when (result) {
                 is org.blaykie.nativeapp.zotero.GroupsLoad.Loaded -> {
-                    // Resolve the restored group's display name once the list arrives.
-                    val library = (state.library as? ZoteroLibrary.Group)?.let { chosen ->
-                        result.groups.firstOrNull { it.id == chosen.group.id }?.let { ZoteroLibrary.Group(it) } ?: chosen
-                    } ?: state.library
-                    mutable.value = state.copy(groups = result.groups, groupsLoaded = true, groupsError = null, library = library)
+                    val resolved = state.withLoadedGroups(result.groups)
+                    if (state.library is ZoteroLibrary.Group && resolved.library == ZoteroLibrary.Personal) {
+                        // Retire any in-flight search belonging to the unavailable group.
+                        selectLibrary(ZoteroLibrary.Personal)
+                    }
+                    mutable.value = resolved
                 }
                 is org.blaykie.nativeapp.zotero.GroupsLoad.Failed ->
                     mutable.value = state.copy(groupsLoaded = false, groupsError = result.message)
@@ -154,6 +176,7 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
         lastLibraryGroupId = (library as? ZoteroLibrary.Group)?.group?.id ?: 0
         client?.cancel()
         job?.cancel()
+        generation++
         // One citation never mixes libraries: switching clears the current selection.
         mutable.value = state.withLibrary(library)
     }
@@ -165,19 +188,21 @@ internal class CitationSearchController(private val accounts: AccountStore) : Vi
     }
     fun refreshAccount() {
         if (!mutable.value.open || mutable.value.editNumber != null) return
-        val current = generation
+        val current = ++accountGeneration
         scope.launch {
             val (present, downloaded) = withContext(Dispatchers.IO) {
-                hasUsableKey(accounts.read()) to accounts.metadata.exists()
+                val account = accounts.read()
+                hasUsableKey(account) to (account is AccountRead.Present &&
+                    accounts.metadata.belongsTo(account.account.verified.userId))
             }
-            if (current == generation && mutable.value.open)
+            if (current == accountGeneration && mutable.value.open)
                 mutable.value = mutable.value.copy(hasKey = present, hasDownload = present && downloaded)
         }
     }
     fun close() {
         sheetScrollIndex = 0; sheetScrollOffset = 0
         exitAction = null
-        generation++
+        generation++; accountGeneration++; groupsGeneration++
         client?.cancel(); client = null; job?.cancel(); job = null
         mutable.value = SearchState()
     }

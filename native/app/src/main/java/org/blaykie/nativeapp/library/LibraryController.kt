@@ -149,6 +149,7 @@ internal data class LibraryState(
     val expandedCollections: Set<String> = emptySet(),
     val publicationsAvailable: Boolean = false,
     val query: String = "",
+    val submittedQuery: String = "",
     val everything: Boolean = false,
     val tag: String? = null,
     val sort: BrowseSort = BrowseSort.DateAdded,
@@ -206,6 +207,8 @@ internal class LibraryController(private val accounts: AccountStore,
     }
     private val stack = mutableListOf<LibraryRoute>(LibraryRoute.Libraries)
     private var groupsGeneration = 0
+    private var accountGeneration = 0
+    private var restoreGroup: Long? = null
     private var collectionsGeneration = 0
     private var listGeneration = 0
     private var tagsGeneration = 0
@@ -216,13 +219,18 @@ internal class LibraryController(private val accounts: AccountStore,
 
     fun start(initialGroupId: Long) {
         if (mutable.value.started) return
+        restoreGroup = initialGroupId.takeIf { it > 0 }
         mutable.value = mutable.value.copy(started = true)
         refreshAccount()
     }
 
     fun refreshAccount() {
+        val current = ++accountGeneration
+        groupsGeneration++
         scope.launch {
             val present = withContext(Dispatchers.IO) { accounts.read() is AccountRead.Present }
+            if (current != accountGeneration) return@launch
+            if (!present) restoreGroup = null
             mutable.value = mutable.value.copy(signedIn = present)
             if (present) loadGroups()
         }
@@ -241,7 +249,14 @@ internal class LibraryController(private val accounts: AccountStore,
             }
             if (current != groupsGeneration) return@launch
             when (result) {
-                is GroupsLoad.Loaded -> mutable.value = mutable.value.copy(groups = result.groups, groupsLoaded = true, groupsError = null)
+                is GroupsLoad.Loaded -> {
+                    mutable.value = mutable.value.copy(groups = result.groups, groupsLoaded = true, groupsError = null)
+                    val saved = restoreGroup
+                    restoreGroup = null
+                    if (saved != null && mutable.value.route == LibraryRoute.Libraries) {
+                        result.groups.firstOrNull { it.id == saved }?.let { openLibrary(ZoteroLibrary.Group(it)) }
+                    }
+                }
                 is GroupsLoad.Failed -> mutable.value = mutable.value.copy(groupsLoaded = false, groupsError = result.message)
             }
         }
@@ -255,6 +270,7 @@ internal class LibraryController(private val accounts: AccountStore,
     }
 
     fun openLibrary(library: ZoteroLibrary) {
+        restoreGroup = null
         onLibraryChosen((library as? ZoteroLibrary.Group)?.group?.id ?: 0)
         stack.clear(); stack += LibraryRoute.Libraries; stack += LibraryRoute.Root(library)
         publish(stack.last())
@@ -290,6 +306,7 @@ internal class LibraryController(private val accounts: AccountStore,
     }
 
     fun resetToLibraries() {
+        restoreGroup = null
         while (back()) { /* Pop the Library stack to its tab root. */ }
     }
 
@@ -352,16 +369,16 @@ internal class LibraryController(private val accounts: AccountStore,
     fun setTag(tag: String?) { mutable.value = mutable.value.copy(tag = tag); loadFirstPage() }
 
     private fun queryKey(state: LibraryState): String = listOf(state.library?.journalValue ?: "?", state.node?.cacheKey ?: "?",
-        libraryQueryForRequest(state.query), state.everything, state.tag ?: "", state.sort.name, state.descending).joinToString("|")
+        state.submittedQuery, state.everything, state.tag ?: "", state.sort.name, state.descending).joinToString("|")
 
     private fun currentQuery(state: LibraryState, start: Int) = BrowseQuery(state.node ?: BrowseNode.All,
-        libraryQueryForRequest(state.query), state.everything, state.tag, state.sort, state.descending, start)
+        state.submittedQuery, state.everything, state.tag, state.sort, state.descending, start)
 
     fun loadFirstPage() {
         val route = mutable.value.route as? LibraryRoute.Node ?: return
         val current = ++listGeneration
         listJob?.cancel()
-        val state = mutable.value
+        val state = mutable.value.copy(submittedQuery = libraryQueryForRequest(mutable.value.query))
         val key = queryKey(state)
         cache.get(key, System.currentTimeMillis())?.let { entry ->
             fetchedRaw = entry.fetchedRaw
@@ -370,7 +387,7 @@ internal class LibraryController(private val accounts: AccountStore,
             return
         }
         fetchedRaw = 0
-        mutable.value = state.copy(loading = true, error = null, items = emptyList(), endReached = false)
+        mutable.value = state.copy(loading = true, loadingMore = false, error = null, items = emptyList(), endReached = false)
         listJob = scope.launch {
             val result = withContext(Dispatchers.IO) {
                 when (val read = accounts.read()) {
@@ -392,17 +409,21 @@ internal class LibraryController(private val accounts: AccountStore,
         }
     }
 
-    fun loadMore() {
+    fun loadMore() = requestNextPage(retry = false)
+    fun retryMore() = requestNextPage(retry = true)
+
+    private fun requestNextPage(retry: Boolean) {
         val route = mutable.value.route as? LibraryRoute.Node ?: return
         val state = mutable.value
-        if (state.loading || state.loadingMore || state.endReached) return
+        if (state.loading || state.loadingMore || state.endReached || state.error != null && !retry) return
         val current = listGeneration
         val key = queryKey(state)
-        mutable.value = state.copy(loadingMore = true)
-        scope.launch {
+        val request = currentQuery(state, fetchedRaw)
+        mutable.value = state.copy(loadingMore = true, error = null)
+        listJob = scope.launch {
             val result = withContext(Dispatchers.IO) {
                 when (val read = accounts.read()) {
-                    is AccountRead.Present -> clientFactory().browsePage(route.library, read.account.verified.userId, read.account.key, currentQuery(state, fetchedRaw))
+                    is AccountRead.Present -> clientFactory().browsePage(route.library, read.account.verified.userId, read.account.key, request)
                     else -> ZoteroResult.Success(ItemsPage(emptyList(), 0, 0))
                 }
             }
@@ -479,9 +500,21 @@ internal class LibraryController(private val accounts: AccountStore,
 
     // --- Add by DOI (personal library only; groups stay read-only) ---
 
-    private var writeToken: String? = null
-    private var duplicateConfirmed = false
-    private var preconditionRetried = false
+    // Confirmation and retry tokens apply only to the exact outgoing payload.
+    private class PendingWrite(val body: String) {
+        val token = newWriteToken()
+        var duplicateConfirmed = false
+    }
+    private var pendingWrite: PendingWrite? = null
+
+    private suspend fun submitItem(draft: ItemDraft, collectionKey: String?): SaveOutcome {
+        val body = withContext(Dispatchers.Default) { buildItemJson(draft, collectionKey) }
+        val request = pendingWrite?.takeIf { it.body == body }
+            ?: PendingWrite(body).also { pendingWrite = it }
+        val confirmed = request.duplicateConfirmed
+        request.duplicateConfirmed = false
+        return withContext(Dispatchers.IO) { saveOnce(draft, request, confirmed) }
+    }
 
     fun addTapped() {
         scope.launch {
@@ -519,19 +552,19 @@ internal class LibraryController(private val accounts: AccountStore,
             } ?: (null to null)
             else -> null to null
         }
-        writeToken = null; duplicateConfirmed = false; preconditionRetried = false
+        pendingWrite = null
         mutable.value = mutable.value.copy(showAddMenu = false,
             add = AddState(open = true, collectionKey = key, collectionName = name))
     }
 
     fun closeAdd() {
-        writeToken = null
+        pendingWrite = null
         mutable.value = mutable.value.copy(add = AddState())
     }
 
     fun addAnother() {
         val current = mutable.value.add
-        writeToken = null; duplicateConfirmed = false; preconditionRetried = false
+        pendingWrite = null
         mutable.value = mutable.value.copy(add = AddState(open = true,
             collectionKey = current.collectionKey, collectionName = current.collectionName))
     }
@@ -566,7 +599,6 @@ internal class LibraryController(private val accounts: AccountStore,
 
     fun saveDraft(draft: ItemDraft, inCollection: Boolean) {
         if (mutable.value.add.saving) return
-        val token = writeToken ?: newWriteToken().also { writeToken = it }
         val collectionKey = if (inCollection) mutable.value.add.collectionKey else null
         val originalType = mutable.value.add.draft?.itemType
         mutable.value = mutable.value.copy(add = mutable.value.add.copy(saving = true, error = null))
@@ -582,7 +614,7 @@ internal class LibraryController(private val accounts: AccountStore,
                 val allowed = schema.value.fields.map { it.name }.toSet()
                 draft.copy(fields = LinkedHashMap(draft.fields.filterKeys { it in allowed }))
             } else draft
-            val outcome = withContext(Dispatchers.IO) { saveOnce(outgoing, collectionKey, token) }
+            val outcome = submitItem(outgoing, collectionKey)
             when (outcome) {
                 is SaveOutcome.Saved -> {
                     val item = savedItemFor(outgoing, inCollection, mutable.value.add.collectionKey, outcome.key)
@@ -604,7 +636,7 @@ internal class LibraryController(private val accounts: AccountStore,
     }
 
     fun confirmAddAnyway(draft: ItemDraft, inCollection: Boolean) {
-        duplicateConfirmed = true
+        pendingWrite?.duplicateConfirmed = true
         mutable.value = mutable.value.copy(add = mutable.value.add.copy(duplicateTitle = null))
         saveDraft(draft, inCollection)
     }
@@ -648,30 +680,29 @@ internal class LibraryController(private val accounts: AccountStore,
             is ZoteroResult.HttpError -> DuplicateCheck.Failed("Could not check for duplicates: HTTP ${result.status}")
             is ZoteroResult.RateLimited -> DuplicateCheck.Failed("Could not check for duplicates: HTTP 429")
             is ZoteroResult.NetworkFailure -> DuplicateCheck.Failed("Could not check for duplicates. Check your connection.")
-            else -> DuplicateCheck.None
+            is ZoteroResult.EmptyLibrary -> DuplicateCheck.None
+            is ZoteroResult.MalformedJson -> DuplicateCheck.Failed("Could not read the duplicate check.")
+            is ZoteroResult.Cancelled -> DuplicateCheck.Failed("Duplicate check cancelled.")
         }
     }
 
     /** Runs on a background thread. The same write token is reused across retries of this save. */
-    private fun saveOnce(draft: ItemDraft, collectionKey: String?, token: String): SaveOutcome {
+    private fun saveOnce(draft: ItemDraft, request: PendingWrite, confirmed: Boolean): SaveOutcome {
         val read = accounts.read() as? AccountRead.Present ?: return SaveOutcome.PermissionNeeded
         val userId = read.account.verified.userId
         val key = read.account.key
         val client = clientFactory()
-        if (!duplicateConfirmed) {
-            when (val check = checkDuplicate(client, userId, key, draft)) {
-                is DuplicateCheck.Found -> return SaveOutcome.Duplicate(check.title, check.viaIsbn)
-                is DuplicateCheck.Failed -> return SaveOutcome.Failed(check.message)
-                DuplicateCheck.None -> Unit
-            }
+        fun checkBeforeWrite(): SaveOutcome? = when (val check = checkDuplicate(client, userId, key, draft)) {
+            is DuplicateCheck.Found -> SaveOutcome.Duplicate(check.title, check.viaIsbn)
+            is DuplicateCheck.Failed -> SaveOutcome.Failed(check.message)
+            DuplicateCheck.None -> null
         }
-        val body = buildItemJson(draft, collectionKey)
-        var result = client.createItem(userId, key, body, token)
-        if (result is ZoteroClient.WriteResult.PreconditionFailed && !preconditionRetried) {
-            preconditionRetried = true
-            // Re-fetch (the duplicate check) and retry once with the same write token.
-            checkDuplicate(client, userId, key, draft)
-            result = client.createItem(userId, key, body, token)
+        if (!confirmed) checkBeforeWrite()?.let { return it }
+        var result = client.createItem(userId, key, request.body, request.token)
+        if (result is ZoteroClient.WriteResult.PreconditionFailed) {
+            // A concurrent save may have created a match since the first check.
+            checkBeforeWrite()?.let { return it }
+            result = client.createItem(userId, key, request.body, request.token)
         }
         return when (result) {
             is ZoteroClient.WriteResult.Success -> SaveOutcome.Saved(result.itemKey)
@@ -716,7 +747,7 @@ internal class LibraryController(private val accounts: AccountStore,
             } ?: (null to null)
             else -> null to null
         }
-        writeToken = null; duplicateConfirmed = false; preconditionRetried = false
+        pendingWrite = null
         val loadedTypes = mutable.value.manual.types
         mutable.value = mutable.value.copy(showAddMenu = false,
             manual = ManualState(open = true, types = loadedTypes, collectionKey = key, collectionName = name))
@@ -724,14 +755,14 @@ internal class LibraryController(private val accounts: AccountStore,
     }
 
     fun closeManual() {
-        writeToken = null
+        pendingWrite = null
         mutable.value = mutable.value.copy(manual = ManualState(types = mutable.value.manual.types,
             usingBasicTypes = mutable.value.manual.usingBasicTypes, schemas = mutable.value.manual.schemas))
     }
 
     fun addAnotherManual() {
         val current = mutable.value.manual
-        writeToken = null; duplicateConfirmed = false; preconditionRetried = false
+        pendingWrite = null
         mutable.value = mutable.value.copy(manual = ManualState(open = true, types = current.types,
             usingBasicTypes = current.usingBasicTypes, schemas = current.schemas,
             collectionKey = current.collectionKey, collectionName = current.collectionName))
@@ -864,11 +895,10 @@ internal class LibraryController(private val accounts: AccountStore,
 
     fun saveManualDraft(draft: ItemDraft, inCollection: Boolean) {
         if (mutable.value.manual.saving) return
-        val token = writeToken ?: newWriteToken().also { writeToken = it }
         val collectionKey = if (inCollection) mutable.value.manual.collectionKey else null
         mutable.value = mutable.value.copy(manual = mutable.value.manual.copy(saving = true, error = null))
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) { saveOnce(draft, collectionKey, token) }
+            val outcome = submitItem(draft, collectionKey)
             when (outcome) {
                 is SaveOutcome.Saved -> {
                     val item = savedItemFor(draft, inCollection, mutable.value.manual.collectionKey, outcome.key)
@@ -890,7 +920,7 @@ internal class LibraryController(private val accounts: AccountStore,
     }
 
     fun confirmManualAddAnyway(draft: ItemDraft, inCollection: Boolean) {
-        duplicateConfirmed = true
+        pendingWrite?.duplicateConfirmed = true
         mutable.value = mutable.value.copy(manual = mutable.value.manual.copy(duplicateTitle = null))
         saveManualDraft(draft, inCollection)
     }

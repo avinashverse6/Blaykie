@@ -34,7 +34,8 @@ internal fun CitationSearchScreen(state: SearchState, controller: CitationSearch
             delay(250)
             if (latest != input) return@collect
             val result = withContext(NonCancellable) {
-                renderCitationPreview(context, input.session, input.state, input.existing + input.state.selectedItems())
+                val chosen = input.state.documentItems(input.session)
+                renderCitationPreview(context, input.session, input.state, input.existing + chosen, items = chosen)
             }
             if (!currentCoroutineContext().isActive || latest != input) return@collect
             rendered = result?.let { input to it }
@@ -43,6 +44,6 @@ internal fun CitationSearchScreen(state: SearchState, controller: CitationSearch
     val preview = rendered?.takeIf { it.first == request }?.second
     CitationForm(state, controller, paragraph, onCancel, onInsert, onAddKey,
         cslNote = if (cslSelected) citationPreviewNote() else null, cslPreview = preview,
-        restriction = restriction, inserting = inserting,
+        restriction = restriction, inserting = inserting, session = session, existingCitations = existingCitations,
         styleOptions = styleOptions, currentStyleId = currentStyleId, onStyleChange = onStyleChange)
 }

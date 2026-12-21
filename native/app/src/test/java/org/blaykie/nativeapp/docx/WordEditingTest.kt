@@ -43,6 +43,32 @@ class WordEditingTest {
         assertArrayEquals(original, input.readBytes())
     }
 
+    @Test fun boldAloneSurvivesExportAndTogglesWithoutChangingOtherEmphasis() {
+        val source = temp.newFile().apply { writeBytes(blankDocx()) }
+        val doc = DocxProject(source)
+        doc.applyTextEdit(0, "aBoldz")
+        fun change(tool: WordTool, value: String) {
+            assertTrue(doc.applyWordEdit(0, WordEdit(tool, 1, 5, value)))
+        }
+        fun exported() = temp.newFile().let { out ->
+            doc.export(out)
+            val model = org.blaykie.nativeapp.render.readDocumentRenderModel(out, DocxProject(out).buildXml())
+            (model.blocks.single() as org.blaykie.nativeapp.render.RenderParagraph).runs
+        }
+        change(WordTool.Bold, "1")
+        val runs = exported()
+        assertEquals(listOf("a", "Bold", "z"), runs.map { it.text })
+        assertEquals(listOf(false, true, false), runs.map { it.format.bold == true })
+        assertTrue(runs.none { it.format.italic == true || it.format.underline == true })
+        change(WordTool.Italic, "1")
+        change(WordTool.Underline, "single")
+        change(WordTool.Bold, "0")
+        val middle = exported().single { it.text == "Bold" }.format
+        assertEquals(false, middle.bold)
+        assertEquals(true, middle.italic)
+        assertEquals(true, middle.underline)
+    }
+
     @Test fun propertiesPreserveUnrelatedAttributesStylesAndMixedScripts() {
         val xml = """<w:p><w:pPr><w:spacing w:before="80" w:line="280"/></w:pPr><w:r><w:rPr><w:rFonts w:cs="Hindi" w:asciiTheme="majorHAnsi"/><w:i/></w:rPr><w:t>ABC</w:t></w:r></w:p>"""
         fun change(source: String, tool: WordTool, value: String) =
@@ -95,5 +121,52 @@ class WordEditingTest {
         assertEquals(before, p.buildXml())
         assertTrue(p.undo())
         assertEquals(1, p.citations().single().block)
+    }
+
+    @Test fun newDocumentsCarryTwelvePointDefaultsThroughExport() {
+        val doc = DocumentRepository(temp.root).newDocument("Font.docx")
+        val project = doc.ready.project
+        project.applyTextEdit(0, "Normal")
+        project.applyWordEdit(0, WordEdit(WordTool.Size, 1, 3, "20"))
+        val file = temp.newFile("out.docx")
+        project.export(file)
+        val reopened = DocxProject(file)
+        val model = org.blaykie.nativeapp.render.readDocumentRenderModel(file, reopened.buildXml())
+        val para = model.blocks.single() as org.blaykie.nativeapp.render.RenderParagraph
+        assertEquals(listOf(12f, 20f, 12f), para.runs.map { it.format.sizePoints })
+        assertEquals("Normal", reopened.blockText(0))
+    }
+
+    @Test fun indicFontSelectionUpdatesOnlyTheTouchedRuns() {
+        val project = DocxProject(temp.newFile().apply { writeBytes(blankDocx()) })
+        project.applyTextEdit(0, "Aहिन्दी ગુજરાતીZ")
+        val stop = project.blockText(0).lastIndex
+        project.applyWordEdit(0, WordEdit(WordTool.Font, 1, stop, "My Indic"))
+        val runs = Paragraph(project.paragraphMarkup(0)).segments.filter { it.kind == "text" }
+        assertEquals(listOf("हिन्दी ગુજરાતી"), runs.filter { "w:cs=\"My Indic\"" in it.rpr }.map { it.text })
+        assertTrue(project.undo())
+        assertFalse(project.paragraphMarkup(0).contains("My Indic"))
+    }
+
+    @Test fun complexScriptEmphasisHonoursBothOnAndOffOverrides() {
+        val file = temp.newFile().apply { writeBytes(blankDocx()) }
+        val xml = DocxProject(file).buildXml().replace("<w:p/>",
+            """<w:p><w:r><w:rPr><w:b/><w:bCs w:val="0"/><w:i w:val="0"/><w:iCs/></w:rPr><w:t>Aकગ</w:t></w:r></w:p>""")
+        val model = org.blaykie.nativeapp.render.readDocumentRenderModel(file, xml)
+        val runs = (model.blocks.single() as org.blaykie.nativeapp.render.RenderParagraph).runs
+        assertEquals(listOf(true, false), runs.map { it.format.bold })
+        assertEquals(listOf(false, true), runs.map { it.format.italic })
+        assertEquals("Aकગ", runs.joinToString("") { it.text })
+    }
+
+    @Test fun complexScriptSizeDoesNotChangeLatinInAMixedRun() {
+        val file = temp.newFile().apply { writeBytes(blankDocx()) }
+        val xml = DocxProject(file).buildXml().replace("<w:p/>",
+            """<w:p><w:r><w:rPr><w:sz w:val="22"/><w:szCs w:val="36"/><w:rFonts w:ascii="Latin" w:cs="Indic"/></w:rPr><w:t>Aकગ</w:t></w:r></w:p>""")
+        val model = org.blaykie.nativeapp.render.readDocumentRenderModel(file, xml)
+        val runs = (model.blocks.single() as org.blaykie.nativeapp.render.RenderParagraph).runs
+        assertEquals(listOf(11f, 18f), runs.map { it.format.sizePoints })
+        assertEquals(listOf("Latin", "Indic"), runs.map { it.format.font })
+        assertEquals("Aकગ", runs.joinToString("") { it.text })
     }
 }

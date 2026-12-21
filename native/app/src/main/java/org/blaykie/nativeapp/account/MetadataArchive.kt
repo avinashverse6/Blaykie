@@ -34,6 +34,26 @@ internal class MetadataArchive(private val root: File, private val cipher: Secre
         } finally { next.delete() }
     }
 
+    private fun readPage(input: DataInputStream): List<String> {
+        val size = input.readInt()
+        check(size in 1..pageLimit)
+        val encrypted = ByteArray(size)
+        input.readFully(encrypted)
+        return cipher.decrypt(encrypted).toString(Charsets.UTF_8).split(':', limit = 4)
+            .also { check(it.size == 4) }
+    }
+
+    /** Only inspect the first authenticated page here. A search verifies the full archive. */
+    fun belongsTo(user: Long): Boolean {
+        if (!file.isFile) return false
+        return try {
+            DataInputStream(file.inputStream().buffered()).use { input ->
+                val first = readPage(input)
+                first[0] == user.toString() && first[2] == "0"
+            }
+        } catch (_: Exception) { false }
+    }
+
     fun read(user: Long, consume: (String) -> Unit): Long? {
         if (!file.isFile) return null
         val timestamp = file.lastModified()
@@ -41,11 +61,7 @@ internal class MetadataArchive(private val root: File, private val cipher: Secre
             var batch: String? = null
             var index = 0
             while (true) {
-                val size = input.readInt()
-                check(size in 1..pageLimit)
-                val encrypted = ByteArray(size)
-                input.readFully(encrypted)
-                val parts = cipher.decrypt(encrypted).toString(Charsets.UTF_8).split(':', limit = 4)
+                val parts = readPage(input)
                 if (parts[0] != user.toString()) return null
                 if (batch == null) batch = parts[1]
                 check(parts[1] == batch && parts[2] == index.toString())

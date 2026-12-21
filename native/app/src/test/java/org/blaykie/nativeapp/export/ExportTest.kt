@@ -195,6 +195,26 @@ class ExportTest {
             assertTrue(server.takeRequest().path!!.startsWith("/groups/555/items"))
         } finally { server.shutdown() }
     }
+    @Test fun groupFailuresNeverBecomeSuccessfulOmissions() {
+        for (status in listOf(401, 500)) for (listFails in listOf(true, false)) {
+            val project = DocxProject(file("golden-match.docx"))
+            val server = MockWebServer()
+            server.start()
+            try {
+                server.enqueue(MockResponse().setBody("[]"))
+                if (!listFails) server.enqueue(MockResponse().setBody("""[{"id":555,"name":"Team"}]"""))
+                server.enqueue(MockResponse().setResponseCode(status))
+                val transport = OkHttpClient.Builder().addInterceptor { chain ->
+                    val request = chain.request()
+                    chain.proceed(request.newBuilder().url(server.url(request.url.encodedPath)).build())
+                }.build()
+                val result = recoverReferencesWithGroups(project, ZoteroClient.forTesting(transport), 123, "fixture")
+                assertEquals(status, (result as? ZoteroResult.HttpError)?.status)
+                assertEquals(setOf("ONE1"), project.missingKeys())
+            } finally { server.shutdown() }
+        }
+    }
+
     @Test fun recoveryReportsItemsStillMissingAfterGroups() {
         val project = DocxProject(file("golden-match.docx"))
         val server = MockWebServer(); server.start()
@@ -242,6 +262,21 @@ class ExportTest {
         assertTrue(mayStartExport(ExportPhase.IDLE)); assertTrue(mayStartExport(ExportPhase.DONE))
         for (phase in listOf(ExportPhase.PREPARING, ExportPhase.CHOOSE, ExportPhase.WAITING, ExportPhase.WRITING)) assertFalse(mayStartExport(phase))
     }
+    @Test fun sharePathsAreUniqueAndStaleCopiesExpire() {
+        cleanExportCache(temp.root)
+        val first = newExportFile(temp.root, "Paper.docx").apply { writeText("old") }
+        cleanExportCache(temp.root)
+        val next = newExportFile(temp.root, "Paper.docx").apply { writeText("new") }
+        assertNotEquals(first, next)
+        assertEquals("old", first.readText())
+        assertEquals(first.name, next.name)
+        assertTrue(first.parentFile!!.setLastModified(1000))
+        cleanExportCache(temp.root)
+        assertFalse(first.exists())
+        assertEquals("new", next.readText())
+        assertThrows(IllegalArgumentException::class.java) { newExportFile(temp.root, "../Paper.docx") }
+    }
+
     @Test fun cleanupConfinedToShareFolder() {
         val other = File(temp.root, "keep.txt").apply { writeText("keep") }
         cleanExportCache(temp.root); val folder = File(temp.root, CACHE_FOLDER)

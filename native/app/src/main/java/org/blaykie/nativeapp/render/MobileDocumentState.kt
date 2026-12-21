@@ -18,8 +18,29 @@ internal data class MobilePage(val source: File, val items: List<MobilePageItem>
                                val bibliographyBlocks: Set<Int> = emptySet(),
                                val sections: List<PrintSection> = emptyList(), val evenAndOddHeaders: Boolean = false)
 
+/** Only offsets are saved. The draft and its text stay in the session store. */
+internal class SavedEditorSelection {
+    var range by mutableStateOf<BodyRange?>(null)
+    var zoom by mutableIntStateOf(100)
+
+    companion object {
+        val saver = androidx.compose.runtime.saveable.Saver<SavedEditorSelection, IntArray>(
+            save = { intArrayOf(it.zoom) + (it.range?.coordinates() ?: intArrayOf()) },
+            restore = { data -> SavedEditorSelection().apply {
+                zoom = data.firstOrNull()?.coerceIn(75, 200) ?: 100
+                range = BodyRange.restore(data.drop(1).toIntArray())
+            } },
+        )
+    }
+}
+
 /** The page survives trips into the editor. Only changed paragraphs are parsed on return. */
-internal class MobileDocumentState(position: DocumentPosition = DocumentPosition(), initialView: DocumentView = DocumentView.Mobile, initialLightPrintPage: Boolean = false) {
+internal class MobileDocumentState(position: DocumentPosition = DocumentPosition(), initialView: DocumentView = DocumentView.Mobile, initialLightPrintPage: Boolean = false,
+                                   val selection: SavedEditorSelection = SavedEditorSelection()) {
+    val ribbonInput = RibbonInput()
+    var bodyRange: BodyRange?
+        get() = selection.range
+        set(value) { selection.range = value }
     val scroll = LazyListState()
     var lightPrintPage by mutableStateOf(initialLightPrintPage)
     val printScroll = LazyListState()
@@ -75,7 +96,13 @@ internal class MobileDocumentState(position: DocumentPosition = DocumentPosition
         revision++
     }
 
+    fun editableNear(anchor: Int): Int? = page?.items?.asSequence()
+        ?.filterIsInstance<MobilePageItem.Block>()
+        ?.filter { it.editable && it.content is RenderParagraph }
+        ?.minByOrNull { kotlin.math.abs(it.blockIndex - anchor) }?.blockIndex
+
     fun focusParagraph(block: Int) {
+        bodyRange = null
         focus = DocumentPosition(block)
     }
 
@@ -111,7 +138,7 @@ internal class MobileDocumentState(position: DocumentPosition = DocumentPosition
                     val old = previous.items.filterIsInstance<MobilePageItem.Block>()
                         .firstOrNull { it.blockIndex == block }?.content as? RenderParagraph
                     parsed.blocks.map { item ->
-                        // Editing cannot change numbering definitions or numbering membership.
+                        // Structural, heading and list edits request a full render. Inline edits keep their list position.
                         val updated = if (item is RenderParagraph && item.list != null && old?.list != null) item.copy(list = old.list) else item
                         MobilePageItem.Block(block, updated, updated is RenderParagraph && 0 in parsed.editableBlocks)
                     }
@@ -135,14 +162,17 @@ internal class MobileDocumentState(position: DocumentPosition = DocumentPosition
         dirty.clear()
     }
 
-    suspend fun restoreMobileFocus(page: MobilePage) {
+    suspend fun restoreMobileFocus(page: MobilePage, window: ParagraphWindow? = null) {
         if (view != DocumentView.Mobile) return
         val position = focus ?: return
         if (page.items.isNotEmpty()) {
             val index = page.items.indexOfFirst { it.blockIndex >= position.paragraphIndex }
                 .takeIf { it >= 0 } ?: page.items.lastIndex
             val offset = if (page.items[index].blockIndex == position.paragraphIndex) position.scrollOffset else 0
-            scroll.scrollToItem(index, offset)
+            if (window != null && index in window.firstItem..window.lastItem) {
+                if (scroll.layoutInfo.visibleItemsInfo.none { it.index == window.firstItem })
+                    scroll.scrollToItem(window.firstItem)
+            } else scroll.scrollToItem(index, offset)
         }
         focus = null
     }

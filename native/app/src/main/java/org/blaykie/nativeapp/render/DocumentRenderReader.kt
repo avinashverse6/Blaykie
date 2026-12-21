@@ -1,7 +1,9 @@
 package org.blaykie.nativeapp.render
 
 import java.io.File
+import org.blaykie.nativeapp.docx.isIndicEditorScript
 import org.blaykie.nativeapp.docx.SafeDocumentXml
+import org.blaykie.nativeapp.docx.WordParts
 import org.w3c.dom.Element
 
 private const val WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -18,15 +20,17 @@ private fun packageTarget(target: String): String? {
     return entry.takeIf { it.split('/').none { part -> part.isEmpty() || part == ".." } }
 }
 
-internal class DocumentRenderInput(private val source: File, private val parts: List<String>) {
+internal class DocumentRenderInput(private val source: File, private val parts: List<String>,
+                                   private val additions: WordParts = WordParts()) {
     fun read(hideBibliography: Boolean = false): DocumentRenderModel {
         require(parts.sumOf { it.length.toLong() } <= MAX_RENDER_XML) { "Document XML too large" }
-        return readDocumentRenderModel(source, parts.joinToString(""), hideBibliography)
+        return readDocumentRenderModel(source, parts.joinToString(""), hideBibliography, additions)
     }
 }
 
-/** Read the in-memory working body and the original package's unchanged styles/numbering. */
-internal fun readDocumentRenderModel(source: File, workingXml: String, hideBibliography: Boolean = false): DocumentRenderModel = readRenderPackage(source) { zip ->
+/** Read the in-memory working body and the same paragraph styles and numbering as export. */
+internal fun readDocumentRenderModel(source: File, workingXml: String, hideBibliography: Boolean = false,
+                                     additions: WordParts = WordParts()): DocumentRenderModel = readRenderPackage(source) { zip ->
     fun part(name: String): Element? = zip.getEntry("word/$name")?.let { entry ->
         zip.getInputStream(entry).use { SafeDocumentXml.parse(it, MAX_SUPPORT_XML, name).second.documentElement }
     }
@@ -46,10 +50,17 @@ internal fun readDocumentRenderModel(source: File, workingXml: String, hideBibli
             val id = rel.getAttribute("Id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             packageTarget(rel.getAttribute("Target"))?.let { id to it }
         }.toMap()
+    val running = mutableMapOf<String, String>()
+    if (additions.page.active("header")) running[org.blaykie.nativeapp.docx.HEADER_ID] = "header"
+    if (additions.page.active("footer")) running[org.blaykie.nativeapp.docx.FOOTER_ID] = "footer"
     val evenAndOdd = part("settings.xml")?.get("evenAndOddHeaders")
         ?.let { it.attr("val") !in setOf("0", "false", "off") } == true
-    Renderer(part("styles.xml"), part("numbering.xml"), relationships, relTargets,
-        partElement = ::partElement,
+    fun formatted(name: String) = additions.augment(name, part(name), document.namespaceURI ?: WORD)
+    Renderer(formatted("styles.xml"), formatted("numbering.xml"), relationships + additions.pictures.mapValues { "inserted:" + it.value.name }, relTargets + running,
+        partElement = { name ->
+            if (name in running.values) SafeDocumentXml.parseSnapshot(additions.page.xml(name, document.namespaceURI), 8192).documentElement
+            else partElement(name)
+        },
         partImages = { entry ->
             try {
                 val rels = entry.substringBeforeLast("/") + "/_rels/" + entry.substringAfterLast("/") + ".rels"
@@ -82,11 +93,13 @@ private val highlightColors = mapOf("black" to 0x000000, "blue" to 0x0000ff, "cy
     "white" to 0xffffff, "darkBlue" to 0x000080, "darkCyan" to 0x008080, "darkGreen" to 0x008000,
     "darkMagenta" to 0x800080, "darkRed" to 0x800000, "darkYellow" to 0x808000, "darkGray" to 0x808080, "lightGray" to 0xc0c0c0)
 
-private fun runFormat(properties: Element?): RunFormat {
+private fun runFormat(properties: Element?, indic: Boolean = false): RunFormat {
     val fonts = properties.get("rFonts")
-    return RunFormat(properties.enabled("b"), properties.enabled("i"), properties.enabled("u"),
-        fonts.attr("ascii") ?: fonts.attr("hAnsi") ?: fonts.attr("cs"),
-        properties.value("sz")?.toIntOrNull()?.takeIf { it > 0 }?.div(2f),
+    fun emphasis(name: String) = (if (indic) properties.enabled(name + "Cs") else null) ?: properties.enabled(name)
+    return RunFormat(emphasis("b"), emphasis("i"), properties.enabled("u"),
+        (if (indic) fonts.attr("cs") else null) ?: fonts.attr("ascii") ?: fonts.attr("hAnsi") ?: fonts.attr("cs"),
+        ((if (indic) properties.value("szCs") else null) ?: properties.value("sz"))
+            ?.toIntOrNull()?.takeIf { it > 0 }?.div(2f),
         properties.get("color").rgbAttr("val"), highlightColors[properties.value("highlight")] ?: properties.get("shd").rgbAttr("fill"))
 }
 
@@ -228,9 +241,11 @@ private class Renderer(stylePart: Element?, numberingPart: Element?, private val
                     HEADING.matchEntire(it)?.groupValues?.get(1)?.toInt()
                 }
             } else null
-        val baseRun = inherited.fold(runFormat(defaults.get("rPrDefault").get("rPr"))) { acc, style ->
-            acc.overlay(runFormat(style.get("rPr")))
+        fun baseFormat(indic: Boolean) = inherited.fold(runFormat(defaults.get("rPrDefault").get("rPr"), indic)) { acc, style ->
+            acc.overlay(runFormat(style.get("rPr"), indic))
         }
+        val baseRun = baseFormat(false)
+        val indicRun by lazy(LazyThreadSafetyMode.NONE) { baseFormat(true) }
         val pieces = mutableListOf<Any>()
         val pageBreaks = mutableListOf<Int>()
         var textLength = 0
@@ -259,7 +274,27 @@ private class Renderer(stylePart: Element?, numberingPart: Element?, private val
                         fun flush() {
                             val runField = fieldOverride ?: if (fieldPhase == 2) complexField else null
                             if (text.isNotEmpty()) {
-                                pieces.add(RenderRun(text.toString(), format, activeCitations.values.lastOrNull(), runField))
+                                val content = text.toString()
+                                val number = activeCitations.values.lastOrNull()
+                                val indic = if (content.none { it.isIndicEditorScript() }) format else
+                                    chain(props.value("rStyle")).fold(indicRun) { acc, style ->
+                                        acc.overlay(runFormat(style.get("rPr"), true))
+                                    }.overlay(runFormat(props, true))
+                                if (indic == format) pieces.add(RenderRun(content, format, number, runField))
+                                else {
+                                    // Keep joiners and combining marks with the preceding base character.
+                                    var from = 0
+                                    var complex = content.first().isIndicEditorScript()
+                                    for (i in 1 until content.length) {
+                                        val c = content[i]
+                                        if (c == '\u200c' || c == '\u200d' || c in '\u0300'..'\u036f') continue
+                                        if (c.isIndicEditorScript() == complex) continue
+                                        pieces.add(RenderRun(content.substring(from, i), if (complex) indic else format, number, runField))
+                                        from = i
+                                        complex = !complex
+                                    }
+                                    pieces.add(RenderRun(content.substring(from), if (complex) indic else format, number, runField))
+                                }
                                 if (runField != null) fieldResultSeen = true
                             }
                             textLength += text.length

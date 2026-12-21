@@ -8,7 +8,8 @@ import java.io.RandomAccessFile
 internal const val MAX_FONT_BYTES = 16 * 1024 * 1024
 internal data class FontFace(val family: String, val weight: Int, val italic: Boolean)
 
-internal fun copyFont(input: InputStream, file: File) {
+internal fun copyFont(input: InputStream, file: File, limit: Int = MAX_FONT_BYTES) {
+    require(limit in 1..MAX_FONT_BYTES)
     file.outputStream().use { out ->
         val buffer = ByteArray(16384)
         var total = 0
@@ -16,7 +17,7 @@ internal fun copyFont(input: InputStream, file: File) {
             val count = input.read(buffer)
             if (count < 0) break
             total += count
-            require(total <= MAX_FONT_BYTES)
+            require(total <= limit)
             out.write(buffer, 0, count)
         }
         out.fd.sync()

@@ -43,7 +43,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.blaykie.nativeapp.docx.*
 import org.blaykie.nativeapp.render.DocumentFonts
+import org.blaykie.nativeapp.render.RenderListKind
 import org.blaykie.nativeapp.render.FontImportFailure
+import org.blaykie.nativeapp.render.availableFont
+import org.blaykie.nativeapp.render.documentTinos
 
 private val emphasis = listOf(WordTool.Bold, WordTool.Italic, WordTool.Underline)
 private val spacingValues = linkedMapOf("240" to "1.0", "276" to "1.15", "360" to "1.5", "480" to "2.0")
@@ -86,9 +89,9 @@ internal fun ColourButton(highlight: Boolean, current: Int?, click: () -> Unit) 
 }
 
 @Composable
-private fun RibbonRow(label: String, click: () -> Unit, modifier: Modifier = Modifier,
+internal fun RibbonRow(label: String, click: () -> Unit, modifier: Modifier = Modifier,
                       value: String? = null, icon: Int? = null, checked: Boolean = false,
-                      family: FontFamily? = null, drill: Boolean = true) {
+                      family: FontFamily? = null, drill: Boolean = true, supportingText: String? = null) {
     val colors = MaterialTheme.colorScheme
     Row(modifier.clickable(onClick = click).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -96,9 +99,13 @@ private fun RibbonRow(label: String, click: () -> Unit, modifier: Modifier = Mod
             Icon(painterResource(icon), null, Modifier.size(21.dp), tint = colors.onSurfaceVariant)
             Spacer(Modifier.width(14.dp))
         }
-        Text(label, Modifier.weight(1f), color = if (checked) colors.primary else colors.onSurface,
-            style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp, fontFamily = family,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f)) {
+            Text(label, color = if (checked) colors.primary else colors.onSurface,
+                style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp, fontFamily = family,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (supportingText != null) Text(supportingText, color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall)
+        }
         if (value != null) Text(value, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         if (checked) Icon(Icons.Filled.Check, null, tint = colors.primary, modifier = Modifier.size(20.dp))
         else if (drill) Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp),
@@ -113,7 +120,9 @@ private fun Separator() = HorizontalDivider(color = MaterialTheme.colorScheme.ou
 @Composable
 internal fun WordTools(
     page: RibbonPage, format: EditorFormat, selection: TextRange, block: Int,
+    project: DocxProject, setup: org.blaykie.nativeapp.render.PageSetup?,
     show: (RibbonPage) -> Unit, dismiss: () -> Unit, cite: () -> Unit, undo: () -> Unit,
+    view: org.blaykie.nativeapp.render.SavedEditorSelection,
     set: (WordTool, String) -> Unit, structure: (WordEdit) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -136,7 +145,7 @@ internal fun WordTools(
                             Column(Modifier.weight(1f, fill = false).padding(vertical = 4.dp)) {
                                 Text(page.title, color = colors.primary, style = MaterialTheme.typography.titleSmall,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (page == RibbonPage.Home) Text(if (selection.collapsed) "Whole paragraph" else "Selected text",
+                                if (page == RibbonPage.Home) Text(if (selection.collapsed) "New text" else "Selected text",
                                     color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -144,7 +153,7 @@ internal fun WordTools(
                                 Modifier.size(18.dp).rotate(90f), tint = colors.primary)
                         }
                         DropdownMenu(expanded, { expanded = false }) {
-                            for (target in listOf(RibbonPage.Home, RibbonPage.Paragraph, RibbonPage.Find)) {
+                            for (target in listOf(RibbonPage.Home, RibbonPage.Insert, RibbonPage.Paragraph, RibbonPage.Layout, RibbonPage.Find)) {
                                 DropdownMenuItem(text = { Text(target.title) }, onClick = { expanded = false; show(target) })
                             }
                         }
@@ -164,7 +173,7 @@ internal fun WordTools(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 RibbonRow(format.font ?: "Font", { show(RibbonPage.Fonts) }, Modifier.weight(1f))
                                 VerticalDivider(Modifier.height(24.dp))
-                                RibbonRow(format.size?.toString()?.removeSuffix(".0") ?: "Size",
+                                RibbonRow(format.size?.toString()?.removeSuffix(".0") ?: "Mixed",
                                     { show(RibbonPage.Size) }, Modifier.width(108.dp))
                             }
                             Separator()
@@ -178,12 +187,47 @@ internal fun WordTools(
                             Separator()
                             Alignments(format.alignment) { set(WordTool.Alignment, it) }
                             Separator()
+                            Box {
+                                var zoomMenu by remember { mutableStateOf(false) }
+                                RibbonRow("Mobile zoom", { zoomMenu = true }, value = "${view.zoom}%")
+                                DropdownMenu(zoomMenu, onDismissRequest = { zoomMenu = false }) {
+                                    for (percent in listOf(75, 100, 125, 150, 175, 200)) {
+                                        DropdownMenuItem(text = { Text("$percent%") }, onClick = {
+                                            view.zoom = percent
+                                            zoomMenu = false
+                                        })
+                                    }
+                                }
+                            }
                             RibbonRow("Line spacing", { show(RibbonPage.Spacing) },
                                 value = spacingValues[format.spacing], icon = R.drawable.ic_line_spacing)
+                            RibbonRow("Styles", { show(RibbonPage.Styles) },
+                                value = if (format.heading == 0) "Normal" else "Heading ${format.heading}")
+                            RibbonRow("Bullets and numbering", { show(RibbonPage.Lists) })
                             RibbonRow("Paragraph", { show(RibbonPage.Paragraph) }, icon = R.drawable.ic_paragraph)
+                            RibbonRow("Insert", { show(RibbonPage.Insert) })
+                            RibbonRow("Page layout", { show(RibbonPage.Layout) }, icon = R.drawable.ic_document_outline)
                             RibbonRow("Find and replace", { show(RibbonPage.Find) }, icon = R.drawable.ic_search)
                         }
+                        RibbonPage.Insert -> InsertPanel(project, block, cite, set)
+                        RibbonPage.Layout -> LayoutPanel(setup, project.pageText, set)
+                        RibbonPage.Styles -> {
+                            for (level in 0..3) {
+                                RibbonRow(if (level == 0) "Normal" else "Heading $level",
+                                    { set(WordTool.Heading, level.toString()) },
+                                    checked = level == format.heading, drill = false)
+                            }
+                        }
+                        RibbonPage.Lists -> {
+                            RibbonRow("No list", { set(WordTool.ListStyle, "none") },
+                                checked = format.listKind == null, drill = false)
+                            RibbonRow("•    Bullets", { set(WordTool.ListStyle, "bullet") },
+                                checked = format.listKind == RenderListKind.Bullet, drill = false)
+                            RibbonRow("1.   Numbering", { set(WordTool.ListStyle, "decimal") },
+                                checked = format.listKind == RenderListKind.Numbered, drill = false)
+                        }
                         RibbonPage.Paragraph -> {
+                            RibbonRow("Bullets and numbering", { show(RibbonPage.Lists) })
                             Alignments(format.alignment) { set(WordTool.Alignment, it) }
                             Separator()
                             RibbonRow("Line spacing", { show(RibbonPage.Spacing) },
@@ -280,6 +324,9 @@ private fun Sizes(current: Float?, choose: (String) -> Unit) {
     }
 }
 
+internal fun fontSubstitutionNote(family: FontFamily?): String? =
+    if (family === documentTinos) "Using Tinos as a substitute" else null
+
 @Composable
 private fun FontPanel(current: String?, choose: (String) -> Unit) {
     val context = LocalContext.current.applicationContext
@@ -287,6 +334,7 @@ private fun FontPanel(current: String?, choose: (String) -> Unit) {
     val families by DocumentFonts.families.collectAsState()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var showDownloads by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(context) { withContext(Dispatchers.IO) { DocumentFonts.load(context) } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -306,6 +354,8 @@ private fun FontPanel(current: String?, choose: (String) -> Unit) {
         if (!busy) try { picker.launch(arrayOf("*/*")) }
         catch (_: Exception) { error = "Could not open the file picker." }
     }, icon = R.drawable.ic_new_file, drill = false)
+    RibbonRow("Download fonts", { if (!busy) showDownloads = true })
+    if (showDownloads) FontDownloadDialog { showDownloads = false }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (error.isNotEmpty()) Text(error, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
     Separator()
@@ -332,11 +382,12 @@ private fun FontPanel(current: String?, choose: (String) -> Unit) {
     if (families.isNotEmpty()) Separator()
     for (name in listOf("Times New Roman", "Lora", "Sans-serif", "Monospace")) {
         if (DocumentFonts.find(name) == null) {
-            RibbonRow(name, { choose(name) }, family = org.blaykie.nativeapp.render.availableFont(name),
+            val family = availableFont(name)
+            RibbonRow(name, { choose(name) }, family = family, supportingText = fontSubstitutionNote(family),
                 checked = current == name, drill = false)
         }
     }
-    Text("Imported TTF and OTF files stay on this device. DOCX files store the font name. Blaykie uses Tinos if Times New Roman is unavailable.",
+    Text("Imported TTF and OTF files stay on this device. DOCX files store the font name.",
         Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

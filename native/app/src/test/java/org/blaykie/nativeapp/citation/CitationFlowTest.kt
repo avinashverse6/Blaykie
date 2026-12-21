@@ -17,6 +17,7 @@ import org.blaykie.nativeapp.docx.CitationItem
 import org.blaykie.nativeapp.session.EditOperation
 import org.blaykie.nativeapp.session.SessionRead
 import org.blaykie.nativeapp.session.SessionStore
+import org.blaykie.nativeapp.session.recoverableKeys
 import org.blaykie.nativeapp.zotero.ZoteroClient
 import org.blaykie.nativeapp.zotero.ZoteroItem
 import org.blaykie.nativeapp.zotero.ZoteroResult
@@ -119,6 +120,38 @@ class CitationFlowTest {
         assertTrue(references.contains("Turing, A. (2021). Group paper."))
         assertEquals(2, references.split("\n\n").size)
     }
+    @Test fun sameKeyFromTwoLibrariesRetainsBothReferencesThroughReplay() {
+        val store = SessionStore(temp.root)
+        val ready = open(store)
+        val first = CitationItem("SAME1234", "First paper", emptyList(), "2020")
+        val second = first.copy(title = "Other paper", date = "2021")
+        val entries = listOf(first to "user", second to "group:555", second to "group:555").map { (item, library) ->
+            EditOperation(1, type = "citation", position = 0, items = listOf(item), itemLibraries = listOf(library))
+        }
+        store.save(ready.session.copy(edits = entries))
+        val restored = (store.read() as SessionRead.Ready).project
+        val group = org.blaykie.nativeapp.zotero.ZoteroLibrary.Group(org.blaykie.nativeapp.zotero.ZoteroGroup(555, "Group"))
+        val search = SearchState(library = group, selectedReferences = listOf(ZoteroItem("SAME1234", JsonObject(emptyMap()))))
+        val previewItems = search.documentItems(ready.session.copy(edits = entries.take(1)), listOf(second))
+        assertEquals(restored.citations().last().items, previewItems)
+        assertEquals(2, restored.presentKeys().size)
+        assertTrue(restored.missingKeys().isEmpty())
+        val xml = restored.buildXml()
+        assertTrue(xml.contains("First paper") && xml.contains("Other paper"))
+        assertEquals(3, restored.citations().size)
+        assertFalse(xml.contains("group:555"))
+        val exported = temp.newFile("scoped.docx")
+        restored.export(exported)
+        val reimported = org.blaykie.nativeapp.docx.DocxProject(exported)
+        val missing = reimported.missingKeys()
+        assertEquals(2, missing.size)
+        assertTrue(missing.recoverableKeys().isEmpty())
+        assertTrue(restored.undo())
+        assertEquals(2, restored.presentKeys().size)
+        assertTrue(restored.undo())
+        assertEquals(setOf("SAME1234"), restored.presentKeys())
+    }
+
     @Test fun alreadyCitedItemDoesNotDuplicatePresentKeys() {
         val store = SessionStore(temp.root); val project = open(store).project
         val item = items((golden()["cases"] as JsonArray)[0] as JsonObject).single()
@@ -162,5 +195,23 @@ class CitationFlowTest {
             client.cancel(); worker.join(5000)
             assertFalse(worker.isAlive); assertSame(ZoteroResult.Cancelled, result.get()); assertEquals("", searchMessage(result.get()))
         } finally { server.shutdown() }
+    }
+
+    @Test fun missingRestoredGroupReturnsToPersonalWithoutMovingSelections() {
+        val group = org.blaykie.nativeapp.zotero.ZoteroGroup(555, "Group")
+        val state = SearchState(library = org.blaykie.nativeapp.zotero.ZoteroLibrary.Group(group),
+            selectedReferences = listOf(ZoteroItem("SAME1234", JsonObject(emptyMap()))), loading = true)
+        assertEquals(state.selectedReferences, state.withLoadedGroups(listOf(group)).selectedReferences)
+        val reset = state.withLoadedGroups(emptyList())
+        assertEquals(org.blaykie.nativeapp.zotero.ZoteroLibrary.Personal, reset.library)
+        assertTrue(reset.selectedReferences.isEmpty())
+        assertFalse(reset.loading)
+        assertTrue(reset.message.contains("My Library"))
+    }
+
+    @Test fun apaSheetIncludesOtherDocumentWorksWhenDisambiguating() {
+        val first = CitationItem("PAPER001", "Alpha", listOf(org.blaykie.nativeapp.docx.CitationAuthor("A", "Roy")), "2024")
+        val state = SearchState(editNumber = 2, existingItems = listOf(first.copy(key = "PAPER002", title = "Beta")))
+        assertEquals("(Roy, 2024b)", state.preview(existing = listOf(first)))
     }
 }

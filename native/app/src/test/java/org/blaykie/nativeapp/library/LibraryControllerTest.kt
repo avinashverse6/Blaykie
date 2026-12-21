@@ -75,6 +75,25 @@ class LibraryControllerTest {
         assertEquals("/users/42/groups", server.takeRequest().path)
     }
 
+    @Test fun savedGroupRestoresOnlyAfterMembershipIsVerified() {
+        server.enqueue(ok(groupsJson))
+        server.enqueue(ok("[]"))
+        controller.start(555)
+        await("group restored") { controller.state.value.collectionsLoaded }
+        assertEquals(555L, (controller.state.value.library as ZoteroLibrary.Group).group.id)
+        assertEquals(listOf("/users/42/groups", "/groups/555/collections"), drainPaths())
+        assertTrue(controller.back())
+        assertEquals(LibraryRoute.Libraries, controller.state.value.route)
+    }
+
+    @Test fun lostMembershipLeavesLibraryPickerOpen() {
+        server.enqueue(ok(groupsJson))
+        controller.start(999)
+        await("groups loaded") { controller.state.value.groupsLoaded }
+        assertEquals(LibraryRoute.Libraries, controller.state.value.route)
+        assertEquals(listOf("/users/42/groups"), drainPaths())
+    }
+
     @Test fun groups403ShowsErrorAndRetryReloads() {
         server.enqueue(MockResponse().setResponseCode(403))
         controller.start(0)
@@ -124,5 +143,49 @@ class LibraryControllerTest {
     @Test fun itemDetailRouteCarriesItem() {
         val item = ZoteroItem("K9", Json.parseToJsonElement("""{"itemType":"book","title":"T","date":"2001"}""") as JsonObject)
         assertEquals("T", (LibraryRoute.Detail(ZoteroLibrary.Personal, BrowseNode.All, "All Items", item)).item.citationItem().title)
+    }
+
+    private fun openFullPage() {
+        server.enqueue(ok("[]"))
+        controller.openLibrary(ZoteroLibrary.Group(org.blaykie.nativeapp.zotero.ZoteroGroup(555, "Group")))
+        await("collections") { controller.state.value.collectionsLoaded }
+        val page = (1..25).joinToString(",", "[", "]") {
+            """{"key":"K$it","data":{"itemType":"book","title":"Old $it"}}"""
+        }
+        server.enqueue(ok(page))
+        controller.openNode(BrowseNode.All, "All Items")
+        await("first page") { controller.state.value.items.size == 25 }
+        assertEquals(2, drainPaths().size)
+    }
+
+    @Test fun typingBeforePagingDoesNotPoisonSubmittedSearchCache() {
+        openFullPage()
+        controller.query("paint")
+        server.enqueue(ok("""[{"key":"LAST","data":{"itemType":"book","title":"Old 26"}}]"""))
+        controller.loadMore()
+        await("next page") { controller.state.value.items.size == 26 }
+        val next = server.takeRequest(2, TimeUnit.SECONDS)!!.requestUrl!!
+        assertNull(next.queryParameter("q"))
+        assertEquals("25", next.queryParameter("start"))
+        server.enqueue(ok("""[{"key":"MATCH","data":{"itemType":"book","title":"Paint"}}]"""))
+        controller.search()
+        await("new results") { controller.state.value.items.singleOrNull()?.key == "MATCH" }
+        val first = server.takeRequest(2, TimeUnit.SECONDS)!!.requestUrl!!
+        assertEquals("paint", first.queryParameter("q"))
+        assertEquals("0", first.queryParameter("start"))
+    }
+
+    @Test fun failedPageRequiresExplicitRetry() {
+        openFullPage()
+        server.enqueue(MockResponse().setResponseCode(500))
+        controller.loadMore()
+        await("page failed") { controller.state.value.error != null }
+        controller.loadMore()
+        assertFalse(controller.state.value.loadingMore)
+        server.enqueue(ok("[]"))
+        controller.retryMore()
+        await("page retried") { controller.state.value.endReached && controller.state.value.error == null }
+        assertEquals(25, controller.state.value.items.size)
+        assertEquals(2, drainPaths().size)
     }
 }

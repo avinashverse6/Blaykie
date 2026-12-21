@@ -65,7 +65,7 @@ internal fun ExportScreen(project: DocxProject, state: ExportState, controller: 
                         color = if (state.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                 }
                 if (!idle && state.phase != ExportPhase.FALLBACK) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (state.phase == ExportPhase.PREPARING) TextButton(onClick = controller::cancelLookup) { Text("Cancel lookup") }
+                if (state.phase == ExportPhase.PREPARING) TextButton(onClick = controller::cancelLookup) { Text("Cancel export") }
                 if (state.needsKey) OutlinedButton(onClick = onAddKey) { Text("Add Zotero key") }
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -108,12 +108,25 @@ internal fun ExportScreen(project: DocxProject, state: ExportState, controller: 
                         Button(onClick = onShare, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Share") }
                         OutlinedButton(onClick = onOpen, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Open") }
                     }
+                    state.shareFile?.let { file ->
+                        org.blaykie.nativeapp.render.PdfAction(file, controller::message)
+                    }
                     TextButton(onClick = onExport, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Export again") }
                 } else {
                     Button(enabled = idle, onClick = onExport, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Export now") }
                 }
             }
         }
+    }
+    if (state.phase == ExportPhase.REVIEW) {
+        AlertDialog(
+            onDismissRequest = { controller.resolveMissing(false) },
+            title = { Text("Export with unmatched references?") },
+            text = { Text("Could not match " + documentCount(state.omitted, "reference") +
+                " to a unique source. The bibliography may be incomplete or out of date. Cancel to check your library or reopen the original session.") },
+            confirmButton = { TextButton(onClick = { controller.resolveMissing(true) }) { Text("Export anyway") } },
+            dismissButton = { TextButton(onClick = { controller.resolveMissing(false) }) { Text("Cancel") } },
+        )
     }
     PlatformExportHook.Fallback(state, controller::fallbackToApa, controller::cancelFallback)
 }
