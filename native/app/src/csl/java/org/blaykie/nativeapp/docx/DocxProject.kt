@@ -34,6 +34,8 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
     private val tail: String
     private val bom: Boolean
     private val originalXml: String
+    private val sourceMarkers: Set<String>
+    private val importedMarkers: org.blaykie.nativeapp.session.ImportedMarkers
     private val blocks: MutableList<Block>
     private val history = mutableListOf<Snapshot>()
     private var parts = WordParts()
@@ -52,6 +54,8 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
             known = LinkedHashMap(preview.known)
             citationOperations = preview.citationOperations.toMutableList()
             nextCitation = preview.nextCitation; nextBookmark = preview.nextBookmark
+            sourceMarkers = preview.sourceMarkers
+            importedMarkers = preview.importedMarkers
         } else {
             DocxSafety.checkArchive(source)
             val bytes = ZipFile(source).use { zip ->
@@ -69,6 +73,8 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
             for (e in children(xml, lo, hi)) { blocks += Block(e.tag, xml.substring(cursor, e.start), xml.substring(e.start, e.end)); cursor = e.end }
             tail = xml.substring(cursor, hi)
             nextBookmark = (Regex("<w:bookmarkStart\\b[^>]*\\bw:id=\"(\\d+)\"").findAll(xml).map { it.groupValues[1].toInt() }.maxOrNull() ?: 0) + 1
+            sourceMarkers = presentKeys()
+            importedMarkers = org.blaykie.nativeapp.session.ImportedMarkers(sourceMarkers)
             nextCitation = (bookmarkPattern.findAll(xml).map { it.groupValues[2].toInt() }.maxOrNull() ?: 0) + 1
         }
     }
@@ -146,7 +152,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         history += previous
     }
     fun insertCitation(block: Int, start: Int, end: Int, items: List<CitationItem>, style: String = "parenthetical", page: String = "", prefix: String = "", previewText: String? = null, options: CitationOptions = CitationOptions()): Int {
-        val chosen = items.distinctBy { it.key }
+        val chosen = items.distinctBy { it.key }.map(importedMarkers::allocate)
         require(chosen.isNotEmpty()) { "Choose at least one reference." }
         val para = paragraph(block)
         if (start < 0 || end < start || end > para.text.length) throw NotEditable("Position is outside the paragraph.")
@@ -374,9 +380,12 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
             }
         }
         val section = if (options.enabled) (result?.referenceList() ?: apaReferenceList(items)).section(options) else null
-        // With no resolved references, enabled export preserves an earlier bibliography.
-        // Only an explicit opt-out removes it without a replacement.
-        if (section == null && (options.enabled || !joined.contains("BLK_BIBLIOGRAPHY"))) return joined
+        if (section == null) {
+            if (!joined.contains("BLK_BIBLIOGRAPHY")) return joined
+            // Preserve the earlier list when lookup failed or the source had no
+            // markers. A deliberate removal of the last citation clears our list.
+            if (options.enabled && (sourceMarkers.isEmpty() || presentKeys().isNotEmpty())) return joined
+        }
         val bodyOpen = Regex("<w:body\\b[^>]*>").find(joined) ?: throw IllegalArgumentException("Missing body")
         val lo = bodyOpen.range.last + 1; val hi = joined.lastIndexOf("</w:body>")
         val rebuilt = mutableListOf<Block>(); var cursor = lo

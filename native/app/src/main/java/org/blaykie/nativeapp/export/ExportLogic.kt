@@ -5,7 +5,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
 import org.blaykie.nativeapp.docx.DocxProject
-import org.blaykie.nativeapp.session.recoverableKeys
+import org.blaykie.nativeapp.session.recoverableMissingKeys
 import org.blaykie.nativeapp.docx.BibliographyOptions
 import org.blaykie.nativeapp.zotero.ZoteroClient
 import org.blaykie.nativeapp.zotero.ZoteroResult
@@ -56,7 +56,7 @@ internal fun sameDocument(source: String, target: String, sourceId: Pair<String,
     source == target || (sourceId != null && targetId != null && sourceId == targetId)
 internal fun recoverReferences(project: DocxProject, client: ZoteroClient, userId: Long, key: String,
                                groups: List<org.blaykie.nativeapp.zotero.ZoteroGroup> = emptyList()): ZoteroResult<Int> {
-    val missing = project.missingKeys().recoverableKeys()
+    val missing = project.recoverableMissingKeys()
     if (missing.isEmpty()) return ZoteroResult.Success(project.missingKeys().size)
     // Item keys are only unique inside a library: personal library first, then each group.
     for (group in missing.chunked(200)) {
@@ -77,7 +77,7 @@ internal fun recoverReferences(project: DocxProject, client: ZoteroClient, userI
 private fun recoverFromGroups(project: DocxProject, client: ZoteroClient, userId: Long, key: String,
                               groups: List<org.blaykie.nativeapp.zotero.ZoteroGroup>): ZoteroResult<Int> {
     for (group in groups) {
-        val remaining = project.missingKeys().recoverableKeys()
+        val remaining = project.recoverableMissingKeys()
         if (remaining.isEmpty()) break
         for (chunk in remaining.chunked(200)) {
             // A group this key cannot read (403) is skipped quietly, never an error.
@@ -103,7 +103,7 @@ private fun recoverFromGroups(project: DocxProject, client: ZoteroClient, userId
 internal fun recoverReferencesWithGroups(project: DocxProject, client: ZoteroClient, userId: Long, key: String): ZoteroResult<Int> {
     if (project.missingKeys().isEmpty()) return ZoteroResult.Success(0)
     val personal = recoverReferences(project, client, userId, key)
-    if (personal !is ZoteroResult.Success || project.missingKeys().recoverableKeys().isEmpty()) return personal
+    if (personal !is ZoteroResult.Success || project.recoverableMissingKeys().isEmpty()) return personal
     return when (val groups = client.groups(userId, key)) {
         is ZoteroResult.Success -> recoverFromGroups(project, client, userId, key, groups.value)
         is ZoteroResult.EmptyLibrary, is ZoteroResult.InvalidKey -> personal

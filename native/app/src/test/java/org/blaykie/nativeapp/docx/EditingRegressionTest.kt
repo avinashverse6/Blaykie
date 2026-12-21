@@ -184,4 +184,37 @@ class EditingRegressionTest {
         assertTrue(p.undo())
         assertEquals(original, p.blockText(0))
     }
+
+    @Test fun freshJournalCannotSilentlyClaimImportedBookmark() {
+        val roy = CitationItem("SAME1234", "Group title", listOf(CitationAuthor("A", "Roy")), "2024")
+        val chen = CitationItem("SAME1234", "Personal title", listOf(CitationAuthor("B", "Chen")), "2020")
+        val source = File(temp.root, "import.docx")
+        project().apply { insertCitation(0, 0, 0, listOf(roy)) }.export(source)
+        val p = DocxProject(source)
+        val end = p.blockText(0).length
+        p.insertCitation(0, end, end, listOf(chen))
+        assertEquals(setOf("SAME1234", "SAME1234L001"), p.presentKeys())
+        assertEquals(setOf(roy.key), p.missingKeys())
+        assertTrue(p.recoverableMissingKeys().isEmpty())
+        assertThrows(IllegalArgumentException::class.java) { p.buildXml() }
+        assertTrue(p.undo())
+        assertEquals(listOf(roy.key), p.recoverableMissingKeys())
+        val reserved = ImportedMarkers(setOf(roy.key, "SAME1234L001"))
+        assertEquals("SAME1234L002", reserved.allocate(chen).key)
+        assertEquals("SAME1234L003", reserved.allocate(chen.copy(key = "SAME1234L001")).key)
+    }
+
+    @Test fun lastRemovalClearsOnlyGeneratedBibliographyAndUndoPreservesIt() {
+        val p = project()
+        val item = CitationItem("ABCD2345", "Book", listOf(CitationAuthor("A", "Roy")), "2024")
+        p.insertCitation(0, 0, 0, listOf(item))
+        val source = File(temp.root, "earlier.docx")
+        p.export(source)
+        val imported = DocxProject(source)
+        assertTrue(imported.buildXml(allowMissing = true).contains("BLK_BIBLIOGRAPHY"))
+        imported.removeCitation(0, 1)
+        assertFalse(imported.buildXml().contains("BLK_BIBLIOGRAPHY"))
+        assertTrue(imported.undo())
+        assertTrue(imported.buildXml(allowMissing = true).contains("BLK_BIBLIOGRAPHY"))
+    }
 }

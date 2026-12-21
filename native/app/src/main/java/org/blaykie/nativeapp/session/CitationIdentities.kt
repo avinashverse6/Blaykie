@@ -43,3 +43,30 @@ internal fun Set<String>.recoverableKeys(): List<String> {
     val ambiguous = filter(scopedMarker::matches).mapTo(hashSetOf()) { it.take(8) }
     return filterNot { it.take(8) in ambiguous }.sorted()
 }
+
+/** A new journal has no owner information for bookmarks already in the source.
+ * Reserve those slots on every replay, even after a deletion or Undo. */
+internal class ImportedMarkers(markers: Set<String>) {
+    private val reserved = markers.groupBy(::originalItemKey).mapValues { it.value.toHashSet() }
+
+    fun allocate(item: CitationItem): CitationItem {
+        val raw = originalItemKey(item.key)
+        val slots = reserved[raw] ?: return item
+        if (raw.length != 8) return item
+        // Pick the nth free alias, where n is the session's library ordinal.
+        var ordinal = if (item.key == raw) 0 else item.key.takeLast(3).toInt(36)
+        for (i in 1 until 36 * 36 * 36) {
+            val alias = raw + "L" + i.toString(36).uppercase().padStart(3, '0')
+            if (alias !in slots && ordinal-- == 0) return item.copy(key = alias)
+        }
+        throw org.blaykie.nativeapp.docx.NotEditable("Too many libraries share this reference key.")
+    }
+}
+
+// A new alias may already be resolved while the imported raw key is missing.
+// Check all live markers before asking a personal or group library to fill it.
+internal fun org.blaykie.nativeapp.docx.DocxProject.recoverableMissingKeys(): List<String> {
+    val missing = missingKeys()
+    if (missing.isEmpty()) return emptyList()
+    return presentKeys().recoverableKeys().filter { it in missing }
+}

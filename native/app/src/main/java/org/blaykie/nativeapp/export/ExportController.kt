@@ -26,7 +26,7 @@ import org.blaykie.nativeapp.citation.searchMessage
 import org.blaykie.nativeapp.docx.DocxProject
 import org.blaykie.nativeapp.session.Session
 import org.blaykie.nativeapp.session.matchesExport
-import org.blaykie.nativeapp.session.recoverableKeys
+import org.blaykie.nativeapp.session.recoverableMissingKeys
 import org.blaykie.nativeapp.session.SessionRead
 import org.blaykie.nativeapp.session.SessionStore
 import org.blaykie.nativeapp.zotero.ZoteroClient
@@ -74,7 +74,7 @@ internal class ExportController(private val context: Context, private val sessio
                     ensureActive()
                     var omitted = 0
                     val missing = if (read.session.bibliography.enabled) project.missingKeys() else emptySet()
-                    if (missing.isNotEmpty() && missing.recoverableKeys().isEmpty()) {
+                    if (missing.isNotEmpty() && project.recoverableMissingKeys().isEmpty()) {
                         omitted = missing.size
                     } else if (missing.isNotEmpty()) {
                         val account = accounts.read() as? AccountRead.Present
