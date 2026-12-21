@@ -176,6 +176,57 @@ private fun Paragraph.slice(start: Int, end: Int): String = buildString {
     }
 }
 
+/** A split may move whole Blaykie citations. Reject other bookmarks, fields,
+ * incomplete pairs and any selection cutting into a protected range. */
+private fun Paragraph.splitSlices(op: WordEdit): Pair<String, String> {
+    val left = StringBuilder()
+    val right = StringBuilder()
+    val open = mutableMapOf<String, Int>()
+    val id = Regex("""\bw:id="(\d+)"""")
+    for (s in segments) {
+        if (s.depth != 0) reject()
+        when (s.tag) {
+            "w:pPr" -> continue
+            "w:bookmarkStart", "w:bookmarkEnd" -> {
+                val fragment = xml.substring(s.start, s.end)
+                val key = id.find(fragment)?.groupValues?.get(1) ?: reject()
+                if (s.tag == "w:bookmarkStart") {
+                    if (!bookmarkPattern.containsMatchIn(fragment) || open.put(key, s.off0) != null) reject()
+                } else {
+                    val from = open.remove(key) ?: reject()
+                    if (from >= s.off0) reject()
+                    val target = when {
+                        s.off0 <= op.start -> left
+                        from >= op.end -> right
+                        else -> reject()
+                    }
+                    target.append(fragment)
+                    continue
+                }
+                when {
+                    s.off0 < op.start -> left.append(fragment)
+                    s.off0 >= op.end -> right.append(fragment)
+                    else -> reject()
+                }
+            }
+            else -> {
+                if (s.kind != "text") reject()
+                when {
+                    s.off1 <= op.start -> left.append(xml, s.start, s.end)
+                    s.off0 >= op.end -> right.append(xml, s.start, s.end)
+                    else -> {
+                        if (s.citation) reject()
+                        if (s.off0 < op.start) left.append(makeRun(s.rpr, s.text.take(op.start - s.off0)))
+                        if (s.off1 > op.end) right.append(makeRun(s.rpr, s.text.drop(op.end - s.off0)))
+                    }
+                }
+            }
+        }
+    }
+    if (open.isNotEmpty()) reject()
+    return left.toString() to right.toString()
+}
+
 private fun split(xml: String, p: Paragraph, op: WordEdit): WordResult {
     if (op.value.length > 200_000 || op.value.count { it == '\n' } !in 1..499)
         throw NotEditable("Paste up to 500 paragraphs at a time.")
@@ -189,11 +240,13 @@ private fun split(xml: String, p: Paragraph, op: WordEdit): WordResult {
     val lines = op.value.split('\n')
     if ((props.length.toLong() + style.length) * lines.size > 1024 * 1024)
         throw NotEditable("Too much formatting to copy. Paste fewer paragraphs.")
-    val first = if (op.start == p.text.length && lines.first().isEmpty()) xml else {
+    val keepFirst = op.start == p.text.length && lines.first().isEmpty()
+    val slices = if (!keepFirst && bookmarkPattern.containsMatchIn(xml)) p.splitSlices(op) else null
+    val first = if (keepFirst) xml else {
         val head = tagPattern.find(xml)!!.value.removeSuffix("/>").let { if (it.endsWith('>')) it else "$it>" }
-        head + props + p.slice(0, op.start) + makeRun(style, lines.first()) + "</w:p>"
+        head + props + (slices?.first ?: p.slice(0, op.start)) + makeRun(style, lines.first()) + "</w:p>"
     }
-    val tail = if (op.end == p.text.length) "" else p.slice(op.end, p.text.length)
+    val tail = slices?.second ?: if (op.end == p.text.length) "" else p.slice(op.end, p.text.length)
     return WordResult(buildList {
         add(first)
         for (i in 1..lines.lastIndex) {
@@ -293,6 +346,16 @@ internal fun searchParagraphs(blocks: List<Block>, query: String, from: Int, off
         }
     }
     return wrapped
+}
+
+internal fun List<Citation>.afterParagraphEdit(index: Int, delta: Int, result: WordResult): MutableList<Citation> {
+    val moved = if (delta > 0 && result.consumed == 1)
+        bookmarkPattern.findAll(result.paragraphs.last()).map { it.groupValues[2] }.toSet()
+    else emptySet()
+    return mapTo(mutableListOf()) {
+        if (it.block == index && it.number.toString() in moved) it.shiftedAfter(index - 1, delta)
+        else it.shiftedAfter(index, delta)
+    }
 }
 
 /** A prior undo snapshot owns the original object and its block number. */

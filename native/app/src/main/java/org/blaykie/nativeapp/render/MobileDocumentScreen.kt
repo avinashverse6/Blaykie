@@ -396,11 +396,7 @@ internal fun MobileParagraph(paragraph: RenderParagraph, fonts: MutableMap<Strin
         top = (before / 20f).dp,
         bottom = (paragraph.afterTwips.coerceIn(0, 4800) / 20f).dp,
     ).then(if (paragraphShade == null) Modifier else Modifier.background(paragraphShade)).then(edgeModifier)
-    val alignment = when (paragraph.alignment) {
-        RenderAlignment.Start -> TextAlign.Start; RenderAlignment.End -> TextAlign.End
-        RenderAlignment.Left -> TextAlign.Left; RenderAlignment.Right -> TextAlign.Right
-        RenderAlignment.Center -> TextAlign.Center; RenderAlignment.Justify -> TextAlign.Justify
-    }
+    val alignment = paragraph.alignment.asTextAlign()
     if (editing && editorText != null && onEditorChange != null) {
         // An empty styled run sets the face for the first character in a new paragraph.
         val sample = paragraph.runs.firstOrNull { it.text.isNotEmpty() } ?: paragraph.runs.firstOrNull()
@@ -628,14 +624,24 @@ internal fun projectEdits(base: AnnotatedString, label: String, patches: List<Te
 internal fun TextFieldValue.insertParagraphBreak(): TextFieldValue =
     TextFieldValue(text.replaceRange(selection.min, selection.max, "\n"), TextRange(selection.min + 1))
 
+private fun RenderAlignment.asTextAlign(): TextAlign = when (this) {
+    RenderAlignment.Start -> TextAlign.Start
+    RenderAlignment.End -> TextAlign.End
+    RenderAlignment.Left -> TextAlign.Left
+    RenderAlignment.Right -> TextAlign.Right
+    RenderAlignment.Center -> TextAlign.Center
+    RenderAlignment.Justify -> TextAlign.Justify
+}
+
 /** Paragraph offsets follow live text, including the unsaved draft. Never share the
  * largest font of the whole editing window with every line. */
 internal fun AnnotatedString.withRowHeights(rows: List<RenderParagraph>?, defaultSize: Float): AnnotatedString {
     if (rows == null || rows.size < 2) return this
     val heights = rows.map { it.lineHeightPoints(defaultSize) }
-    // Equal heights use the field's line height and native LF separators. Compose
-    // inserts a line break at every ParagraphStyle boundary as well as every LF.
-    if (heights.all { it == heights.first() }) return this
+    fun sameLayout(a: Int, b: Int) = heights[a] == heights[b] && rows[a].alignment == rows[b].alignment
+    fun style(index: Int) = ParagraphStyle(lineHeight = heights[index].sp, textAlign = rows[index].alignment.asTextAlign())
+    // Compose inserts a break at every style boundary as well as every LF.
+    if (rows.indices.all { sameLayout(0, it) }) return this
     val display = text.toCharArray()
     val styles = mutableListOf<AnnotatedString.Range<ParagraphStyle>>()
     var start = 0
@@ -643,16 +649,16 @@ internal fun AnnotatedString.withRowHeights(rows: List<RenderParagraph>?, defaul
     for (i in display.indices) {
         if (display[i] != '\n') continue
         if (row >= heights.lastIndex) return this
-        if (heights[row] != heights[row + 1] && i < display.lastIndex) {
+        if (!sameLayout(row, row + 1) && i < display.lastIndex) {
             // The style boundary supplies the break. Keep a single zero-width
             // placeholder in the display only, so offsets and the clipboard stay intact.
             display[i] = '\u2060'
-            styles += AnnotatedString.Range(ParagraphStyle(lineHeight = heights[row].sp), start, i + 1)
+            styles += AnnotatedString.Range(style(row), start, i + 1)
             start = i + 1
         }
         row++
     }
     if (styles.isEmpty() || row != heights.lastIndex) return this
-    styles += AnnotatedString.Range(ParagraphStyle(lineHeight = heights.last().sp), start, display.size)
+    styles += AnnotatedString.Range(style(rows.lastIndex), start, display.size)
     return AnnotatedString(String(display), spanStyles = spanStyles, paragraphStyles = styles)
 }

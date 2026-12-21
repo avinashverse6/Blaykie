@@ -217,4 +217,26 @@ class EditingRegressionTest {
         assertTrue(imported.undo())
         assertTrue(imported.buildXml(allowMissing = true).contains("BLK_BIBLIOGRAPHY"))
     }
+
+    @Test fun enterMovesIntactGroupedCitationAndUndoRestoresItsBlock() {
+        val p = project()
+        val item = CitationItem("ABCD2345", "Paper", listOf(CitationAuthor("A", "Roy")), "2024")
+        p.applyTextEdit(0, "One.Two.")
+        val number = p.insertCitation(0, 8, 8, listOf(item, item.copy(key = "BOOK2345", date = "2023")))
+        val before = p.blockText(0)
+        val inside = p.citationPosition(0, number)!! + 1
+        assertThrows(NotEditable::class.java) { p.applyWordEdit(0, WordEdit(WordTool.Break, inside, inside, "\n")) }
+        p.applyWordEdit(0, WordEdit(WordTool.Break, 4, 4, "\n"))
+        assertEquals("One.", p.blockText(0))
+        assertEquals(before.drop(4), p.blockText(1))
+        assertEquals(1, p.citations().single().block)
+        assertEquals(2, p.presentKeys().size)
+        assertNotNull(p.citationPosition(1, number))
+        p.removeCitation(1, number)
+        assertTrue(p.presentKeys().isEmpty())
+        assertTrue(p.undo())
+        assertTrue(p.undo())
+        assertEquals(before, p.blockText(0))
+        assertEquals(0, p.citations().single().block)
+    }
 }

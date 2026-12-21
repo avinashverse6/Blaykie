@@ -257,7 +257,7 @@ class DocxProject private constructor(private val source: File, preview: DocxPro
         val gaps = blocks.subList(index, index + result.consumed).map { it.gap }
         blocks.subList(index, index + result.consumed).clear()
         blocks.addAll(index, result.paragraphs.mapIndexed { i, xml -> Block("w:p", gaps.getOrNull(i).orEmpty(), xml) })
-        if (delta != 0) citationOperations = citationOperations.mapTo(mutableListOf()) { it.shiftedAfter(index, delta) }
+        if (delta != 0) citationOperations = citationOperations.afterParagraphEdit(index, delta, result)
         if (op.tool == WordTool.Replace || op.tool == WordTool.Break) {
             removed += op.end - op.start
             added += op.value.length

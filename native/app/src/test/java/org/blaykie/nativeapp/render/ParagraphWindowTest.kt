@@ -98,4 +98,21 @@ class ParagraphWindowTest {
         assertEquals(2, selected.endOffset { if (it == 5) 6 else 3 })
         assertEquals("abc\ndef\nghi", window.bind(5, TextFieldValue("def"), null).field.text)
     }
+
+    @Test fun differentlyAlignedParagraphsShareSelectionAndKeepTheirOwnStyles() {
+        val rows = paragraphs.toMutableList()
+        rows[2] = rows[2].copy(alignment = RenderAlignment.Center)
+        val page = MobilePage(File("sample.docx"), rows.mapIndexed { index, row ->
+            MobilePageItem.Block(index, row, true)
+        }, PageSetup())
+        val window = page.editWindow(0)!!
+        val input = window.bind(0, TextFieldValue("abc"), null)
+        val text = "abc\ndef\nghi"
+        assertEquals(text, input.field.text)
+        assertEquals(2, input.locate(TextRange(text.length, 0)).last)
+        val display = androidx.compose.ui.text.AnnotatedString(text).withRowHeights(rows, 12f)
+        assertEquals(text.length, display.length)
+        assertEquals(androidx.compose.ui.text.style.TextAlign.Center, display.paragraphStyles.last().item.textAlign)
+        assertEquals(8, display.paragraphStyles.last().start)
+    }
 }

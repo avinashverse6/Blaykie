@@ -127,7 +127,9 @@ internal fun MobilePage.editWindow(block: Int): ParagraphWindow? {
     fun include(i: Int): Boolean {
         if (end - start >= 499) return false
         val p = row(i) ?: return false
-        if (p.copy(runs = emptyList()) != layout) return false
+        // The editing field draws alignment and line height per paragraph.
+        if (p.copy(runs = emptyList(), alignment = layout.alignment,
+                lineSpacing = layout.lineSpacing, lineRule = layout.lineRule) != layout) return false
         val extra = p.runs.sumOf { it.text.length } + 1
         if (length + extra > 65536) return false
         length += extra
