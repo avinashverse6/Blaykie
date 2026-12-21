@@ -276,4 +276,44 @@ class EditingRegressionTest {
         assertEquals("aa", labels["K26"])
         assertEquals("ba", labels["K52"])
     }
+
+    @Test fun sameLabelAtTwoPositionsKeepsSeparateCursorAnchorsAfterSplit() {
+        val p = project()
+        val item = CitationItem("PAPER001", "Alpha", listOf(CitationAuthor("A", "Roy")), "2024")
+        val earlier = p.insertCitation(0, 0, 0, listOf(item))
+        val size = p.blockText(0).length
+        val later = p.insertCitation(0, size, size, listOf(item))
+        assertEquals(0, p.citationPosition(0, earlier))
+        assertEquals(size + 1, p.citationPosition(0, later))
+        p.applyWordEdit(0, WordEdit(WordTool.Break, size, size + 1, "\n"))
+        assertEquals(0, p.citationPosition(0, earlier))
+        assertEquals(0, p.citationPosition(1, later))
+        assertEquals(p.blockText(0), p.blockText(1))
+        assertNull(p.citationPosition(0, later))
+        assertTrue(p.undo())
+        assertEquals(size + 1, p.citationPosition(0, later))
+    }
+
+    @Test fun repairedDraftCanBeCommittedAfterReopeningTheJournal() {
+        val repo = DocumentRepository(temp.root)
+        val doc = repo.newDocument("Repair.docx")
+        val item = CitationItem("ABCD2345", "Book", listOf(CitationAuthor("A", "Roy")), "2024")
+        val op = EditOperation(0, type = "citation", items = listOf(item), documentApa = true)
+        val label = "(Roy, 2024)"
+        val typing = TextPatch(0, 0, "X", mapOf(WordTool.Bold to "1"))
+        val edits = listOf(TextPatch(label.lastIndex, label.length, ""), typing,
+            TextPatch(label.length, label.length, ")"))
+        val draft = Draft(0, "X$label", edits)
+        doc.store.save(doc.ready.session.copy(edits = listOf(op), draft = draft))
+        val reopened = repo.openDocument(doc.id)!!.ready
+        val saved = reopened.session.draft!!
+        val fixed = correctedDraftPatches(reopened.project.paragraphMarkup(0), saved.text, saved.patches)!!
+        assertEquals(listOf(typing), fixed)
+        doc.store.save(reopened.session.copy(edits = listOf(op, EditOperation(0, saved.text, patches = fixed)), draft = null))
+        val committed = repo.openDocument(doc.id)!!.ready.project
+        assertEquals(saved.text, committed.blockText(0))
+        assertEquals(setOf(item.key), committed.presentKeys())
+        assertTrue(committed.undo())
+        assertEquals(label, committed.blockText(0))
+    }
 }

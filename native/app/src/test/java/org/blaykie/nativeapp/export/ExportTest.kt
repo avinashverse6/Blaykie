@@ -196,20 +196,20 @@ class ExportTest {
         } finally { server.shutdown() }
     }
     @Test fun groupFailuresNeverBecomeSuccessfulOmissions() {
-        for (listFails in listOf(true, false)) {
+        for (status in listOf(401, 500)) for (listFails in listOf(true, false)) {
             val project = DocxProject(file("golden-match.docx"))
             val server = MockWebServer()
             server.start()
             try {
                 server.enqueue(MockResponse().setBody("[]"))
                 if (!listFails) server.enqueue(MockResponse().setBody("""[{"id":555,"name":"Team"}]"""))
-                server.enqueue(MockResponse().setResponseCode(500))
+                server.enqueue(MockResponse().setResponseCode(status))
                 val transport = OkHttpClient.Builder().addInterceptor { chain ->
                     val request = chain.request()
                     chain.proceed(request.newBuilder().url(server.url(request.url.encodedPath)).build())
                 }.build()
                 val result = recoverReferencesWithGroups(project, ZoteroClient.forTesting(transport), 123, "fixture")
-                assertEquals(500, (result as? ZoteroResult.HttpError)?.status)
+                assertEquals(status, (result as? ZoteroResult.HttpError)?.status)
                 assertEquals(setOf("ONE1"), project.missingKeys())
             } finally { server.shutdown() }
         }

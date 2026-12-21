@@ -842,7 +842,7 @@ private fun AppScreens(context: Context, settingsStore: SettingsStore, settings:
                         if (continuing) {
                             val text = p.blockText(savedBlock)
                             val number = edit ?: p.citations().last().number
-                            val found = p.citationPosition(searchState.block, number) ?: -1
+                            val found = p.citationPosition(savedBlock, number) ?: -1
                             val cursor = (if (found >= 0) found + citation.length else searchState.position)
                                 .coerceIn(0, text.length)
                             field = TextFieldValue(text, TextRange(cursor, cursor))

@@ -39,7 +39,10 @@ class InPlaceEditTest {
             val sync = source.substringAfter("fun syncEditor(keepDraft: Boolean): Boolean {")
                 .substringBefore("fun finishEditor")
             assertTrue("$variant one edit only when the text changed",
-                sync.contains("edits = if (changed) s.edits + EditOperation(draft.block, field.text, patches = draft.patches) else s.edits"))
+                sync.contains("edits = if (changed) s.edits + EditOperation(draft.block, field.text,") &&
+                    sync.contains("patches = draft.patches, documentApa = citationsChanged) else s.edits"))
+            assertTrue("$variant draft follows refreshed citation labels",
+                sync.contains("draft = if (keepDraft) Draft(draft.block, committed) else null"))
             assertTrue("$variant unchanged text leaves the project alone",
                 sync.contains("val changed = p.applyTextEdit(draft.block, field.text, draft.patches)"))
             assertTrue("$variant the check finishes through Done", source.contains("onDone = { finishEditor() }"))
@@ -120,7 +123,9 @@ class InPlaceEditTest {
             assertTrue("$variant insert keeps the editing draft", insert.contains("val nextDraft = if (continuing)"))
             assertTrue("$variant draft is cleared when not editing", insert.contains("else null"))
             assertTrue("$variant cursor lands after the inserted citation",
-                insert.contains("text.indexOf(citation") || insert.contains("text.indexOf(citation, searchState.position)"))
+                insert.contains("val number = edit ?: p.citations().last().number") &&
+                    insert.contains("p.citationPosition(") && insert.contains("found + citation.length"))
+            assertFalse("$variant duplicate labels cannot steal the cursor", insert.contains("text.indexOf(citation"))
             assertTrue("$variant Cite opens the sheet through the 52ea0ab path",
                 source.contains("citationAtParagraph(draft.block, position)"))
             // The sheet itself keeps one insert handler for both entries.

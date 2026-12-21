@@ -49,7 +49,10 @@ def find(label=None, *, focused=False):
             if label == "<size>" and re.fullmatch(r"Size|\d+(?:\.\d+)?", node.get("text", "")):
                 return node
             if (label is None or label in (node.get("text"), node.get("content-desc"))
-                    or ("\n" in label and label.replace("\n", " ") == node.get("text"))):
+                    # UIAutomator may expose the editor's zero-width separator
+                    # between runs that have distinct ParagraphStyles.
+                    or ("\n" in label and node.get("text") in
+                        (label.replace("\n", " "), label.replace("\n", "\u2060")))):
                 return node
         time.sleep(0.3)
     report_failure()
@@ -364,6 +367,9 @@ def check_size():
     find("xy\nz", focused=True)
     close()
     reopen()
+    # Read mode must expose two actual paragraphs, regardless of how
+    # Android reports a visually transformed separator in the editing field.
+    find("z")
     tap(find("xy"), near_start=True)
     find("xy\nz", focused=True)
     print("Enter between styled runs preserved both paragraphs after restart", flush=True)
